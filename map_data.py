@@ -1,0 +1,145 @@
+from dataclasses import dataclass
+
+
+RectData = tuple[int, int, int, int]
+Point = tuple[int, int]
+
+
+@dataclass(frozen=True)
+class Fixture:
+    kind: str
+    rect: RectData
+    label: str = ""
+
+
+@dataclass(frozen=True)
+class Door:
+    rect: RectData
+    destination: str
+    spawn: Point
+    label: str
+
+    @property
+    def rect_center(self) -> Point:
+        x, y, width, height = self.rect
+        return (x + width // 2, y + height // 2)
+
+
+@dataclass(frozen=True)
+class MapData:
+    name: str
+    background: tuple[int, int, int]
+    walkable_bounds: RectData
+    walls: tuple[RectData, ...]
+    fixtures: tuple[Fixture, ...]
+    doors: tuple[Door, ...]
+    spawn: Point
+
+
+SCREEN_SIZE = (800, 600)
+
+EXTERIOR_MAP = MapData(
+    name="Exploration",
+    background=(205, 215, 195),
+    walkable_bounds=(60, 60, 680, 480),
+    walls=(
+        (380, 100, 170, 14),
+        (536, 100, 14, 190),
+        (380, 276, 60, 14),
+        (500, 276, 50, 14),
+        (380, 100, 14, 176),
+        (560, 100, 170, 14),
+        (716, 100, 14, 190),
+        (560, 276, 50, 14),
+        (670, 276, 60, 14),
+        (560, 100, 14, 176),
+    ),
+    fixtures=(),
+    doors=(
+        Door((440, 276, 60, 14), "mens", (388, 486), "Men's restroom"),
+        Door((610, 276, 60, 14), "womens", (388, 486), "Women's restroom"),
+    ),
+    spawn=(100, 300),
+)
+
+
+def _restroom_walls(stall_count: int) -> tuple[RectData, ...]:
+    walls: list[RectData] = [
+        (60, 60, 680, 14),
+        (60, 60, 14, 480),
+        (726, 60, 14, 480),
+        (60, 526, 280, 14),
+        (460, 526, 280, 14),
+    ]
+
+    start_y = 75
+    stall_height = 405 // stall_count
+    for index in range(stall_count):
+        top = start_y + index * stall_height
+        bottom = start_y + (index + 1) * stall_height
+        door_start = top + (bottom - top - 48) // 2
+        door_end = door_start + 48
+        walls.extend(
+            (
+                (450, top, 14, door_start - top),
+                (450, door_end, 14, bottom - door_end),
+            )
+        )
+        if index < stall_count - 1:
+            walls.append((450, bottom, 276, 12))
+
+    return tuple(walls)
+
+
+def _stalls(stall_count: int) -> tuple[Fixture, ...]:
+    start_y = 75
+    stall_height = 405 // stall_count
+    return tuple(
+        Fixture(
+            "stall",
+            (650, start_y + index * stall_height + 28, 42, 30),
+            f"Stall {index + 1}",
+        )
+        for index in range(stall_count)
+    )
+
+
+MENS_RESTROOM_MAP = MapData(
+    name="Men's restroom",
+    background=(198, 218, 228),
+    walkable_bounds=(60, 60, 680, 480),
+    walls=_restroom_walls(3),
+    fixtures=(
+        *_stalls(3),
+        Fixture("urinal", (105, 145, 38, 42), "Urinal"),
+        Fixture("urinal", (105, 220, 38, 42), "Urinal"),
+        Fixture("urinal", (105, 295, 38, 42), "Urinal"),
+        Fixture("urinal", (105, 370, 38, 42), "Urinal"),
+        Fixture("sink", (105, 445, 55, 32), "Sink"),
+        Fixture("sink", (170, 445, 55, 32), "Sink"),
+        Fixture("sink", (235, 445, 55, 32), "Sink"),
+    ),
+    doors=(Door((340, 512, 120, 28), "exterior", (458, 286), "Exit"),),
+    spawn=(388, 486),
+)
+
+WOMENS_RESTROOM_MAP = MapData(
+    name="Women's restroom",
+    background=(235, 211, 221),
+    walkable_bounds=(60, 60, 680, 480),
+    walls=_restroom_walls(4),
+    fixtures=(
+        *_stalls(4),
+        Fixture("sink", (105, 390, 55, 32), "Sink"),
+        Fixture("sink", (170, 390, 55, 32), "Sink"),
+        Fixture("sink", (235, 390, 55, 32), "Sink"),
+    ),
+    doors=(Door((340, 512, 120, 28), "exterior", (628, 286), "Exit"),),
+    spawn=(388, 486),
+)
+
+MAPS = {
+    "exterior": EXTERIOR_MAP,
+    "mens": MENS_RESTROOM_MAP,
+    "womens": WOMENS_RESTROOM_MAP,
+}
