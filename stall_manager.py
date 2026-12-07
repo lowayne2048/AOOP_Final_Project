@@ -1,24 +1,38 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from types import MappingProxyType
+from typing import TYPE_CHECKING
 
 from map_data import MapData, Point, StallConfig
-from stall import Stall
+from stall import InteractionResult, ResultCode, Stall
+
+if TYPE_CHECKING:
+    from npc import NPC
 
 
 class StallManager:
     def __init__(self, restroom_id: str, configs: Iterable[StallConfig]) -> None:
-        self.restroom_id = restroom_id
-        self.stalls: dict[str, Stall] = {}
+        self._restroom_id = restroom_id
+        self._stalls: dict[str, Stall] = {}
         for config in configs:
             if config.restroom_id != restroom_id:
                 raise ValueError(
                     f"Stall {config.stall_id!r} belongs to {config.restroom_id!r}, "
                     f"not {restroom_id!r}"
                 )
-            if config.stall_id in self.stalls:
+            if config.stall_id in self._stalls:
                 raise ValueError(f"Duplicate stall ID: {config.stall_id}")
-            self.stalls[config.stall_id] = Stall(config)
+            self._stalls[config.stall_id] = Stall(config)
+        self._stall_view = MappingProxyType(self._stalls)
+
+    @property
+    def restroom_id(self) -> str:
+        return self._restroom_id
+
+    @property
+    def stalls(self) -> Mapping[str, Stall]:
+        return self._stall_view
 
     @classmethod
     def from_map_data(cls, map_data: MapData) -> StallManager:
@@ -31,14 +45,34 @@ class StallManager:
 
     def get_stall(self, stall_id: str) -> Stall:
         try:
-            return self.stalls[stall_id]
+            return self._stalls[stall_id]
         except KeyError:
             raise KeyError(f"Unknown stall ID {stall_id!r} in {self.restroom_id!r}") from None
+
+    def enter_stall(self, npc: NPC | None, stall: Stall) -> InteractionResult:
+        if self._stalls.get(stall.stall_id) is not stall:
+            return InteractionResult(
+                False,
+                ResultCode.STALL_NOT_MANAGED,
+                "此隔間不屬於目前的廁所。",
+                False,
+            )
+        return stall.set_occupant(npc)
+
+    def leave_stall(self, npc: NPC, stall: Stall) -> InteractionResult:
+        if self._stalls.get(stall.stall_id) is not stall:
+            return InteractionResult(
+                False,
+                ResultCode.STALL_NOT_MANAGED,
+                "此隔間不屬於目前的廁所。",
+                False,
+            )
+        return stall.clear_occupant(npc)
 
     def nearby_stalls(self, position: Point) -> list[Stall]:
         nearby = (
             stall
-            for stall in self.stalls.values()
+            for stall in self._stalls.values()
             if stall.is_near_interaction_point(position)
         )
         return sorted(

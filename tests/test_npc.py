@@ -1,0 +1,144 @@
+from behavior import (
+    EatingBehavior,
+    NPCBehavior,
+    NormalUseBehavior,
+    SmokingBehavior,
+)
+from map_data import MENS_RESTROOM_MAP
+from npc import DelinquentStudent, LonerStudent, NormalStudent
+from stall import EventCode, NPCReaction, NPCReactionCode
+from stall_manager import StallManager
+
+
+def test_npc_types_have_identity_traits_and_current_behavior() -> None:
+    normal = NormalStudent("npc-normal", "Normal")
+    delinquent = DelinquentStudent("npc-delinquent", "Delinquent")
+    loner = LonerStudent("npc-loner", "Loner")
+
+    assert normal.npc_id == "npc-normal"
+    assert normal.name == "Normal"
+    assert normal.patience == 100
+    assert normal.current_stall is None
+    assert isinstance(normal.current_behavior, NormalUseBehavior)
+    assert delinquent.has_trait("smoker")
+    assert loner.has_trait("eats_in_restroom")
+
+
+def test_npc_behaviors_produce_different_knock_and_door_reactions() -> None:
+    normal = NormalStudent(
+        "npc-normal",
+        "Normal",
+        behavior=NormalUseBehavior(),
+    )
+    delinquent = DelinquentStudent(
+        "npc-delinquent",
+        "Delinquent",
+        behavior=SmokingBehavior(),
+    )
+    loner = LonerStudent("npc-loner", "Loner", behavior=EatingBehavior())
+
+    knock_reactions = [
+        normal.on_knock(),
+        delinquent.on_knock(),
+        loner.on_knock(),
+    ]
+    door_reactions = [
+        normal.on_door_opened(),
+        delinquent.on_door_opened(),
+        loner.on_door_opened(),
+    ]
+
+    assert len({reaction.message for reaction in knock_reactions}) == 3
+    assert len({reaction.message for reaction in door_reactions}) == 3
+    assert delinquent.visible_clues == (EventCode.SMOKE,)
+    assert loner.visible_clues == (EventCode.EATING,)
+
+
+def test_special_behavior_requires_npc_traits_and_context() -> None:
+    delinquent = DelinquentStudent("npc-delinquent", "Delinquent")
+    loner = LonerStudent("npc-loner", "Loner")
+    smoking = SmokingBehavior()
+    eating = EatingBehavior()
+
+    assert smoking.can_start(delinquent) is False
+    assert smoking.can_start(delinquent, {"smoking_allowed": True}) is True
+    assert smoking.can_start(loner, {"smoking_allowed": True}) is False
+    assert eating.can_start(loner, {"eating_allowed": True}) is True
+    assert eating.can_start(delinquent, {"eating_allowed": True}) is False
+    assert isinstance(delinquent.current_behavior, NormalUseBehavior)
+
+
+def test_stall_knocks_reduce_patience_without_ending_occupancy() -> None:
+    manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
+    stall = next(iter(manager.stalls.values()))
+    npc = NormalStudent("npc-patient", "Patient", patience=7)
+    manager.enter_stall(npc, stall)
+
+    stall.knock()
+    assert npc.patience == 2
+    assert stall.occupant is npc
+    assert npc.current_stall is stall
+
+    stall.knock()
+    stall.knock()
+
+    assert npc.patience == 0
+    assert stall.occupant is npc
+    assert npc.current_stall is stall
+
+
+class RecordingBehavior(NPCBehavior):
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def can_start(self, npc, context=None) -> bool:
+        self.calls.append("can_start")
+        return context is not None and context.get("allowed") is True
+
+    def on_start(self, npc) -> None:
+        self.calls.append("on_start")
+
+    def update(self, npc, dt: float) -> None:
+        self.calls.append("update")
+
+    def on_knock(self, npc) -> NPCReaction:
+        self.calls.append("on_knock")
+        return NPCReaction(NPCReactionCode.ACKNOWLEDGED, "Noted.")
+
+    def on_door_opened(self, npc) -> NPCReaction:
+        self.calls.append("on_door_opened")
+        return NPCReaction(NPCReactionCode.DISTURBED, "Interrupted.")
+
+    def on_end(self, npc) -> None:
+        self.calls.append("on_end")
+
+    @property
+    def visible_clues(self) -> tuple[EventCode, ...]:
+        return (EventCode.SMOKE,)
+
+
+def test_behavior_lifecycle_hooks_and_current_behavior_switch() -> None:
+    npc = NormalStudent("npc-lifecycle", "Lifecycle")
+    behavior = RecordingBehavior()
+
+    assert npc.change_behavior(behavior, {"allowed": False}) is False
+    assert isinstance(npc.current_behavior, NormalUseBehavior)
+    assert behavior.calls == ["can_start"]
+
+    assert npc.change_behavior(behavior, {"allowed": True}) is True
+    npc.update_behavior(0.25)
+    npc.on_knock()
+    npc.on_door_opened()
+    npc.end_behavior()
+
+    assert npc.current_behavior is behavior
+    assert npc.visible_clues == (EventCode.SMOKE,)
+    assert behavior.calls == [
+        "can_start",
+        "can_start",
+        "on_start",
+        "update",
+        "on_knock",
+        "on_door_opened",
+        "on_end",
+    ]

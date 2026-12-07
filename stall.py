@@ -27,6 +27,17 @@ class LockState(Enum):
     UNLOCKED = auto()
 
 
+class EventCode(Enum):
+    SMOKE = auto()
+    EATING = auto()
+
+
+class NPCReactionCode(Enum):
+    ACKNOWLEDGED = auto()
+    STARTLED = auto()
+    DISTURBED = auto()
+
+
 class ResultCode(Enum):
     KNOCK_EMPTY = auto()
     KNOCK_OCCUPIED = auto()
@@ -47,6 +58,17 @@ class ResultCode(Enum):
     STALL_UNAVAILABLE = auto()
     STALL_OCCUPIED = auto()
     STALL_IN_USE = auto()
+    STALL_NOT_MANAGED = auto()
+    NPC_ALREADY_IN_STALL = auto()
+    OCCUPANT_REQUIRED = auto()
+    OCCUPANT_MISMATCH = auto()
+
+
+@dataclass(frozen=True)
+class NPCReaction:
+    result_code: NPCReactionCode
+    message: str
+    event_codes: tuple[EventCode, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -55,6 +77,7 @@ class InteractionResult:
     result_code: ResultCode
     message: str
     state_changed: bool
+    npc_reaction: NPCReaction | None = None
 
 
 class Stall:
@@ -65,14 +88,13 @@ class Stall:
         availability: Availability = Availability.AVAILABLE,
         door_state: DoorState = DoorState.CLOSED,
         lock_state: LockState = LockState.UNLOCKED,
-        occupant: NPC | None = None,
     ) -> None:
         self._stall_id = config.stall_id
         self._restroom_id = config.restroom_id
         self._availability = availability
         self._door_state = door_state
         self._lock_state = lock_state
-        self._occupant = occupant
+        self._occupant: NPC | None = None
         self._door_rect = config.door_rect
         self._interaction_point = config.interaction_point
         self._interaction_radius = config.interaction_radius
@@ -116,15 +138,34 @@ class Stall:
     def knock(self) -> InteractionResult:
         if self._occupant is None:
             return self._result(ResultCode.KNOCK_EMPTY, "敲了敲空隔間。")
-        return self._result(ResultCode.KNOCK_OCCUPIED, "隔間內有人。")
+        reaction = self._occupant.on_knock()
+        return self._result(
+            ResultCode.KNOCK_OCCUPIED,
+            reaction.message,
+            npc_reaction=reaction,
+        )
 
     def pull_door(self) -> InteractionResult:
         if self._door_state is DoorState.OPEN:
             return self._result(ResultCode.ALREADY_OPEN, "門已經開啟。")
         if self._lock_state is LockState.LOCKED:
-            return self._result(ResultCode.DOOR_LOCKED, "門已上鎖，無法拉開。", False)
+            return self._result(
+                ResultCode.DOOR_LOCKED,
+                "門已上鎖，無法拉開。",
+                success=False,
+            )
         self._door_state = DoorState.OPEN
-        return self._result(ResultCode.DOOR_OPENED, "門已拉開。", True)
+        reaction = (
+            self._occupant.on_door_opened()
+            if self._occupant is not None
+            else None
+        )
+        return self._result(
+            ResultCode.DOOR_OPENED,
+            "門已拉開。",
+            state_changed=True,
+            npc_reaction=reaction,
+        )
 
     def close_door(self) -> InteractionResult:
         if self._door_state is DoorState.CLOSED:
@@ -137,7 +178,7 @@ class Stall:
             return self._result(
                 ResultCode.DOOR_MUST_BE_CLOSED,
                 "必須先關門才能上鎖。",
-                False,
+                success=False,
             )
         if self._lock_state is LockState.LOCKED:
             return self._result(ResultCode.ALREADY_LOCKED, "門已經上鎖。")
@@ -154,13 +195,47 @@ class Stall:
         self._lock_state = LockState.UNLOCKED
         return self._result(ResultCode.DOOR_UNLOCKED, "門已解鎖。", True)
 
-    def set_occupant(self, occupant: NPC) -> InteractionResult:
+    def set_occupant(self, occupant: NPC | None) -> InteractionResult:
+        if occupant is None:
+            return self._result(
+                ResultCode.OCCUPANT_REQUIRED,
+                "必須指定 NPC 才能安排入住。",
+                success=False,
+            )
+        if self._occupant is not None:
+            if self._occupant is occupant and occupant.current_stall is self:
+                return self._result(
+                    ResultCode.NPC_ALREADY_IN_STALL,
+                    "NPC 已在此隔間內。",
+                )
+            return self._result(
+                ResultCode.STALL_OCCUPIED,
+                "隔間已有占用者。",
+                success=False,
+            )
+        if occupant.current_stall is not None:
+            return self._result(
+                ResultCode.NPC_ALREADY_IN_STALL,
+                "NPC 已在其他隔間內。",
+                success=False,
+            )
+
+        occupant._set_current_stall(self)
         self._occupant = occupant
         return self._result(ResultCode.OCCUPANT_SET, "隔間內有人。", True)
 
-    def clear_occupant(self) -> InteractionResult:
-        if self._occupant is None:
-            return self._result(ResultCode.KNOCK_EMPTY, "隔間目前沒有人。")
+    def clear_occupant(self, occupant: NPC) -> InteractionResult:
+        if (
+            self._occupant is not occupant
+            or occupant.current_stall is not self
+        ):
+            return self._result(
+                ResultCode.OCCUPANT_MISMATCH,
+                "指定的 NPC 並非此隔間的占用者。",
+                success=False,
+            )
+
+        occupant._set_current_stall(None)
         self._occupant = None
         return self._result(ResultCode.OCCUPANT_CLEARED, "隔間內已無人。", True)
 
@@ -192,12 +267,14 @@ class Stall:
         result_code: ResultCode,
         message: str,
         state_changed: bool = False,
+        *,
+        success: bool = True,
+        npc_reaction: NPCReaction | None = None,
     ) -> InteractionResult:
-        success = result_code not in {
-            ResultCode.DOOR_LOCKED,
-            ResultCode.DOOR_MUST_BE_CLOSED,
-            ResultCode.STALL_UNAVAILABLE,
-            ResultCode.STALL_OCCUPIED,
-            ResultCode.STALL_IN_USE,
-        }
-        return InteractionResult(success, result_code, message, state_changed)
+        return InteractionResult(
+            success,
+            result_code,
+            message,
+            state_changed,
+            npc_reaction,
+        )

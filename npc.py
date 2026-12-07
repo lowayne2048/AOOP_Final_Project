@@ -1,0 +1,116 @@
+from __future__ import annotations
+
+from collections.abc import Iterable
+from typing import TYPE_CHECKING
+
+from behavior import BehaviorContext, NPCBehavior, NormalUseBehavior
+from stall import NPCReaction
+
+if TYPE_CHECKING:
+    from stall import EventCode, Stall
+
+
+class NPC:
+    DEFAULT_TRAITS: frozenset[str] = frozenset()
+    KNOCK_PATIENCE_COST = 5.0
+
+    def __init__(
+        self,
+        npc_id: str,
+        name: str,
+        *,
+        patience: float = 100.0,
+        behavior: NPCBehavior | None = None,
+        traits: Iterable[str] = (),
+    ) -> None:
+        if not npc_id:
+            raise ValueError("npc_id must not be empty")
+        if patience < 0:
+            raise ValueError("patience must not be negative")
+
+        self._npc_id = npc_id
+        self._name = name
+        self._patience = patience
+        self._traits = frozenset(traits) | self.DEFAULT_TRAITS
+        self._current_behavior = (
+            behavior if behavior is not None else NormalUseBehavior()
+        )
+        self._current_stall: Stall | None = None
+
+    @property
+    def npc_id(self) -> str:
+        return self._npc_id
+
+    @property
+    def name(self) -> str:
+        return self._name
+
+    @property
+    def patience(self) -> float:
+        return self._patience
+
+    @property
+    def traits(self) -> frozenset[str]:
+        return self._traits
+
+    @property
+    def current_behavior(self) -> NPCBehavior:
+        return self._current_behavior
+
+    @property
+    def behavior(self) -> NPCBehavior:
+        return self._current_behavior
+
+    @property
+    def current_stall(self) -> Stall | None:
+        return self._current_stall
+
+    @property
+    def visible_clues(self) -> tuple[EventCode, ...]:
+        return self._current_behavior.visible_clues
+
+    def has_trait(self, trait: str) -> bool:
+        return trait in self._traits
+
+    def change_behavior(
+        self,
+        behavior: NPCBehavior,
+        context: BehaviorContext | None = None,
+    ) -> bool:
+        if not behavior.can_start(self, context):
+            return False
+        if behavior is self._current_behavior:
+            return True
+
+        self._current_behavior.on_end(self)
+        self._current_behavior = behavior
+        behavior.on_start(self)
+        return True
+
+    def update_behavior(self, dt: float) -> None:
+        self._current_behavior.update(self, dt)
+
+    def end_behavior(self) -> None:
+        self._current_behavior.on_end(self)
+
+    def on_knock(self) -> NPCReaction:
+        self._patience = max(0.0, self._patience - self.KNOCK_PATIENCE_COST)
+        return self._current_behavior.on_knock(self)
+
+    def on_door_opened(self) -> NPCReaction:
+        return self._current_behavior.on_door_opened(self)
+
+    def _set_current_stall(self, stall: Stall | None) -> None:
+        self._current_stall = stall
+
+
+class NormalStudent(NPC):
+    pass
+
+
+class DelinquentStudent(NPC):
+    DEFAULT_TRAITS = frozenset({"smoker"})
+
+
+class LonerStudent(NPC):
+    DEFAULT_TRAITS = frozenset({"eats_in_restroom"})

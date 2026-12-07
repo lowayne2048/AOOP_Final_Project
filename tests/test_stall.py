@@ -2,8 +2,17 @@ from dataclasses import replace
 
 import pytest
 
+from behavior import EatingBehavior, SmokingBehavior
 from map_data import MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP
-from stall import Availability, DoorState, LockState, ResultCode
+from npc import DelinquentStudent, LonerStudent, NPC
+from stall import (
+    Availability,
+    DoorState,
+    EventCode,
+    LockState,
+    NPCReactionCode,
+    ResultCode,
+)
 from stall_manager import StallManager
 
 
@@ -20,11 +29,13 @@ def test_restroom_stall_counts_and_ids_are_unique(map_data, expected_count) -> N
 
 
 def test_occupancy_and_lock_state_are_independent() -> None:
-    first, second = list(StallManager.from_map_data(MENS_RESTROOM_MAP).stalls.values())[:2]
-    occupant = object()
+    manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
+    first, second = list(manager.stalls.values())[:2]
+    occupant = NPC("npc-first", "First occupant")
 
     first.set_occupant(occupant)
     assert first.occupant is occupant
+    assert occupant.current_stall is first
     assert first.lock_state is LockState.UNLOCKED
 
     second.lock_door()
@@ -54,14 +65,17 @@ def test_unlocked_closed_door_can_be_pulled() -> None:
 
 
 def test_occupied_unlocked_door_can_be_pulled_without_clearing_occupant() -> None:
-    stall = next(iter(StallManager.from_map_data(MENS_RESTROOM_MAP).stalls.values()))
-    occupant = object()
-    stall.set_occupant(occupant)
+    manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
+    stall = next(iter(manager.stalls.values()))
+    occupant = NPC("npc-door", "Door occupant")
+    manager.enter_stall(occupant, stall)
 
     result = stall.pull_door()
 
     assert result.result_code is ResultCode.DOOR_OPENED
     assert stall.occupant is occupant
+    assert result.npc_reaction is not None
+    assert result.npc_reaction.result_code is NPCReactionCode.DISTURBED
 
 
 def test_empty_knock_does_not_change_stall_state_or_open_door() -> None:
@@ -148,3 +162,134 @@ def test_duplicate_stall_ids_are_rejected() -> None:
 
     with pytest.raises(ValueError, match="Duplicate stall ID"):
         StallManager("mens", (config, replace(config, restroom_id="mens")))
+
+
+def test_occupied_stall_cannot_overwrite_its_npc() -> None:
+    stall = next(iter(StallManager.from_map_data(MENS_RESTROOM_MAP).stalls.values()))
+    original = NPC("npc-original", "Original")
+    replacement = NPC("npc-replacement", "Replacement")
+    stall.set_occupant(original)
+
+    result = stall.set_occupant(replacement)
+
+    assert result.success is False
+    assert result.result_code is ResultCode.STALL_OCCUPIED
+    assert stall.occupant is original
+    assert original.current_stall is stall
+    assert replacement.current_stall is None
+
+
+def test_none_cannot_be_assigned_as_an_occupant() -> None:
+    stall = next(iter(StallManager.from_map_data(MENS_RESTROOM_MAP).stalls.values()))
+
+    result = stall.set_occupant(None)
+
+    assert result.success is False
+    assert result.result_code is ResultCode.OCCUPANT_REQUIRED
+    assert stall.occupant is None
+
+
+def test_npc_cannot_enter_two_stalls_at_once() -> None:
+    manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
+    first, second = list(manager.stalls.values())[:2]
+    npc = NPC("npc-one-stall", "One-stall NPC")
+
+    assert manager.enter_stall(npc, first).success
+    result = manager.enter_stall(npc, second)
+
+    assert result.success is False
+    assert result.result_code is ResultCode.NPC_ALREADY_IN_STALL
+    assert npc.current_stall is first
+    assert first.occupant is npc
+    assert second.occupant is None
+
+
+def test_manager_entry_keeps_npc_and_stall_relationships_consistent() -> None:
+    manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
+    stall = next(iter(manager.stalls.values()))
+    npc = NPC("npc-managed", "Managed NPC")
+
+    result = manager.enter_stall(npc, stall)
+
+    assert result.success
+    assert result.result_code is ResultCode.OCCUPANT_SET
+    assert stall.occupant is npc
+    assert npc.current_stall is stall
+
+
+def test_manager_leave_clears_both_sides_of_the_relationship() -> None:
+    manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
+    stall = next(iter(manager.stalls.values()))
+    npc = NPC("npc-leaving", "Leaving NPC")
+    manager.enter_stall(npc, stall)
+
+    result = manager.leave_stall(npc, stall)
+
+    assert result.success
+    assert result.result_code is ResultCode.OCCUPANT_CLEARED
+    assert stall.occupant is None
+    assert npc.current_stall is None
+
+
+def test_failed_entry_does_not_leave_relationships_inconsistent() -> None:
+    manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
+    first, second = list(manager.stalls.values())[:2]
+    existing_npc = NPC("npc-existing", "Existing")
+    rejected_npc = NPC("npc-rejected", "Rejected")
+    manager.enter_stall(existing_npc, first)
+
+    result = manager.enter_stall(rejected_npc, first)
+
+    assert result.success is False
+    assert result.result_code is ResultCode.STALL_OCCUPIED
+    assert first.occupant is existing_npc
+    assert existing_npc.current_stall is first
+    assert rejected_npc.current_stall is None
+    assert second.occupant is None
+
+
+def test_npc_behaviors_produce_distinct_knock_reactions_and_event_codes() -> None:
+    manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
+    first, second = list(manager.stalls.values())[:2]
+    delinquent = DelinquentStudent(
+        "npc-delinquent",
+        "Delinquent",
+        behavior=SmokingBehavior(),
+    )
+    loner = LonerStudent("npc-loner", "Loner", behavior=EatingBehavior())
+    manager.enter_stall(delinquent, first)
+    manager.enter_stall(loner, second)
+
+    first_response = first.knock()
+    second_response = second.knock()
+
+    assert first_response.result_code is ResultCode.KNOCK_OCCUPIED
+    assert second_response.result_code is ResultCode.KNOCK_OCCUPIED
+    assert first_response.npc_reaction is not None
+    assert second_response.npc_reaction is not None
+    assert first_response.npc_reaction.result_code is NPCReactionCode.STARTLED
+    assert first_response.npc_reaction.event_codes == (EventCode.SMOKE,)
+    assert second_response.npc_reaction.event_codes == (EventCode.EATING,)
+    assert first_response.message != second_response.message
+    assert first.door_state is DoorState.CLOSED
+
+
+def test_opening_occupied_unlocked_stall_notifies_npc_and_keeps_occupant() -> None:
+    manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
+    stall = next(iter(manager.stalls.values()))
+    npc = DelinquentStudent(
+        "npc-smoking",
+        "Smoking NPC",
+        behavior=SmokingBehavior(),
+    )
+    manager.enter_stall(npc, stall)
+
+    result = stall.pull_door()
+
+    assert result.success
+    assert result.result_code is ResultCode.DOOR_OPENED
+    assert result.npc_reaction is not None
+    assert result.npc_reaction.result_code is NPCReactionCode.DISTURBED
+    assert result.npc_reaction.event_codes == (EventCode.SMOKE,)
+    assert stall.occupant is npc
+    assert npc.current_stall is stall
