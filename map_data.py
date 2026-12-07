@@ -36,7 +36,8 @@ class MapData:
     spawn: Point
 
 
-SCREEN_SIZE = (800, 600)
+SCREEN_SIZE = (1280, 720)
+RESTROOM_VIEW_SIZE = (800, 600)
 
 EXTERIOR_MAP = MapData(
     name="Exploration",
@@ -143,3 +144,25 @@ MAPS = {
     "mens": MENS_RESTROOM_MAP,
     "womens": WOMENS_RESTROOM_MAP,
 }
+
+HALLWAY_WORLD_SIZE = (3200, 720)
+CLASSROOM_CENTERS = tuple((number, 560 + (number - 1) * 416) for number in range(1, 7))
+STAIR_POSITIONS = (300, 2900)
+
+HALLWAY_MAP = MapData(
+    name="School hallway",
+    background=(220, 226, 232),
+    walkable_bounds=(0, 0, *HALLWAY_WORLD_SIZE),
+    walls=(),
+    fixtures=(),
+    doors=(
+        Door((70, 510, 84, 56), "mens", MENS_RESTROOM_MAP.spawn, "Men's restroom"),
+        Door((3046, 510, 84, 56), "womens", WOMENS_RESTROOM_MAP.spawn, "Women's restroom"),
+    ),
+    spawn=(CLASSROOM_CENTERS[0][1] - 12, 526),
+)
+
+
+def classroom_spawn(class_number: int) -> Point:
+    center_x = CLASSROOM_CENTERS[class_number - 1][1]
+    return (center_x - 12, 526)

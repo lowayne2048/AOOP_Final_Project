@@ -4,6 +4,7 @@ from game_map import GameMap
 from map_data import MAPS, SCREEN_SIZE, Door
 from map_renderer import MapRenderer
 from player import Player
+from scenes import SceneManager
 
 
 class Game:
@@ -14,9 +15,7 @@ class Game:
         self.clock = pygame.time.Clock()
         self.logical_surface = pygame.Surface(SCREEN_SIZE)
         self.renderer = MapRenderer()
-        self.scene_name = "exterior"
-        self.game_map = GameMap(MAPS[self.scene_name])
-        self.player = Player(*MAPS[self.scene_name].spawn)
+        self.scene_manager = SceneManager(self.renderer)
         self.running = True
 
     def run(self) -> None:
@@ -24,20 +23,37 @@ class Game:
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     self.running = False
-                elif event.type == pygame.KEYDOWN and event.key == pygame.K_e:
-                    self._interact()
+                elif event.type == pygame.VIDEORESIZE:
+                    self.screen = pygame.display.set_mode(event.size, pygame.RESIZABLE)
+                elif event.type == pygame.MOUSEBUTTONDOWN:
+                    self.scene_manager.handle_event(
+                        event,
+                        self._logical_mouse_position(event.pos),
+                    )
+                else:
+                    self.scene_manager.handle_event(event)
 
             dt = self.clock.tick(60) / 1000
-            self.player.update(dt, pygame.key.get_pressed(), self.game_map)
-
-            self.renderer.draw(self.logical_surface, self.game_map)
-            self.player.draw(self.logical_surface)
-            self._draw_prompt()
+            self.scene_manager.update(dt, pygame.key.get_pressed())
+            self.scene_manager.render(self.logical_surface)
             self._present_scaled()
             pygame.display.flip()
 
         pygame.quit()
 
+    def _logical_mouse_position(self, position: tuple[int, int]) -> tuple[int, int]:
+        width, height = self.screen.get_size()
+        scale = min(width / SCREEN_SIZE[0], height / SCREEN_SIZE[1])
+        scaled_width = round(SCREEN_SIZE[0] * scale)
+        scaled_height = round(SCREEN_SIZE[1] * scale)
+        offset_x = (width - scaled_width) // 2
+        offset_y = (height - scaled_height) // 2
+        return (
+            round((position[0] - offset_x) / scale),
+            round((position[1] - offset_y) / scale),
+        )
+
+    # Kept for the original map-transition tests and callers.
     def _interact(self) -> None:
         door = self._nearby_door()
         if door is None:
@@ -75,7 +91,7 @@ class Game:
         scale = min(width / SCREEN_SIZE[0], height / SCREEN_SIZE[1])
         scaled_size = (round(SCREEN_SIZE[0] * scale), round(SCREEN_SIZE[1] * scale))
         scaled_surface = pygame.transform.smoothscale(self.logical_surface, scaled_size)
-        self.screen.fill((20, 20, 20))
+        self.screen.fill((0, 0, 0))
         self.screen.blit(
             scaled_surface,
             ((width - scaled_size[0]) // 2, (height - scaled_size[1]) // 2),

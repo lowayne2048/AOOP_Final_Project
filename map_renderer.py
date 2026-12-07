@@ -1,7 +1,7 @@
 import pygame
 
 from game_map import GameMap
-from map_data import Fixture
+from map_data import CLASSROOM_CENTERS, Fixture, HALLWAY_WORLD_SIZE, STAIR_POSITIONS
 
 
 class MapRenderer:
@@ -35,6 +35,63 @@ class MapRenderer:
                 self._text(surface, "E", door.rect_center, (55, 45, 25))
         else:
             self._text(surface, "EXIT", (400, 520), (55, 45, 25))
+
+    def draw_hallway(
+        self,
+        surface: pygame.Surface,
+        game_map: GameMap,
+        camera_x: float,
+    ) -> None:
+        surface.fill((205, 218, 228))
+        width, height = HALLWAY_WORLD_SIZE
+        floor_y = 500
+        pygame.draw.rect(
+            surface,
+            (190, 177, 150),
+            pygame.Rect(round(-camera_x), floor_y, width, height - floor_y),
+        )
+        pygame.draw.line(
+            surface,
+            (100, 105, 110),
+            (round(-camera_x), floor_y),
+            (round(width - camera_x), floor_y),
+            6,
+        )
+
+        for number, center_x in CLASSROOM_CENTERS:
+            x = round(center_x - 170 - camera_x)
+            room = pygame.Rect(x, 170, 340, 300)
+            pygame.draw.rect(surface, (224, 222, 207), room)
+            pygame.draw.rect(surface, (75, 82, 90), room, 4)
+            door = pygame.Rect(round(center_x - 36 - camera_x), 420, 72, 80)
+            pygame.draw.rect(surface, (142, 106, 75), door)
+            pygame.draw.rect(surface, (75, 82, 90), door, 3)
+            self._text(surface, f"Class {number}", (round(center_x - camera_x), 250), (35, 40, 45))
+
+        for index, x in enumerate(STAIR_POSITIONS, start=1):
+            stair = pygame.Rect(round(x - 46 - camera_x), 460, 92, 40)
+            pygame.draw.rect(surface, (165, 170, 178), stair)
+            pygame.draw.rect(surface, (70, 75, 82), stair, 3)
+            self._text(surface, f"Stairs {index}", stair.center, (35, 40, 45))
+
+        for door in game_map.data.doors:
+            rect = pygame.Rect(
+                round(door.rect[0] - camera_x),
+                door.rect[1],
+                door.rect[2],
+                door.rect[3],
+            )
+            pygame.draw.rect(surface, (170, 199, 205), rect)
+            pygame.draw.rect(surface, (55, 75, 82), rect, 3)
+            label = "MEN" if door.destination == "mens" else "WOMEN"
+            self._text(surface, label, rect.center, (35, 45, 50))
+
+        self._text(
+            surface,
+            "School Hallway",
+            (surface.get_width() // 2, 55),
+            (35, 45, 55),
+        )
 
     def _draw_fixture(
         self,
