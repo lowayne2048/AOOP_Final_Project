@@ -5,6 +5,7 @@ from enum import Enum, auto
 
 import pygame
 
+from behavior import EatingBehavior, NormalUseBehavior, SmokingBehavior
 from camera import Camera
 from game_session import Attempt, CharacterSession, FailureReason
 from game_map import GameMap
@@ -27,7 +28,10 @@ from map_data import (
     classroom_spawn,
 )
 from map_renderer import MapRenderer
+from npc import DelinquentStudent, LonerStudent, NormalStudent
 from player import Player
+from stall import Availability, DoorState, ResultCode, Stall
+from stall_manager import StallManager
 from urgency import Activity, UrgencySystem
 
 
@@ -42,8 +46,10 @@ class GameState(Enum):
 class SceneManager:
     GAME_OVER_DURATION = 5.0
 
-    def __init__(self, renderer: MapRenderer) -> None:
+    def __init__(self, renderer: MapRenderer, *, debug_stalls: bool = False) -> None:
         self.renderer = renderer
+        self.debug_stalls = debug_stalls
+        self.stall_managers: dict[str, StallManager] = {}
         self.hud = UrgencyHUD()
         self.pause_menu = PauseMenu()
         self.game_over_panel = GameOverPanel()
@@ -194,6 +200,7 @@ class SceneManager:
         if self.attempt is not None and self.attempt.active:
             raise RuntimeError("Cannot replace an active attempt")
 
+        self.stall_managers.clear()
         self.character_session.attempts_started += 1
         self.attempt = Attempt(self.character_session.attempts_started)
         self.urgency = UrgencySystem()
@@ -238,6 +245,7 @@ class SceneManager:
         self.start_new_attempt()
 
     def change_character(self) -> None:
+        self.stall_managers.clear()
         self.character_session = None
         self.attempt = None
         self.failure_reason = None
@@ -273,16 +281,69 @@ class SceneManager:
         if self.player is None or self.hallway_scene is None:
             return
         self.return_position = self.player.position.copy()
-        restroom_map = MENS_RESTROOM_MAP if door.destination == "mens" else WOMENS_RESTROOM_MAP
+        restroom_maps = {
+            "mens": MENS_RESTROOM_MAP,
+            "womens": WOMENS_RESTROOM_MAP,
+        }
+        try:
+            restroom_map = restroom_maps[door.destination]
+        except KeyError:
+            raise ValueError(f"Unsupported restroom destination: {door.destination}") from None
         self.player.position.update(door.spawn)
-        self.current_scene = RestroomScene(self, self.player, self.renderer, restroom_map)
+        stall_manager = self._stall_manager_for(restroom_map)
+        self.current_scene = RestroomScene(
+            self,
+            self.player,
+            self.renderer,
+            restroom_map,
+            stall_manager,
+        )
 
     def return_to_hallway(self) -> None:
         if self.player is None or self.hallway_scene is None:
             return
+        if isinstance(self.current_scene, RestroomScene):
+            self.current_scene.finish_pending_door_closes()
         if self.return_position is not None:
             self.player.position.update(self.return_position)
         self.current_scene = self.hallway_scene
+
+    def _stall_manager_for(self, restroom_map: MapData) -> StallManager:
+        restroom_id = restroom_map.stalls[0].restroom_id
+        stall_manager = self.stall_managers.get(restroom_id)
+        if stall_manager is not None:
+            return stall_manager
+
+        stall_manager = StallManager.from_map_data(restroom_map)
+        if self.debug_stalls:
+            self._seed_debug_stalls(stall_manager)
+        self.stall_managers[restroom_id] = stall_manager
+        return stall_manager
+
+    @staticmethod
+    def _seed_debug_stalls(stall_manager: StallManager) -> None:
+        if stall_manager.restroom_id == "mens":
+            locked_stall = stall_manager.get_stall("mens-2")
+            locked_npc = NormalStudent("debug-mens-locked", "Locked occupant")
+            stall_manager.enter_stall(locked_npc, locked_stall)
+            locked_stall.lock_door()
+
+            open_stall = stall_manager.get_stall("mens-3")
+            smoking_npc = DelinquentStudent(
+                "debug-mens-smoking",
+                "Smoking occupant",
+                behavior=SmokingBehavior(),
+                behavior_context={"smoking_allowed": True},
+            )
+            stall_manager.enter_stall(smoking_npc, open_stall)
+            return
+
+        out_of_order_stall = stall_manager.get_stall("womens-2")
+        out_of_order_stall.set_availability(Availability.OUT_OF_ORDER)
+
+        cleaning_stall = stall_manager.get_stall("womens-3")
+        cleaning_stall.set_availability(Availability.CLEANING)
+        cleaning_stall.pull_door()
 
 
 class StartScene:
@@ -411,30 +472,87 @@ class HallwayScene:
 
 
 class RestroomScene:
+    MESSAGE_DURATION = 2.0
+    OCCUPIED_DOOR_OPEN_DURATION = 0.75
+
     def __init__(
         self,
         manager: SceneManager,
         player: Player,
         renderer: MapRenderer,
         restroom_map: MapData,
+        stall_manager: StallManager | None = None,
     ) -> None:
         self.manager = manager
         self.player = player
         self.renderer = renderer
-        self.game_map = GameMap(restroom_map)
+        self.stall_manager = (
+            stall_manager
+            if stall_manager is not None
+            else StallManager.from_map_data(restroom_map)
+        )
+        self.game_map = GameMap(restroom_map, self.stall_manager)
         self.surface = pygame.Surface(RESTROOM_VIEW_SIZE)
+        self.interaction_message: str | None = None
+        self.message_remaining = 0.0
+        self._pending_door_closes: dict[str, tuple[Stall, float]] = {}
 
     def handle_event(
         self,
         event: pygame.event.Event,
         logical_mouse_position: tuple[int, int] | None = None,
     ) -> None:
-        if event.type == pygame.KEYDOWN and event.key == pygame.K_e:
+        if event.type != pygame.KEYDOWN:
+            return
+
+        if event.key == pygame.K_e:
             if self.nearby_exit():
                 self.manager.return_to_hallway()
+                return
+            stall = self.nearby_stall()
+            if stall is None:
+                return
+            result = stall.knock()
+            if result.result_code is ResultCode.KNOCK_EMPTY:
+                self._show_message("No response.")
+            elif result.npc_reaction is not None:
+                self._show_message(result.npc_reaction.message)
+            else:
+                self._show_message(result.message)
+        elif event.key == pygame.K_f:
+            stall = self.nearby_stall()
+            if stall is None:
+                return
+            if stall.availability is Availability.OUT_OF_ORDER:
+                self._show_message("Out of order.")
+                return
+            if stall.availability is Availability.CLEANING:
+                self._show_message("Cleaning in progress.")
+                return
+
+            result = stall.pull_door()
+            if result.result_code is ResultCode.DOOR_LOCKED:
+                self._show_message("It's locked.")
+            elif result.result_code is ResultCode.ALREADY_OPEN:
+                self._show_message("The door is already open.")
+            elif result.result_code is ResultCode.DOOR_OPENED:
+                if result.npc_reaction is None:
+                    self._show_message("The stall is empty.")
+                else:
+                    self._show_message(result.npc_reaction.message)
+                    self._pending_door_closes[stall.stall_id] = (
+                        stall,
+                        self.OCCUPIED_DOOR_OPEN_DURATION,
+                    )
 
     def update(self, dt: float, pressed_keys: Sequence[bool]) -> None:
         self.player.update(dt, pressed_keys, self.game_map)
+        elapsed = max(0.0, dt)
+        if self.interaction_message is not None:
+            self.message_remaining = max(0.0, self.message_remaining - elapsed)
+            if self.message_remaining == 0:
+                self.interaction_message = None
+        self._update_pending_door_closes(elapsed)
 
     def render(self, surface: pygame.Surface) -> None:
         self.renderer.draw(self.surface, self.game_map)
@@ -445,12 +563,29 @@ class RestroomScene:
             (SCREEN_SIZE[1] - RESTROOM_VIEW_SIZE[1]) // 2,
         )
         surface.blit(self.surface, offset)
+
+        stall = self.nearby_stall()
         if self.nearby_exit():
-            text = self.renderer.font.render("E: Exit", True, (30, 30, 30))
-            box = text.get_rect(midbottom=(SCREEN_SIZE[0] // 2, SCREEN_SIZE[1] - 18)).inflate(24, 14)
-            pygame.draw.rect(surface, (245, 245, 235), box, border_radius=6)
-            pygame.draw.rect(surface, (65, 68, 74), box, 2, border_radius=6)
-            surface.blit(text, text.get_rect(center=box.center))
+            prompt = "E: Exit"
+            if stall is not None:
+                prompt += " | F: Pull Door"
+            self._draw_screen_message(surface, prompt, SCREEN_SIZE[1] - 14)
+        elif stall is not None:
+            self._draw_screen_message(
+                surface,
+                "E: Knock  |  F: Pull Door",
+                SCREEN_SIZE[1] - 14,
+            )
+
+        if self.interaction_message is not None:
+            self._draw_screen_message(
+                surface,
+                self.interaction_message,
+                SCREEN_SIZE[1] - 50,
+            )
+
+    def nearby_stall(self) -> Stall | None:
+        return self.stall_manager.nearest_stall(self.player.rect.center)
 
     def nearby_exit(self) -> bool:
         center = pygame.Vector2(self.player.rect.center)
@@ -458,3 +593,37 @@ class RestroomScene:
             center.distance_to(door.rect_center) <= 58
             for door in self.game_map.data.doors
         )
+
+    def finish_pending_door_closes(self) -> None:
+        for stall_id, (stall, _) in tuple(self._pending_door_closes.items()):
+            if self._can_close_door_safely(stall):
+                stall.close_door()
+                del self._pending_door_closes[stall_id]
+
+    def _update_pending_door_closes(self, dt: float) -> None:
+        for stall_id, (stall, remaining) in tuple(self._pending_door_closes.items()):
+            remaining = max(0.0, remaining - dt)
+            if remaining == 0 and self._can_close_door_safely(stall):
+                stall.close_door()
+                del self._pending_door_closes[stall_id]
+            else:
+                self._pending_door_closes[stall_id] = (stall, remaining)
+
+    def _can_close_door_safely(self, stall: Stall) -> bool:
+        return self.game_map.can_close_stall_door(stall, (self.player.rect,))
+
+    def _show_message(self, message: str) -> None:
+        self.interaction_message = message
+        self.message_remaining = self.MESSAGE_DURATION
+
+    def _draw_screen_message(
+        self,
+        surface: pygame.Surface,
+        message: str,
+        bottom: int,
+    ) -> None:
+        label = self.renderer.font.render(message, True, (30, 30, 30))
+        box = label.get_rect(midbottom=(SCREEN_SIZE[0] // 2, bottom)).inflate(24, 12)
+        pygame.draw.rect(surface, (245, 245, 235), box, border_radius=6)
+        pygame.draw.rect(surface, (65, 68, 74), box, 2, border_radius=6)
+        surface.blit(label, label.get_rect(center=box.center))

@@ -18,7 +18,7 @@ class StallConfig:
     restroom_id: str
     door_rect: RectData
     interaction_point: Point
-    interaction_radius: float = 64.0
+    interaction_radius: float = 55.0
 
 
 @dataclass(frozen=True)

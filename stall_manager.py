@@ -79,6 +79,11 @@ class StallManager:
             nearby,
             key=lambda stall: (
                 (position[0] - stall.interaction_point[0]) ** 2
-                + (position[1] - stall.interaction_point[1]) ** 2
+                + (position[1] - stall.interaction_point[1]) ** 2,
+                stall.stall_id,
             ),
         )
+
+    def nearest_stall(self, position: Point) -> Stall | None:
+        nearby = self.nearby_stalls(position)
+        return nearby[0] if nearby else None

@@ -2,6 +2,7 @@ import pygame
 
 from game_map import GameMap
 from map_data import CLASSROOM_CENTERS, Fixture, HALLWAY_WORLD_SIZE, STAIR_POSITIONS
+from stall import Availability, DoorState, EventCode
 
 
 class MapRenderer:
@@ -26,6 +27,9 @@ class MapRenderer:
 
         for fixture_data, rect in zip(data.fixtures, game_map.fixtures):
             self._draw_fixture(surface, fixture_data, rect)
+
+        if game_map.stall_manager is not None:
+            self._draw_stalls(surface, game_map)
 
         for door in data.doors:
             pygame.draw.rect(surface, (225, 190, 110), door.rect, border_radius=4)
@@ -109,6 +113,82 @@ class MapRenderer:
         if fixture.kind == "stall":
             label = self.small_font.render(fixture.label, True, (45, 45, 45))
             surface.blit(label, label.get_rect(center=rect.center))
+
+    def _draw_stalls(self, surface: pygame.Surface, game_map: GameMap) -> None:
+        if game_map.stall_manager is None:
+            return
+
+        for stall in game_map.stall_manager.stalls.values():
+            door = pygame.Rect(stall.door_rect)
+            if stall.door_state is DoorState.CLOSED:
+                pygame.draw.rect(surface, (133, 91, 60), door)
+                pygame.draw.rect(surface, (55, 58, 63), door, 2)
+                pygame.draw.circle(
+                    surface,
+                    (230, 205, 145),
+                    (door.right - 4, door.centery),
+                    2,
+                )
+            else:
+                open_leaf = pygame.Rect(
+                    door.right,
+                    door.top,
+                    door.height,
+                    max(4, door.width // 3),
+                )
+                pygame.draw.rect(surface, (133, 91, 60), open_leaf)
+                pygame.draw.rect(surface, (55, 58, 63), open_leaf, 1)
+
+            if stall.availability is Availability.OUT_OF_ORDER:
+                self._draw_badge(
+                    surface,
+                    "OUT OF ORDER",
+                    (door.right + 92, door.centery),
+                    (165, 58, 52),
+                )
+            elif stall.availability is Availability.CLEANING:
+                self._draw_badge(
+                    surface,
+                    "CLEANING",
+                    (door.right + 92, door.centery),
+                    (190, 137, 40),
+                )
+
+            if stall.occupant is not None:
+                for index, clue in enumerate(stall.occupant.visible_clues):
+                    clue_position = (door.right + 22 + index * 36, door.top + 10)
+                    if clue is EventCode.SMOKE:
+                        pygame.draw.circle(
+                            surface,
+                            (145, 148, 151),
+                            clue_position,
+                            5,
+                        )
+                        pygame.draw.circle(
+                            surface,
+                            (165, 168, 170),
+                            (clue_position[0] + 8, clue_position[1] - 5),
+                            4,
+                        )
+                    else:
+                        self._draw_badge(
+                            surface,
+                            clue.name,
+                            clue_position,
+                            (112, 115, 118),
+                        )
+
+    def _draw_badge(
+        self,
+        surface: pygame.Surface,
+        text: str,
+        position: tuple[int, int],
+        color: tuple[int, int, int],
+    ) -> None:
+        label = self.small_font.render(text, True, (255, 255, 255))
+        box = label.get_rect(center=position).inflate(10, 6)
+        pygame.draw.rect(surface, color, box, border_radius=3)
+        surface.blit(label, label.get_rect(center=box.center))
 
     def _text(
         self,

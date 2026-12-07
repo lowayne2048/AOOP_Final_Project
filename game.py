@@ -8,14 +8,17 @@ from scenes import SceneManager
 
 
 class Game:
-    def __init__(self) -> None:
+    def __init__(self, *, debug_stalls: bool = False) -> None:
         pygame.init()
         self.screen = pygame.display.set_mode(SCREEN_SIZE, pygame.RESIZABLE)
         pygame.display.set_caption("Toilet Waiting Simulator")
         self.clock = pygame.time.Clock()
         self.logical_surface = pygame.Surface(SCREEN_SIZE)
         self.renderer = MapRenderer()
-        self.scene_manager = SceneManager(self.renderer)
+        self.scene_manager = SceneManager(
+            self.renderer,
+            debug_stalls=debug_stalls,
+        )
         self.running = True
 
     def run(self) -> None:

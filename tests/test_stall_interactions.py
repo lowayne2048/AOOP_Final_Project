@@ -1,0 +1,412 @@
+import pygame
+import pytest
+
+from behavior import SmokingBehavior
+from game_map import GameMap
+from game_session import FailureReason
+from map_data import (
+    HALLWAY_MAP,
+    MENS_RESTROOM_MAP,
+    WOMENS_RESTROOM_MAP,
+)
+from map_renderer import MapRenderer
+from npc import DelinquentStudent, NormalStudent
+from player import Player
+from scenes import GameState, RestroomScene, SceneManager
+from stall import Availability, DoorState, EventCode, LockState
+from stall_manager import StallManager
+
+
+@pytest.fixture(autouse=True)
+def initialize_pygame_font() -> None:
+    pygame.font.init()
+
+
+def _keys() -> dict[int, bool]:
+    return {
+        key: False
+        for key in (pygame.K_a, pygame.K_d, pygame.K_w, pygame.K_s)
+    }
+
+
+def _create_manager(*, debug_stalls: bool = False) -> SceneManager:
+    return SceneManager(MapRenderer(), debug_stalls=debug_stalls)
+
+
+def _enter_restroom(manager: SceneManager, restroom_id: str) -> RestroomScene:
+    door = next(
+        door for door in HALLWAY_MAP.doors if door.destination == restroom_id
+    )
+    manager.enter_restroom(door)
+    assert isinstance(manager.current_scene, RestroomScene)
+    return manager.current_scene
+
+
+def _position_at_interaction_point(player: Player, point: tuple[int, int]) -> None:
+    player.position.update(
+        point[0] - player.width // 2,
+        point[1] - player.height // 2,
+    )
+
+
+@pytest.mark.parametrize(
+    ("map_data", "restroom_id", "gender"),
+    [
+        (MENS_RESTROOM_MAP, "mens", "male"),
+        (WOMENS_RESTROOM_MAP, "womens", "female"),
+    ],
+)
+def test_player_can_reach_and_select_every_stall(
+    map_data,
+    restroom_id: str,
+    gender: str,
+) -> None:
+    manager = _create_manager()
+    manager.start_game(gender)
+    scene = _enter_restroom(manager, restroom_id)
+    player = manager.player
+    assert player is not None
+
+    for config in map_data.stalls:
+        stall = scene.stall_manager.get_stall(config.stall_id)
+        target_x = config.interaction_point[0] - player.width // 2
+        target_y = config.interaction_point[1] - player.height // 2
+        player.position.update(map_data.spawn)
+        player.move(
+            pygame.Vector2(0, -1),
+            (player.position.y - target_y) / player.speed,
+            scene.game_map,
+        )
+        player.move(
+            pygame.Vector2(1, 0),
+            (target_x - player.position.x) / player.speed,
+            scene.game_map,
+        )
+
+        assert not scene.game_map.blocks(player.rect)
+        assert player.rect.center == config.interaction_point
+        assert scene.nearby_stall() is stall
+
+
+def test_womens_overlapping_interaction_radii_have_stable_id_tie_break() -> None:
+    manager = StallManager.from_map_data(WOMENS_RESTROOM_MAP)
+
+    nearby = manager.nearby_stalls((430, 175.5))
+
+    assert [stall.stall_id for stall in nearby[:2]] == ["womens-1", "womens-2"]
+
+
+def test_e_knocks_only_the_nearest_stall() -> None:
+    manager = _create_manager()
+    manager.start_game("female")
+    scene = _enter_restroom(manager, "womens")
+    npc1 = NormalStudent("npc-w1", "First")
+    npc2 = NormalStudent("npc-w2", "Second")
+    first = scene.stall_manager.get_stall("womens-1")
+    second = scene.stall_manager.get_stall("womens-2")
+    scene.stall_manager.enter_stall(npc1, first)
+    scene.stall_manager.enter_stall(npc2, second)
+    _position_at_interaction_point(manager.player, (430, 176))
+
+    scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_e}))
+
+    assert npc1.patience == 100
+    assert npc2.patience == 95
+    assert scene.interaction_message == "請稍等。"
+
+
+def test_f_pulls_only_the_nearest_stall() -> None:
+    manager = _create_manager()
+    manager.start_game("female")
+    scene = _enter_restroom(manager, "womens")
+    first = scene.stall_manager.get_stall("womens-1")
+    second = scene.stall_manager.get_stall("womens-2")
+    _position_at_interaction_point(manager.player, (430, 176))
+
+    scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_f}))
+
+    assert first.door_state is DoorState.CLOSED
+    assert second.door_state is DoorState.OPEN
+
+
+def test_knocking_empty_stall_does_not_open_door() -> None:
+    manager = _create_manager()
+    manager.start_game("male")
+    scene = _enter_restroom(manager, "mens")
+    stall = scene.stall_manager.get_stall("mens-1")
+    _position_at_interaction_point(manager.player, stall.interaction_point)
+
+    scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_e}))
+
+    assert scene.interaction_message == "No response."
+    assert stall.door_state is DoorState.CLOSED
+    assert stall.occupant is None
+
+
+def test_pulling_locked_door_displays_locked_message_and_keeps_door_closed() -> None:
+    manager = _create_manager()
+    manager.start_game("male")
+    scene = _enter_restroom(manager, "mens")
+    stall = scene.stall_manager.get_stall("mens-1")
+    stall.lock_door()
+    _position_at_interaction_point(manager.player, stall.interaction_point)
+    position = manager.player.position.copy()
+
+    scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_f}))
+
+    assert scene.interaction_message == "It's locked."
+    assert stall.door_state is DoorState.CLOSED
+    assert manager.player.position == position
+
+
+def test_pulling_empty_unlocked_door_opens_it_without_using_stall() -> None:
+    manager = _create_manager()
+    manager.start_game("male")
+    scene = _enter_restroom(manager, "mens")
+    stall = scene.stall_manager.get_stall("mens-1")
+    _position_at_interaction_point(manager.player, stall.interaction_point)
+
+    scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_f}))
+
+    assert scene.interaction_message == "The stall is empty."
+    assert stall.door_state is DoorState.OPEN
+    assert stall.can_use()
+    assert manager.state is GameState.PLAYING
+
+
+def test_occupied_door_notifies_npc_then_closes_without_clearing_occupant() -> None:
+    manager = _create_manager()
+    manager.start_game("male")
+    scene = _enter_restroom(manager, "mens")
+    stall = scene.stall_manager.get_stall("mens-1")
+    npc = DelinquentStudent(
+        "npc-smoker",
+        "Smoker",
+        behavior=SmokingBehavior(),
+        behavior_context={"smoking_allowed": True},
+    )
+    scene.stall_manager.enter_stall(npc, stall)
+    _position_at_interaction_point(manager.player, stall.interaction_point)
+
+    scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_f}))
+
+    assert scene.interaction_message == "突然開門了！"
+    assert stall.door_state is DoorState.OPEN
+    assert stall.occupant is npc
+    scene.update(scene.OCCUPIED_DOOR_OPEN_DURATION, _keys())
+
+    assert stall.door_state is DoorState.CLOSED
+    assert stall.occupant is npc
+    assert npc.current_stall is stall
+
+
+def test_occupied_door_close_waits_until_player_clears_doorway() -> None:
+    manager = _create_manager()
+    manager.start_game("male")
+    scene = _enter_restroom(manager, "mens")
+    stall = scene.stall_manager.get_stall("mens-1")
+    npc = NormalStudent("npc-doorway", "Occupant")
+    scene.stall_manager.enter_stall(npc, stall)
+    _position_at_interaction_point(manager.player, stall.interaction_point)
+    scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_f}))
+
+    door_x, door_y, _, _ = stall.door_rect
+    manager.player.position.update(door_x, door_y + 10)
+    scene.update(scene.OCCUPIED_DOOR_OPEN_DURATION, _keys())
+    assert stall.door_state is DoorState.OPEN
+
+    _position_at_interaction_point(manager.player, stall.interaction_point)
+    scene.update(0, _keys())
+    assert stall.door_state is DoorState.CLOSED
+
+
+def test_closed_open_and_independent_door_collisions_match_stall_state() -> None:
+    stall_manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
+    first, second = list(stall_manager.stalls.values())[:2]
+    game_map = GameMap(MENS_RESTROOM_MAP, stall_manager)
+    first_door = pygame.Rect(first.door_rect)
+    second_door = pygame.Rect(second.door_rect)
+
+    assert game_map.blocks(first_door)
+    assert game_map.blocks(second_door)
+    first.pull_door()
+
+    assert not game_map.blocks(first_door)
+    assert game_map.blocks(second_door)
+
+
+def test_player_can_pass_through_open_door_but_not_closed_door() -> None:
+    stall_manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
+    stall = stall_manager.get_stall("mens-1")
+    game_map = GameMap(MENS_RESTROOM_MAP, stall_manager)
+    player = Player(stall.door_rect[0] - player_width(), stall.door_rect[1] + 12)
+
+    player.move(pygame.Vector2(1, 0), 0.3, game_map)
+    assert player.rect.right <= stall.door_rect[0]
+
+    stall.pull_door()
+    player.move(pygame.Vector2(1, 0), 0.3, game_map)
+    assert player.rect.left > stall.door_rect[0] + stall.door_rect[2]
+
+
+def player_width() -> int:
+    return 24
+
+
+@pytest.mark.parametrize(
+    ("availability", "door_state"),
+    [
+        (Availability.OUT_OF_ORDER, DoorState.CLOSED),
+        (Availability.CLEANING, DoorState.OPEN),
+    ],
+)
+def test_status_markers_are_visible_and_driven_by_stall_model(
+    availability: Availability,
+    door_state: DoorState,
+) -> None:
+    stall_manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
+    stall = stall_manager.get_stall("mens-1")
+    stall.set_availability(availability)
+    if door_state is DoorState.OPEN:
+        stall.pull_door()
+    game_map = GameMap(MENS_RESTROOM_MAP, stall_manager)
+    renderer = MapRenderer()
+    surface = pygame.Surface((800, 600))
+
+    renderer.draw(surface, game_map)
+
+    door = pygame.Rect(stall.door_rect)
+    text = "OUT OF ORDER" if availability is Availability.OUT_OF_ORDER else "CLEANING"
+    label = renderer.small_font.render(text, True, (255, 255, 255))
+    badge = label.get_rect(center=(door.right + 92, door.centery)).inflate(10, 6)
+    expected_color = (
+        (165, 58, 52)
+        if availability is Availability.OUT_OF_ORDER
+        else (190, 137, 40)
+    )
+    assert surface.get_at((badge.left + 2, badge.top + 2))[:3] == expected_color
+    assert stall.door_state is door_state
+
+
+def test_renderer_draws_behavior_clues_from_occupant() -> None:
+    stall_manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
+    stall = stall_manager.get_stall("mens-1")
+    npc = DelinquentStudent(
+        "npc-smoke",
+        "Smoker",
+        behavior=SmokingBehavior(),
+        behavior_context={"smoking_allowed": True},
+    )
+    stall_manager.enter_stall(npc, stall)
+    game_map = GameMap(MENS_RESTROOM_MAP, stall_manager)
+    surface = pygame.Surface((800, 600))
+
+    MapRenderer().draw(surface, game_map)
+
+    x, y, _, _ = stall.door_rect
+    assert surface.get_at((x + 14 + 22, y + 10))[:3] == (145, 148, 151)
+    assert npc.visible_clues == (EventCode.SMOKE,)
+
+
+def test_restroom_exit_takes_priority_and_does_not_reset_stall_manager() -> None:
+    manager = _create_manager()
+    manager.start_game("male")
+    scene = _enter_restroom(manager, "mens")
+    stall_manager = scene.stall_manager
+    stall_manager.get_stall("mens-1").set_availability(Availability.CLEANING)
+    _position_at_interaction_point(manager.player, (400, 498))
+
+    scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_e}))
+    assert manager.current_scene is manager.hallway_scene
+
+    scene = _enter_restroom(manager, "mens")
+    assert scene.stall_manager is stall_manager
+    assert scene.stall_manager.get_stall("mens-1").availability is Availability.CLEANING
+
+
+def test_retry_rebuilds_stalls_and_change_character_clears_them() -> None:
+    manager = _create_manager()
+    manager.start_game("male")
+    old_scene = _enter_restroom(manager, "mens")
+    old_stalls = old_scene.stall_manager
+    old_stalls.get_stall("mens-1").set_availability(Availability.CLEANING)
+    manager.finish_attempt(FailureReason.URGENCY)
+
+    manager.retry_current_character()
+
+    assert manager.stall_managers == {}
+    new_scene = _enter_restroom(manager, "mens")
+    assert new_scene.stall_manager is not old_stalls
+    assert new_scene.stall_manager.get_stall("mens-1").availability is Availability.AVAILABLE
+
+    manager.finish_attempt(FailureReason.URGENCY)
+    manager.change_character()
+    assert manager.stall_managers == {}
+
+
+def test_mens_and_womens_restrooms_keep_separate_managers() -> None:
+    manager = _create_manager()
+    manager.start_game("female")
+    mens_scene = _enter_restroom(manager, "mens")
+    womens_scene = _enter_restroom(manager, "womens")
+
+    assert mens_scene.stall_manager is not womens_scene.stall_manager
+    assert set(manager.stall_managers) == {"mens", "womens"}
+
+
+def test_debug_stall_scenarios_are_opt_in_and_reproducible() -> None:
+    regular_manager = _create_manager()
+    regular_manager.start_game("male")
+    regular_scene = _enter_restroom(regular_manager, "mens")
+    assert all(
+        stall.occupant is None
+        for stall in regular_scene.stall_manager.stalls.values()
+    )
+
+    debug_manager = _create_manager(debug_stalls=True)
+    debug_manager.start_game("male")
+    mens_scene = _enter_restroom(debug_manager, "mens")
+    locked_stall = mens_scene.stall_manager.get_stall("mens-2")
+    smoking_stall = mens_scene.stall_manager.get_stall("mens-3")
+    assert locked_stall.occupant is not None
+    assert locked_stall.lock_state is LockState.LOCKED
+    assert smoking_stall.occupant is not None
+    assert smoking_stall.lock_state is LockState.UNLOCKED
+    assert smoking_stall.occupant.visible_clues == (EventCode.SMOKE,)
+
+    womens_scene = _enter_restroom(debug_manager, "womens")
+    assert (
+        womens_scene.stall_manager.get_stall("womens-2").availability
+        is Availability.OUT_OF_ORDER
+    )
+    cleaning_stall = womens_scene.stall_manager.get_stall("womens-3")
+    assert cleaning_stall.availability is Availability.CLEANING
+    assert cleaning_stall.door_state is DoorState.OPEN
+
+
+def test_pause_and_game_over_block_restroom_interactions_and_freeze_messages() -> None:
+    manager = _create_manager()
+    manager.start_game("male")
+    scene = _enter_restroom(manager, "mens")
+    stall = scene.stall_manager.get_stall("mens-1")
+    npc = NormalStudent("npc-state", "State")
+    scene.stall_manager.enter_stall(npc, stall)
+    _position_at_interaction_point(manager.player, stall.interaction_point)
+    manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_e}))
+    patience = npc.patience
+    message_remaining = scene.message_remaining
+
+    manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_ESCAPE}))
+    manager.update(1, _keys())
+    manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_e}))
+
+    assert manager.state is GameState.PAUSED
+    assert npc.patience == patience
+    assert scene.message_remaining == message_remaining
+
+    manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_ESCAPE}))
+    manager.finish_attempt(FailureReason.URGENCY)
+    manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_e}))
+
+    assert manager.state is GameState.GAME_OVER
+    assert npc.patience == patience
