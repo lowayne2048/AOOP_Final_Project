@@ -1,11 +1,14 @@
+import pytest
+
 from behavior import (
+    BehaviorContext,
     EatingBehavior,
     NPCBehavior,
     NormalUseBehavior,
     SmokingBehavior,
 )
 from map_data import MENS_RESTROOM_MAP
-from npc import DelinquentStudent, LonerStudent, NormalStudent
+from npc import DelinquentStudent, LonerStudent, NormalStudent, NPC
 from stall import EventCode, NPCReaction, NPCReactionCode
 from stall_manager import StallManager
 
@@ -34,8 +37,14 @@ def test_npc_behaviors_produce_different_knock_and_door_reactions() -> None:
         "npc-delinquent",
         "Delinquent",
         behavior=SmokingBehavior(),
+        behavior_context={"smoking_allowed": True},
     )
-    loner = LonerStudent("npc-loner", "Loner", behavior=EatingBehavior())
+    loner = LonerStudent(
+        "npc-loner",
+        "Loner",
+        behavior=EatingBehavior(),
+        behavior_context={"eating_allowed": True},
+    )
 
     knock_reactions = [
         normal.on_knock(),
@@ -66,6 +75,48 @@ def test_special_behavior_requires_npc_traits_and_context() -> None:
     assert eating.can_start(loner, {"eating_allowed": True}) is True
     assert eating.can_start(delinquent, {"eating_allowed": True}) is False
     assert isinstance(delinquent.current_behavior, NormalUseBehavior)
+    assert delinquent.change_behavior(smoking) is False
+    assert isinstance(delinquent.current_behavior, NormalUseBehavior)
+    assert delinquent.change_behavior(
+        smoking,
+        {"smoking_allowed": True},
+    ) is True
+    assert delinquent.current_behavior is smoking
+
+
+def test_same_normal_behavior_keeps_npc_personality_differences() -> None:
+    students = (
+        NormalStudent("npc-normal", "Normal", behavior=NormalUseBehavior()),
+        DelinquentStudent(
+            "npc-delinquent",
+            "Delinquent",
+            behavior=NormalUseBehavior(),
+        ),
+        LonerStudent("npc-loner", "Loner", behavior=NormalUseBehavior()),
+    )
+
+    knock_reactions = [student.on_knock() for student in students]
+    door_reactions = [student.on_door_opened() for student in students]
+
+    assert len({reaction.message for reaction in knock_reactions}) == 3
+    assert len({reaction.message for reaction in door_reactions}) == 3
+
+
+def test_constructor_rejects_special_behavior_without_start_context() -> None:
+    with pytest.raises(ValueError, match="cannot start"):
+        DelinquentStudent(
+            "npc-delinquent",
+            "Delinquent",
+            behavior=SmokingBehavior(),
+        )
+
+    npc = DelinquentStudent(
+        "npc-delinquent",
+        "Delinquent",
+        behavior=SmokingBehavior(),
+        behavior_context={"smoking_allowed": True},
+    )
+    assert isinstance(npc.current_behavior, SmokingBehavior)
 
 
 def test_stall_knocks_reduce_patience_without_ending_occupancy() -> None:
@@ -91,25 +142,29 @@ class RecordingBehavior(NPCBehavior):
     def __init__(self) -> None:
         self.calls: list[str] = []
 
-    def can_start(self, npc, context=None) -> bool:
+    def can_start(
+        self,
+        npc: NPC,
+        context: BehaviorContext | None = None,
+    ) -> bool:
         self.calls.append("can_start")
         return context is not None and context.get("allowed") is True
 
-    def on_start(self, npc) -> None:
+    def on_start(self, npc: NPC) -> None:
         self.calls.append("on_start")
 
-    def update(self, npc, dt: float) -> None:
+    def update(self, npc: NPC, dt: float) -> None:
         self.calls.append("update")
 
-    def on_knock(self, npc) -> NPCReaction:
+    def on_knock(self, npc: NPC) -> NPCReaction:
         self.calls.append("on_knock")
         return NPCReaction(NPCReactionCode.ACKNOWLEDGED, "Noted.")
 
-    def on_door_opened(self, npc) -> NPCReaction:
+    def on_door_opened(self, npc: NPC) -> NPCReaction:
         self.calls.append("on_door_opened")
         return NPCReaction(NPCReactionCode.DISTURBED, "Interrupted.")
 
-    def on_end(self, npc) -> None:
+    def on_end(self, npc: NPC) -> None:
         self.calls.append("on_end")
 
     @property
@@ -142,3 +197,26 @@ def test_behavior_lifecycle_hooks_and_current_behavior_switch() -> None:
         "on_door_opened",
         "on_end",
     ]
+
+
+def test_constructor_validates_and_starts_injected_behavior() -> None:
+    rejected_behavior = RecordingBehavior()
+    with pytest.raises(ValueError, match="cannot start"):
+        NormalStudent(
+            "npc-rejected",
+            "Rejected",
+            behavior=rejected_behavior,
+            behavior_context={"allowed": False},
+        )
+    assert rejected_behavior.calls == ["can_start"]
+
+    accepted_behavior = RecordingBehavior()
+    npc = NormalStudent(
+        "npc-accepted",
+        "Accepted",
+        behavior=accepted_behavior,
+        behavior_context={"allowed": True},
+    )
+
+    assert npc.current_behavior is accepted_behavior
+    assert accepted_behavior.calls == ["can_start", "on_start"]

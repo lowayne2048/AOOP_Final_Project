@@ -4,7 +4,7 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 from behavior import BehaviorContext, NPCBehavior, NormalUseBehavior
-from stall import NPCReaction
+from stall import NPCReaction, NPCReactionCode
 
 if TYPE_CHECKING:
     from stall import EventCode, Stall
@@ -12,6 +12,7 @@ if TYPE_CHECKING:
 
 class NPC:
     DEFAULT_TRAITS: frozenset[str] = frozenset()
+    PERSONALITY_REACTIONS: dict[str, NPCReaction] = {}
     KNOCK_PATIENCE_COST = 5.0
 
     def __init__(
@@ -21,6 +22,7 @@ class NPC:
         *,
         patience: float = 100.0,
         behavior: NPCBehavior | None = None,
+        behavior_context: BehaviorContext | None = None,
         traits: Iterable[str] = (),
     ) -> None:
         if not npc_id:
@@ -32,10 +34,17 @@ class NPC:
         self._name = name
         self._patience = patience
         self._traits = frozenset(traits) | self.DEFAULT_TRAITS
-        self._current_behavior = (
+        self._current_stall: Stall | None = None
+        self._current_behavior = NormalUseBehavior()
+        initial_behavior = (
             behavior if behavior is not None else NormalUseBehavior()
         )
-        self._current_stall: Stall | None = None
+        if not initial_behavior.can_start(self, behavior_context):
+            raise ValueError(
+                f"{type(initial_behavior).__name__} cannot start for NPC {npc_id!r}"
+            )
+        self._current_behavior = initial_behavior
+        initial_behavior.on_start(self)
 
     @property
     def npc_id(self) -> str:
@@ -95,10 +104,21 @@ class NPC:
 
     def on_knock(self) -> NPCReaction:
         self._patience = max(0.0, self._patience - self.KNOCK_PATIENCE_COST)
-        return self._current_behavior.on_knock(self)
+        reaction = self._current_behavior.on_knock(self)
+        return self._apply_personality("knock", reaction)
 
     def on_door_opened(self) -> NPCReaction:
-        return self._current_behavior.on_door_opened(self)
+        reaction = self._current_behavior.on_door_opened(self)
+        return self._apply_personality("door_opened", reaction)
+
+    def _apply_personality(
+        self,
+        interaction: str,
+        reaction: NPCReaction,
+    ) -> NPCReaction:
+        if self._current_behavior.overrides_personality:
+            return reaction
+        return self.PERSONALITY_REACTIONS.get(interaction, reaction)
 
     def _set_current_stall(self, stall: Stall | None) -> None:
         self._current_stall = stall
@@ -110,7 +130,15 @@ class NormalStudent(NPC):
 
 class DelinquentStudent(NPC):
     DEFAULT_TRAITS = frozenset({"smoker"})
+    PERSONALITY_REACTIONS = {
+        "knock": NPCReaction(NPCReactionCode.STARTLED, "少敲幾下！"),
+        "door_opened": NPCReaction(NPCReactionCode.DISTURBED, "把門關上！"),
+    }
 
 
 class LonerStudent(NPC):
     DEFAULT_TRAITS = frozenset({"eats_in_restroom"})
+    PERSONALITY_REACTIONS = {
+        "knock": NPCReaction(NPCReactionCode.ACKNOWLEDGED, "嗯。"),
+        "door_opened": NPCReaction(NPCReactionCode.DISTURBED, "請先敲門。"),
+    }

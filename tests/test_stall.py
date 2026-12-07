@@ -217,6 +217,40 @@ def test_manager_entry_keeps_npc_and_stall_relationships_consistent() -> None:
     assert npc.current_stall is stall
 
 
+@pytest.mark.parametrize(
+    "availability",
+    [Availability.OUT_OF_ORDER, Availability.CLEANING],
+)
+def test_unavailable_stalls_reject_npc_entry_without_mutating_either_side(
+    availability: Availability,
+) -> None:
+    manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
+    stall = next(iter(manager.stalls.values()))
+    npc = NPC("npc-rejected", "Rejected")
+    stall.set_availability(availability)
+
+    result = manager.enter_stall(npc, stall)
+
+    assert result.success is False
+    assert result.result_code is ResultCode.STALL_UNAVAILABLE
+    assert stall.occupant is None
+    assert npc.current_stall is None
+
+
+def test_locked_door_does_not_prevent_occupancy() -> None:
+    manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
+    stall = next(iter(manager.stalls.values()))
+    npc = NPC("npc-locked", "Locked-door occupant")
+    stall.lock_door()
+
+    result = manager.enter_stall(npc, stall)
+
+    assert result.success
+    assert stall.occupant is npc
+    assert npc.current_stall is stall
+    assert stall.lock_state is LockState.LOCKED
+
+
 def test_manager_leave_clears_both_sides_of_the_relationship() -> None:
     manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
     stall = next(iter(manager.stalls.values()))
@@ -255,8 +289,14 @@ def test_npc_behaviors_produce_distinct_knock_reactions_and_event_codes() -> Non
         "npc-delinquent",
         "Delinquent",
         behavior=SmokingBehavior(),
+        behavior_context={"smoking_allowed": True},
     )
-    loner = LonerStudent("npc-loner", "Loner", behavior=EatingBehavior())
+    loner = LonerStudent(
+        "npc-loner",
+        "Loner",
+        behavior=EatingBehavior(),
+        behavior_context={"eating_allowed": True},
+    )
     manager.enter_stall(delinquent, first)
     manager.enter_stall(loner, second)
 
@@ -281,6 +321,7 @@ def test_opening_occupied_unlocked_stall_notifies_npc_and_keeps_occupant() -> No
         "npc-smoking",
         "Smoking NPC",
         behavior=SmokingBehavior(),
+        behavior_context={"smoking_allowed": True},
     )
     manager.enter_stall(npc, stall)
 

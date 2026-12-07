@@ -14,12 +14,15 @@ BehaviorContext = Mapping[str, object]
 
 
 class NPCBehavior(ABC):
+    overrides_personality = False
+
+    @abstractmethod
     def can_start(
         self,
         npc: NPC,
         context: BehaviorContext | None = None,
     ) -> bool:
-        return True
+        raise NotImplementedError
 
     def on_start(self, npc: NPC) -> None:
         pass
@@ -44,6 +47,13 @@ class NPCBehavior(ABC):
 
 
 class NormalUseBehavior(NPCBehavior):
+    def can_start(
+        self,
+        npc: NPC,
+        context: BehaviorContext | None = None,
+    ) -> bool:
+        return True
+
     def on_knock(self, npc: NPC) -> NPCReaction:
         return NPCReaction(NPCReactionCode.ACKNOWLEDGED, "請稍等。")
 
@@ -52,6 +62,8 @@ class NormalUseBehavior(NPCBehavior):
 
 
 class SmokingBehavior(NPCBehavior):
+    overrides_personality = True
+
     def can_start(
         self,
         npc: NPC,
@@ -83,6 +95,8 @@ class SmokingBehavior(NPCBehavior):
 
 
 class EatingBehavior(NPCBehavior):
+    overrides_personality = True
+
     def can_start(
         self,
         npc: NPC,

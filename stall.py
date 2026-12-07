@@ -202,6 +202,12 @@ class Stall:
                 "必須指定 NPC 才能安排入住。",
                 success=False,
             )
+        if self._availability is not Availability.AVAILABLE:
+            return self._result(
+                ResultCode.STALL_UNAVAILABLE,
+                "隔間目前不可使用。",
+                success=False,
+            )
         if self._occupant is not None:
             if self._occupant is occupant and occupant.current_stall is self:
                 return self._result(
