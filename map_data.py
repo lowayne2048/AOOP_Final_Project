@@ -13,6 +13,15 @@ class Fixture:
 
 
 @dataclass(frozen=True)
+class StallConfig:
+    stall_id: str
+    restroom_id: str
+    door_rect: RectData
+    interaction_point: Point
+    interaction_radius: float = 64.0
+
+
+@dataclass(frozen=True)
 class Door:
     rect: RectData
     destination: str
@@ -34,6 +43,7 @@ class MapData:
     fixtures: tuple[Fixture, ...]
     doors: tuple[Door, ...]
     spawn: Point
+    stalls: tuple[StallConfig, ...] = ()
 
 
 SCREEN_SIZE = (1280, 720)
@@ -92,6 +102,25 @@ def _restroom_walls(stall_count: int) -> tuple[RectData, ...]:
     return tuple(walls)
 
 
+def _stall_configs(restroom_id: str, stall_count: int) -> tuple[StallConfig, ...]:
+    start_y = 75
+    stall_height = 405 // stall_count
+    configs = []
+    for index in range(stall_count):
+        top = start_y + index * stall_height
+        bottom = start_y + (index + 1) * stall_height
+        door_start = top + (bottom - top - 48) // 2
+        configs.append(
+            StallConfig(
+                stall_id=f"{restroom_id}-{index + 1}",
+                restroom_id=restroom_id,
+                door_rect=(450, door_start, 14, 48),
+                interaction_point=(430, door_start + 24),
+            )
+        )
+    return tuple(configs)
+
+
 def _stalls(stall_count: int) -> tuple[Fixture, ...]:
     start_y = 75
     stall_height = 405 // stall_count
@@ -122,6 +151,7 @@ MENS_RESTROOM_MAP = MapData(
     ),
     doors=(Door((340, 512, 120, 28), "exterior", (458, 286), "Exit"),),
     spawn=(388, 486),
+    stalls=_stall_configs("mens", 3),
 )
 
 WOMENS_RESTROOM_MAP = MapData(
@@ -137,6 +167,7 @@ WOMENS_RESTROOM_MAP = MapData(
     ),
     doors=(Door((340, 512, 120, 28), "exterior", (628, 286), "Exit"),),
     spawn=(388, 486),
+    stalls=_stall_configs("womens", 4),
 )
 
 MAPS = {

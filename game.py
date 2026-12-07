@@ -34,7 +34,12 @@ class Game:
                     self.scene_manager.handle_event(event)
 
             dt = self.clock.tick(60) / 1000
-            self.scene_manager.update(dt, pygame.key.get_pressed())
+            logical_mouse_position = self._logical_mouse_position(pygame.mouse.get_pos())
+            self.scene_manager.update(
+                dt,
+                pygame.key.get_pressed(),
+                logical_mouse_position,
+            )
             self.scene_manager.render(self.logical_surface)
             self._present_scaled()
             pygame.display.flip()
