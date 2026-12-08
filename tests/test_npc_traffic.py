@@ -9,9 +9,10 @@ from behavior import EatingBehavior, NormalUseBehavior, SmokingBehavior
 from map_data import HALLWAY_MAP, MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP
 from map_renderer import MapRenderer
 from npc import MaleDelinquentStudent, MaleLonerStudent, MaleNormalStudent
-from npc_traffic import RestroomTraffic, TrafficSettings
+from npc_traffic import HALLWAY, RestroomTraffic, TrafficSettings, TripPhase
+from game_map import GameMap
 from game_session import FailureReason
-from scenes import GameState, RestroomScene, SceneManager
+from scenes import GameState, RestroomScene, SceneManager, update_stall_doors
 from stall import Availability, DoorState, LockState
 from stall_manager import StallManager
 
@@ -143,6 +144,28 @@ def _traffic(map_data=MENS_RESTROOM_MAP, seed: int = 1, **settings) -> RestroomT
     )
 
 
+def _tick(traffic: RestroomTraffic, dt: float, is_reserved=lambda stall: False) -> None:
+    """One frame as the game runs it: NPCs move, then the doors."""
+    traffic.update(dt, is_reserved)
+    game_map = GameMap(
+        SceneManager.RESTROOM_MAPS[traffic.restroom_id],
+        traffic.stall_manager,
+    )
+    update_stall_doors(
+        game_map,
+        dt,
+        (traffic.restroom_rects(), traffic.doors_held_open()),
+    )
+
+
+def _run_until(traffic: RestroomTraffic, condition, limit_s: float = 120, **kwargs) -> None:
+    for _ in range(round(limit_s * 60)):
+        if condition():
+            return
+        _tick(traffic, 1 / 60, **kwargs)
+    raise AssertionError("condition not reached in time")
+
+
 def test_initial_population_fills_part_of_the_usable_stalls() -> None:
     for seed in range(30):
         traffic = _traffic(WOMENS_RESTROOM_MAP, seed)
@@ -177,17 +200,22 @@ def test_npc_leaves_when_done_unlocking_and_opening_the_door() -> None:
 
     traffic.update(npc.remaining_use_s + 0.01)
 
-    assert stall.occupant is None
-    assert npc.current_stall is None
-    assert npc not in traffic.npcs
+    # Done: it unlocks and opens the door, still inside until it steps out.
     assert stall.lock_state is LockState.UNLOCKED
     assert stall.door_state is DoorState.OPENING
-    stall.update_door(3.0)
+    assert stall.occupant is npc
+
+    _run_until(traffic, lambda: stall.occupant is None, 10)
+    assert npc.current_stall is None
+    assert not stall.is_inside(npc.position)
+
+    _run_until(traffic, lambda: npc not in traffic.npcs, 60)
     assert stall.door_state is DoorState.CLOSED
 
 
-def test_new_npc_arrives_in_a_free_closed_stall_after_the_interval() -> None:
-    traffic = _traffic(seed=4, arrival_interval_s=(5.0, 5.0))
+def test_new_npc_sets_off_after_the_interval_and_walks_into_a_free_closed_stall() -> None:
+    traffic = _traffic(seed=4, arrival_interval_s=(5.0, 999.0))
+    traffic._next_arrival_s = 5.0
 
     traffic.update(4.9)
     assert not traffic.npcs
@@ -195,9 +223,12 @@ def test_new_npc_arrives_in_a_free_closed_stall_after_the_interval() -> None:
 
     assert len(traffic.npcs) == 1
     npc = next(iter(traffic.npcs))
+    assert npc.location == HALLWAY
+    assert npc.current_stall is None
+
+    _run_until(traffic, lambda: traffic.trip_of(npc).phase is TripPhase.USING, 60)
     assert npc.current_stall.occupant is npc
     assert npc.remaining_use_s > 0
-    assert traffic.next_arrival_s == pytest.approx(5.0)
 
 
 @pytest.mark.parametrize(
@@ -215,9 +246,21 @@ def test_npc_never_takes_an_unusable_stall(block) -> None:
     for stall in traffic.stall_manager.stalls.values():
         block(stall)
 
-    traffic.update(1.5)
+    # Doors are not updated, so an opened door stays open. Long enough for
+    # the first NPCs to reach the restroom from any classroom and go back.
+    turned_back = set()
 
-    assert not traffic.npcs
+    def step(dt: float) -> None:
+        traffic.update(dt)
+        turned_back.update(
+            trip.npc for trip in traffic.trips if trip.phase is TripPhase.TO_EXIT
+        )
+
+    _run(step, 40)
+
+    assert turned_back
+    assert all(stall.occupant is None for stall in traffic.stall_manager.stalls.values())
+    assert all(npc.current_stall is None for npc in traffic.npcs)
     _assert_consistent(traffic.stall_manager)
 
 
@@ -236,15 +279,20 @@ def test_npc_never_takes_a_reserved_stall() -> None:
     assert traffic.npcs
 
 
-def test_a_failed_arrival_waits_a_full_interval_before_trying_again() -> None:
-    traffic = _traffic(seed=8, arrival_interval_s=(5.0, 5.0))
+def test_npc_sets_off_even_when_no_stall_is_free_and_goes_back() -> None:
+    traffic = _traffic(seed=8, arrival_interval_s=(5.0, 999.0))
+    traffic._next_arrival_s = 5.0
 
     traffic.update(5.1, lambda stall: True)
-    assert not traffic.npcs
-    traffic.update(4.0)
-    assert not traffic.npcs
-    traffic.update(1.0)
     assert len(traffic.npcs) == 1
+    npc = next(iter(traffic.npcs))
+    trip = traffic.trip_of(npc)
+
+    _run_until(traffic, lambda: npc.location == "mens", 30, is_reserved=lambda stall: True)
+    assert trip.phase is TripPhase.TO_EXIT
+    _run_until(traffic, lambda: npc not in traffic.npcs, 60, is_reserved=lambda stall: True)
+    assert npc.current_stall is None
+    assert all(stall.occupant is None for stall in traffic.stall_manager.stalls.values())
 
 
 def test_same_seed_gives_the_same_history() -> None:
@@ -277,6 +325,15 @@ def test_same_seed_gives_the_same_history() -> None:
     assert history(11) != history(12)
 
 
+INSIDE_PHASES = {
+    TripPhase.OPENING_DOOR,
+    TripPhase.ENTERING,
+    TripPhase.USING,
+    TripPhase.OPENING_TO_LEAVE,
+    TripPhase.STEPPING_OUT,
+}
+
+
 def test_long_run_keeps_npcs_and_stalls_consistent() -> None:
     traffic = _traffic(WOMENS_RESTROOM_MAP, 13)
     traffic.populate_initial()
@@ -287,11 +344,12 @@ def test_long_run_keeps_npcs_and_stalls_consistent() -> None:
         for stall in traffic.stall_manager.stalls.values():
             stall.update_door(dt)
         _assert_consistent(traffic.stall_manager)
-        assert traffic.npcs == {
-            stall.occupant
-            for stall in traffic.stall_manager.stalls.values()
-            if stall.occupant is not None
-        }
+        for stall in traffic.stall_manager.stalls.values():
+            if stall.occupant is not None:
+                # Only an NPC of this traffic at or in its stall holds it.
+                trip = traffic.trip_of(stall.occupant)
+                assert trip is not None and trip.stall is stall
+                assert trip.phase in INSIDE_PHASES
         arrivals.update(npc.npc_id for npc in traffic.npcs)
 
     _run(step, 600, 1 / 30)
@@ -361,7 +419,7 @@ def test_npc_never_takes_the_stall_the_player_waits_at() -> None:
 
     def step(dt: float) -> None:
         manager.update(dt, _keys())
-        if waiting_at.occupant is not None and waiting_at.occupant.remaining_use_s > 0:
+        if waiting_at.occupant is not None:
             npc = waiting_at.occupant
             if npc not in taken_while_waiting:
                 taken_while_waiting.append(npc)

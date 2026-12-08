@@ -28,6 +28,9 @@ class StallConfig:
     inside_interaction_point: Point | None = None
     interior_rect: RectData | None = None
     toilet_rect: RectData | None = None
+    # Where an NPC stands (centre) while using the stall: beside the toilet
+    # and clear of the door's swing, so the door can close behind it.
+    npc_use_point: Point | None = None
 
 
 @dataclass(frozen=True)
@@ -66,6 +69,14 @@ STALL_RIGHT_X = 726
 STALL_DOOR_WIDTH = 64
 STALL_INSIDE_INTERACTION_OFFSET = 24
 RESTROOM_BOTTOM_WALL_Y = 526
+
+# NPC routes in a restroom (centre points). NPCs walk fixed lines: in through
+# the entrance, along the aisle between the sinks and the stall row, then
+# sideways to a stall door. Both restrooms share this layout.
+RESTROOM_NPC_AISLE_X = 400
+RESTROOM_NPC_ENTRY = (400, 498)
+RESTROOM_NPC_EXIT = (400, 512)
+STALL_NPC_USE_X = 600
 
 EXTERIOR_MAP = MapData(
     name="Exploration",
@@ -171,6 +182,7 @@ def _stall_configs(restroom_id: str, stall_count: int) -> tuple[StallConfig, ...
                     bottom - top,
                 ),
                 toilet_rect=_toilet_rect(index, stall_count),
+                npc_use_point=(STALL_NPC_USE_X, door_center_y),
             )
         )
     return tuple(configs)
@@ -253,6 +265,21 @@ HALLWAY_MAP = MapData(
     ),
     spawn=(CLASSROOM_CENTERS[0][1] - 12, 526),
 )
+
+
+# NPCs walk the hallway on the same line as the player (centre y).
+HALLWAY_NPC_Y = 538
+
+
+def classroom_door_x(class_number: int) -> int:
+    return CLASSROOM_CENTERS[class_number - 1][1]
+
+
+def hallway_restroom_door_x(restroom_id: str) -> int:
+    for door in HALLWAY_MAP.doors:
+        if door.destination == restroom_id:
+            return door.rect_center[0]
+    raise KeyError(f"No hallway door leads to {restroom_id!r}")
 
 
 def classroom_spawn(class_number: int) -> Point:

@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING
 
 from typing import ClassVar
 
+import pygame
+
 from behavior import (
     BehaviorContext,
     EatingBehavior,
@@ -33,6 +35,9 @@ class NPC:
     SPECIAL_BEHAVIORS: tuple[tuple[type[NPCBehavior], float], ...] = ()
     # Chance of locking the stall door after going in.
     LOCK_CHANCE = 0.8
+    # Body size in pixels, the same as the player's.
+    SIZE = 24
+    DEFAULT_WALK_SPEED = 170.0
 
     def __init__(
         self,
@@ -43,6 +48,7 @@ class NPC:
         behavior: NPCBehavior | None = None,
         behavior_context: BehaviorContext | None = None,
         traits: Iterable[str] = (),
+        walk_speed: float = DEFAULT_WALK_SPEED,
     ) -> None:
         if self.GENDER is None:
             raise TypeError(
@@ -52,6 +58,8 @@ class NPC:
             raise ValueError("npc_id must not be empty")
         if patience < 0:
             raise ValueError("patience must not be negative")
+        if walk_speed <= 0:
+            raise ValueError("walk_speed must be positive")
 
         self._npc_id = npc_id
         self._name = name
@@ -59,6 +67,11 @@ class NPC:
         self._traits = frozenset(traits) | self.DEFAULT_TRAITS
         self._current_stall: Stall | None = None
         self._remaining_use_s: float | None = None
+        self._walk_speed = float(walk_speed)
+        # Where the NPC is: "hallway", a restroom id, or None when it is not
+        # in the world. ``position`` is the centre of its body there.
+        self.location: str | None = None
+        self.position = pygame.Vector2()
         self._current_behavior = NormalUseBehavior()
         initial_behavior = (
             behavior if behavior is not None else NormalUseBehavior()
@@ -90,6 +103,33 @@ class NPC:
     @property
     def traits(self) -> frozenset[str]:
         return self._traits
+
+    @property
+    def walk_speed(self) -> float:
+        return self._walk_speed
+
+    @property
+    def rect(self) -> pygame.Rect:
+        rect = pygame.Rect(0, 0, self.SIZE, self.SIZE)
+        rect.center = (round(self.position.x), round(self.position.y))
+        return rect
+
+    def place(self, location: str, position: tuple[float, float]) -> None:
+        self.location = location
+        self.position.update(position)
+
+    def walk_towards(self, target: tuple[float, float], distance: float) -> float:
+        """Walk up to ``distance`` pixels straight at ``target``.
+
+        Returns the distance left over after reaching it (0 if not reached).
+        """
+        to_target = pygame.Vector2(target) - self.position
+        gap = to_target.length()
+        if gap <= distance:
+            self.position.update(target)
+            return distance - gap
+        self.position += to_target * (distance / gap)
+        return 0.0
 
     @property
     def current_behavior(self) -> NPCBehavior:

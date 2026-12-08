@@ -127,6 +127,7 @@ class Stall:
         self._interaction_radius = config.interaction_radius
         self._inward_direction = config.inward_direction
         self._toilet_rect = config.toilet_rect
+        self._npc_use_point = config.npc_use_point
 
     @property
     def stall_id(self) -> str:
@@ -192,6 +193,10 @@ class Stall:
     def toilet_rect(self) -> tuple[int, int, int, int] | None:
         return self._toilet_rect
 
+    @property
+    def npc_use_point(self) -> Point | None:
+        return self._npc_use_point
+
     def knock(self) -> InteractionResult:
         if self._occupant is None:
             return self._result(ResultCode.KNOCK_EMPTY, "敲了敲空隔間。")
@@ -222,6 +227,22 @@ class Stall:
             state_changed=True,
             npc_reaction=reaction,
         )
+
+    def open_door(self) -> InteractionResult:
+        """Open the door as its own user does, going in or out.
+
+        Unlike pull_door this is not someone barging in, so the occupant does
+        not react.
+        """
+        if self._lock_state is LockState.LOCKED:
+            return self._result(
+                ResultCode.DOOR_LOCKED,
+                "門已上鎖，無法打開。",
+                success=False,
+            )
+        if not self._door.request_open():
+            return self._result(ResultCode.ALREADY_OPEN, "門已經開啟。")
+        return self._result(ResultCode.DOOR_OPENED, "門已打開。", True)
 
     def close_door(self) -> InteractionResult:
         if self._availability is Availability.CLEANING:

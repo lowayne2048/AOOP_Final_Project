@@ -2,7 +2,14 @@ import pygame
 
 from game_map import GameMap
 from map_data import CLASSROOM_CENTERS, Fixture, HALLWAY_WORLD_SIZE, STAIR_POSITIONS
+from gender import Gender
 from stall import Availability, EventCode
+
+NPC_COLORS = {
+    Gender.MALE: (125, 165, 215),
+    Gender.FEMALE: (230, 155, 190),
+}
+NPC_OUTLINE = (40, 45, 55)
 
 
 class MapRenderer:
@@ -39,6 +46,11 @@ class MapRenderer:
                 self._text(surface, "E", door.rect_center, (55, 45, 25))
         else:
             self._text(surface, "EXIT", (400, 520), (55, 45, 25))
+
+    def draw_npc(self, surface: pygame.Surface, rect: pygame.Rect, gender: Gender) -> None:
+        """An NPC: a lighter square than the player, with an outline."""
+        pygame.draw.rect(surface, NPC_COLORS[gender], rect)
+        pygame.draw.rect(surface, NPC_OUTLINE, rect, 2)
 
     def draw_hallway(
         self,

@@ -30,8 +30,8 @@ from map_data import (
     classroom_spawn,
 )
 from map_renderer import MapRenderer
-from npc import MaleDelinquentStudent, MaleNormalStudent
-from npc_traffic import RestroomTraffic
+from npc import NPC, MaleDelinquentStudent, MaleNormalStudent
+from npc_traffic import HALLWAY, RestroomTraffic
 from player import Player
 from stall import Availability, DoorState, LockState, ResultCode, Stall
 from stall_manager import StallManager
@@ -70,6 +70,8 @@ class SceneManager:
         self.rng = Random(rng_seed)
         self.stall_managers: dict[str, StallManager] = {}
         self.traffic: dict[str, RestroomTraffic] = {}
+        # Collision maps of restrooms not on screen, to settle their doors.
+        self._restroom_game_maps: dict[str, GameMap] = {}
         self.hud = UrgencyHUD()
         self.pause_menu = PauseMenu()
         self.game_over_panel = GameOverPanel()
@@ -238,6 +240,7 @@ class SceneManager:
 
         self.stall_managers.clear()
         self.traffic.clear()
+        self._restroom_game_maps.clear()
         self.character_session.attempts_started += 1
         self.attempt = Attempt(self.character_session.attempts_started)
         self.urgency = UrgencySystem()
@@ -308,6 +311,7 @@ class SceneManager:
     def change_character(self) -> None:
         self.stall_managers.clear()
         self.traffic.clear()
+        self._restroom_game_maps.clear()
         self.character_session = None
         self.attempt = None
         self.failure_reason = None
@@ -395,12 +399,15 @@ class SceneManager:
             if isinstance(self.current_scene, RestroomScene)
             else None
         )
-        for stall_manager in self.stall_managers.values():
+        for restroom_id, stall_manager in self.stall_managers.items():
             if stall_manager is not shown:
-                # The restroom on screen updates its own doors with the
-                # player as an obstacle; the others just settle.
-                for stall in stall_manager.stalls.values():
-                    stall.update_door(dt)
+                # The restroom on screen updates its own doors, with the
+                # player among the obstacles; here only NPCs can be in the way.
+                game_map = self._restroom_game_maps.get(restroom_id)
+                if game_map is None:
+                    game_map = GameMap(self.RESTROOM_MAPS[restroom_id], stall_manager)
+                    self._restroom_game_maps[restroom_id] = game_map
+                update_stall_doors(game_map, dt, self.npc_door_context(restroom_id))
         for restroom_id, traffic in self.traffic.items():
             reserved = (
                 self.current_scene.is_reserved_by_player
@@ -408,6 +415,23 @@ class SceneManager:
                 else _no_stall_reserved
             )
             traffic.update(dt, reserved)
+
+    def npc_door_context(
+        self,
+        restroom_id: str,
+    ) -> tuple[list[pygame.Rect], set[Stall]]:
+        """NPC bodies in a restroom, and the stall doors NPCs hold open."""
+        traffic = self.traffic.get(restroom_id)
+        if traffic is None:
+            return [], set()
+        return traffic.restroom_rects(), traffic.doors_held_open()
+
+    def visible_npcs(self, location: str) -> list[NPC]:
+        return [
+            npc
+            for traffic in self.traffic.values()
+            for npc in traffic.visible_npcs(location)
+        ]
 
     @staticmethod
     def _seed_debug_stalls(stall_manager: StallManager) -> None:
@@ -436,6 +460,27 @@ class SceneManager:
 
 def _no_stall_reserved(stall: Stall) -> bool:
     return False
+
+
+def update_stall_doors(
+    game_map: GameMap,
+    dt: float,
+    npc_context: tuple[list[pygame.Rect], set[Stall]],
+    extra_rects: Sequence[pygame.Rect] = (),
+) -> None:
+    """Advance every stall door of a restroom.
+
+    Everyone present (the player, if given, and NPCs) is an obstacle a
+    closing door stops short of; anyone standing in a doorway keeps that
+    door open, and so does an NPC walking out through its door.
+    """
+    if game_map.stall_manager is None:
+        return
+    npc_rects, held = npc_context
+    rects = (*extra_rects, *npc_rects)
+    for stall in game_map.stall_manager.stalls.values():
+        hold_open = stall in held or game_map.should_hold_stall_door_open(stall, rects)
+        stall.update_door(dt, hold_open=hold_open, obstacles=rects)
 
 
 class StartScene:
@@ -534,6 +579,12 @@ class HallwayScene:
 
     def render(self, surface: pygame.Surface) -> None:
         self.renderer.draw_hallway(surface, self.game_map, self.camera.x)
+        for npc in self.manager.visible_npcs(HALLWAY):
+            self.renderer.draw_npc(
+                surface,
+                npc.rect.move(-round(self.camera.x), 0),
+                npc.gender,
+            )
         rect = self.player.rect.move(-round(self.camera.x), 0)
         pygame.draw.rect(surface, self.player.color, rect)
         label = (
@@ -660,17 +711,12 @@ class RestroomScene:
             return
         self.player.update(dt, pressed_keys, self.game_map)
         elapsed = max(0.0, dt)
-        player_rects = (self.player.rect,)
-        for stall in self.stall_manager.stalls.values():
-            hold_open = self.game_map.should_hold_stall_door_open(
-                stall,
-                player_rects,
-            )
-            stall.update_door(
-                elapsed,
-                hold_open=hold_open,
-                obstacles=player_rects,
-            )
+        update_stall_doors(
+            self.game_map,
+            elapsed,
+            self.manager.npc_door_context(self.stall_manager.restroom_id),
+            (self.player.rect,),
+        )
         if self.interaction_message is not None:
             self.message_remaining = max(0.0, self.message_remaining - elapsed)
             if self.message_remaining == 0:
@@ -678,6 +724,8 @@ class RestroomScene:
 
     def render(self, surface: pygame.Surface) -> None:
         self.renderer.draw(self.surface, self.game_map)
+        for npc in self.manager.visible_npcs(self.stall_manager.restroom_id):
+            self.renderer.draw_npc(self.surface, npc.rect, npc.gender)
         self.player.draw(self.surface)
         surface.fill((0, 0, 0))
         offset = (

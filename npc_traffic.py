@@ -1,20 +1,36 @@
-"""NPCs coming in to use stalls and leaving again (Task 05A).
+"""NPCs walking from their classrooms to a restroom stall and back (Task 05B).
 
-NPCs do not walk yet: an arriving NPC appears inside a free stall, and a
-leaving NPC opens the door and is gone. What an NPC does inside, how long it
-stays and whether it locks the door come from the NPC and its behavior; this
-module only decides *when* someone comes and *which* free stall they take.
+Each NPC makes one trip: out of a classroom, along the hallway to the
+restroom of its gender, to a free stall, through the door, a stay inside, out
+again and back to the classroom. What an NPC does inside, how long it stays
+and whether it locks the door come from the NPC and its behavior; this module
+decides *when* someone sets off, *which* stall they take and moves them along.
+
+The hallway and both restrooms always run, whether or not they are on screen.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
+from enum import Enum, auto
 from itertools import count
 from random import Random
 from types import MappingProxyType
 
+import pygame
+
 from gender import Gender
+from map_data import (
+    CLASSROOM_CENTERS,
+    HALLWAY_NPC_Y,
+    RESTROOM_NPC_AISLE_X,
+    RESTROOM_NPC_ENTRY,
+    RESTROOM_NPC_EXIT,
+    Point,
+    classroom_door_x,
+    hallway_restroom_door_x,
+)
 from npc import (
     NPC,
     FemaleDelinquentStudent,
@@ -24,10 +40,12 @@ from npc import (
     MaleLonerStudent,
     MaleNormalStudent,
 )
-from stall import Availability, DoorState, LockState, Stall
+from stall import Availability, DoorState, LockState, ResultCode, Stall
 from stall_manager import StallManager
 
 StallFilter = Callable[[Stall], bool]
+
+HALLWAY = "hallway"
 
 
 def _default_behavior_context() -> Mapping[str, object]:
@@ -53,13 +71,15 @@ def _default_npc_types() -> Mapping[Gender, tuple[tuple[type[NPC], float], ...]]
 
 @dataclass(frozen=True)
 class TrafficSettings:
-    # Seconds between one NPC arriving and the next one trying to.
+    # Seconds between one NPC leaving a classroom and the next.
     arrival_interval_s: tuple[float, float] = (8.0, 20.0)
     # Share of usable stalls already taken when an attempt starts.
     initial_occupancy: tuple[float, float] = (0.5, 0.7)
     # For NPCs already inside at the start: share of their stay still left.
     initial_remaining_share: tuple[float, float] = (0.1, 1.0)
-    # Which NPCs arrive, by the gender of the restroom, with their weights.
+    # Walking speed of each NPC, in pixels per second (player walks at 220).
+    walk_speed: tuple[float, float] = (140.0, 200.0)
+    # Which NPCs come, by the gender of the restroom, with their weights.
     npc_types: Mapping[Gender, tuple[tuple[type[NPC], float], ...]] = field(
         default_factory=_default_npc_types,
     )
@@ -68,12 +88,19 @@ class TrafficSettings:
     )
 
     def __post_init__(self) -> None:
-        for name in ("arrival_interval_s", "initial_occupancy", "initial_remaining_share"):
+        for name in (
+            "arrival_interval_s",
+            "initial_occupancy",
+            "initial_remaining_share",
+            "walk_speed",
+        ):
             low, high = getattr(self, name)
             if not 0 <= low <= high:
                 raise ValueError(f"{name} must be an ordered, non-negative range")
         if self.initial_occupancy[1] > 1 or self.initial_remaining_share[1] > 1:
             raise ValueError("shares must not exceed 1")
+        if self.walk_speed[0] <= 0:
+            raise ValueError("walk_speed must be positive")
         for gender, types in self.npc_types.items():
             if not types or any(weight <= 0 for _, weight in types):
                 raise ValueError(f"npc_types[{gender}] needs at least one positive weight")
@@ -87,8 +114,50 @@ class TrafficSettings:
 DEFAULT_TRAFFIC_SETTINGS = TrafficSettings()
 
 
+class TripPhase(Enum):
+    TO_RESTROOM = auto()       # walking the hallway to the restroom door
+    TO_STALL = auto()          # walking the aisle to the chosen stall's door
+    OPENING_DOOR = auto()      # at the door, waiting for it to swing open
+    ENTERING = auto()          # stepping into the stall
+    USING = auto()             # inside, for the length of the stay
+    OPENING_TO_LEAVE = auto()  # unlocked, waiting for the door to open
+    STEPPING_OUT = auto()      # walking out through the doorway
+    TO_EXIT = auto()           # walking the aisle to the restroom exit
+    TO_CLASSROOM = auto()      # walking the hallway back to the classroom
+
+
+# Phases in which the NPC passes out through its stall's doorway and keeps
+# the door from closing on it.
+_HOLDING_DOOR = frozenset({TripPhase.OPENING_TO_LEAVE, TripPhase.STEPPING_OUT})
+
+
+class NPCTrip:
+    """One NPC's way from its classroom to a stall and back."""
+
+    def __init__(self, npc: NPC, class_number: int) -> None:
+        self.npc = npc
+        self.class_number = class_number
+        self.phase = TripPhase.TO_RESTROOM
+        self.stall: Stall | None = None
+        self.waypoints: list[Point] = []
+        self.lock_pending = False
+
+    @property
+    def holds_door_open(self) -> bool:
+        return self.stall is not None and self.phase in _HOLDING_DOOR
+
+    def walk(self, dt: float) -> bool:
+        """Follow the waypoints; True once the last one is reached."""
+        budget = self.npc.walk_speed * dt
+        while self.waypoints and budget > 0:
+            budget = self.npc.walk_towards(self.waypoints[0], budget)
+            if self.npc.position == pygame.Vector2(self.waypoints[0]):
+                self.waypoints.pop(0)
+        return not self.waypoints
+
+
 class RestroomTraffic:
-    """Runs NPC arrivals and departures for one restroom."""
+    """Runs the NPC trips to and from one restroom."""
 
     def __init__(
         self,
@@ -106,7 +175,8 @@ class RestroomTraffic:
         self._rng = rng
         self._settings = settings
         self._ids = count(1)
-        self._npcs: set[NPC] = set()
+        self._trips: list[NPCTrip] = []
+        self._door_x = hallway_restroom_door_x(stall_manager.restroom_id)
         self._next_arrival_s = self._draw_arrival_interval()
 
     @property
@@ -114,13 +184,48 @@ class RestroomTraffic:
         return self._stall_manager
 
     @property
+    def restroom_id(self) -> str:
+        return self._stall_manager.restroom_id
+
+    @property
+    def trips(self) -> tuple[NPCTrip, ...]:
+        return tuple(self._trips)
+
+    @property
     def npcs(self) -> frozenset[NPC]:
-        """NPCs this traffic placed and that are still inside a stall."""
-        return frozenset(self._npcs)
+        """Every NPC on its way to, in, or back from this restroom."""
+        return frozenset(trip.npc for trip in self._trips)
 
     @property
     def next_arrival_s(self) -> float:
         return self._next_arrival_s
+
+    def trip_of(self, npc: NPC) -> NPCTrip | None:
+        return next((trip for trip in self._trips if trip.npc is npc), None)
+
+    def npcs_at(self, location: str) -> list[NPC]:
+        return [trip.npc for trip in self._trips if trip.npc.location == location]
+
+    def visible_npcs(self, location: str) -> list[NPC]:
+        """NPCs to draw at ``location``: anyone not shut away inside a stall."""
+        return [
+            trip.npc
+            for trip in self._trips
+            if trip.npc.location == location
+            and not (
+                trip.phase is TripPhase.USING
+                and trip.stall is not None
+                and trip.stall.door.is_fully_closed
+            )
+        ]
+
+    def restroom_rects(self) -> list[pygame.Rect]:
+        """Bodies of the NPCs inside this restroom, for door collisions."""
+        return [npc.rect for npc in self.npcs_at(self.restroom_id)]
+
+    def doors_held_open(self) -> set[Stall]:
+        """Stalls whose door an NPC is walking out through."""
+        return {trip.stall for trip in self._trips if trip.holds_door_open}
 
     def populate_initial(self, is_reserved: StallFilter = lambda stall: False) -> None:
         """Fill part of the free stalls with NPCs already part-way through."""
@@ -128,14 +233,23 @@ class RestroomTraffic:
         low, high = self._settings.initial_occupancy
         target = round(len(free) * self._rng.uniform(low, high))
         for stall in self._rng.sample(free, target):
-            npc = self._admit(stall)
+            trip = self._new_trip()
+            trip.npc.place(self.restroom_id, stall.npc_use_point)
+            trip.stall = stall
+            result = self._stall_manager.enter_stall(trip.npc, stall)
+            if not result.success:
+                raise RuntimeError(
+                    f"NPC could not enter free stall {stall.stall_id}: {result.message}"
+                )
+            self._begin_use(trip)
             share_low, share_high = self._settings.initial_remaining_share
-            npc.begin_stall_use(
-                npc.remaining_use_s * self._rng.uniform(share_low, share_high)
+            trip.npc.begin_stall_use(
+                trip.npc.remaining_use_s * self._rng.uniform(share_low, share_high)
             )
+            self._try_lock(trip)
 
     def update(self, dt: float, is_reserved: StallFilter = lambda stall: False) -> None:
-        """Advance NPCs inside, let finished ones leave, maybe admit one.
+        """Move every trip along and send a new NPC off when it is time.
 
         ``is_reserved`` marks stalls no NPC may take right now (for example
         the one the player is standing at).
@@ -143,63 +257,206 @@ class RestroomTraffic:
         if dt <= 0:
             return
 
-        for npc in sorted(self._npcs, key=lambda npc: npc.npc_id):
-            npc.update_behavior(dt)
-            if npc.is_done_using:
-                self._release(npc)
+        for trip in list(self._trips):
+            self._advance(trip, dt, is_reserved)
 
         self._next_arrival_s -= dt
         if self._next_arrival_s <= 0:
-            free = self._free_stalls(is_reserved)
-            if free:
-                self._admit(self._rng.choice(free))
-            # Whether or not someone got in, wait a whole interval again, so a
-            # stall that frees up is not taken the very same moment.
+            self._set_off()
             self._next_arrival_s = self._draw_arrival_interval()
 
-    def _free_stalls(self, is_reserved: StallFilter) -> list[Stall]:
-        return [
-            stall
-            for stall in self._stall_manager.stalls.values()
-            if stall.availability is Availability.AVAILABLE
-            and stall.occupant is None
-            and stall.lock_state is LockState.UNLOCKED
-            and stall.door_state is DoorState.CLOSED
-            and not is_reserved(stall)
-        ]
+    # --- Trip steps ---------------------------------------------------------
 
-    def _admit(self, stall: Stall) -> NPC:
-        npc_type = self._pick_npc_type()
-        number = next(self._ids)
-        npc = npc_type(
-            f"{self._stall_manager.restroom_id}-npc-{number}",
-            f"{npc_type.__name__} {number}",
-        )
+    def _advance(self, trip: NPCTrip, dt: float, is_reserved: StallFilter) -> None:
+        npc = trip.npc
+        phase = trip.phase
+
+        if phase is TripPhase.TO_RESTROOM:
+            if trip.walk(dt):
+                npc.place(self.restroom_id, RESTROOM_NPC_ENTRY)
+                self._head_for_a_stall(trip, is_reserved)
+        elif phase is TripPhase.TO_STALL:
+            assert trip.stall is not None
+            if not self._still_free(trip.stall, is_reserved):
+                self._head_for_a_stall(trip, is_reserved)
+                return
+            if trip.walk(dt):
+                self._reach_door(trip, is_reserved)
+        elif phase is TripPhase.OPENING_DOOR:
+            if self._door_ready(trip):
+                assert trip.stall is not None
+                trip.waypoints = [trip.stall.npc_use_point]
+                trip.phase = TripPhase.ENTERING
+        elif phase is TripPhase.ENTERING:
+            if trip.walk(dt):
+                self._begin_use(trip)
+        elif phase is TripPhase.USING:
+            npc.update_behavior(dt)
+            self._try_lock(trip)
+            if npc.is_done_using:
+                self._start_leaving(trip)
+        elif phase is TripPhase.OPENING_TO_LEAVE:
+            if self._door_ready(trip):
+                assert trip.stall is not None
+                trip.waypoints = [trip.stall.interaction_point]
+                trip.phase = TripPhase.STEPPING_OUT
+        elif phase is TripPhase.STEPPING_OUT:
+            if trip.walk(dt):
+                self._vacate(trip)
+                self._head_for_exit(trip)
+        elif phase is TripPhase.TO_EXIT:
+            if trip.walk(dt):
+                npc.place(HALLWAY, (self._door_x, HALLWAY_NPC_Y))
+                trip.waypoints = [(classroom_door_x(trip.class_number), HALLWAY_NPC_Y)]
+                trip.phase = TripPhase.TO_CLASSROOM
+        elif phase is TripPhase.TO_CLASSROOM:
+            if trip.walk(dt):
+                npc.location = None
+                self._trips.remove(trip)
+
+    def _set_off(self) -> NPCTrip:
+        """A new NPC leaves a classroom for this restroom."""
+        trip = self._new_trip()
+        trip.npc.place(HALLWAY, (classroom_door_x(trip.class_number), HALLWAY_NPC_Y))
+        trip.waypoints = [(self._door_x, HALLWAY_NPC_Y)]
+        return trip
+
+    def _head_for_a_stall(self, trip: NPCTrip, is_reserved: StallFilter) -> None:
+        trip.stall = None
+        free = self._free_stalls(is_reserved)
+        if not free:
+            # No stall to take: go back for now (queues come in 05C).
+            self._head_for_exit(trip)
+            return
+        stall = self._rng.choice(free)
+        trip.stall = stall
+        x, y = stall.interaction_point
+        trip.waypoints = [
+            (RESTROOM_NPC_AISLE_X, trip.npc.position.y),
+            (RESTROOM_NPC_AISLE_X, y),
+            (x, y),
+        ]
+        trip.phase = TripPhase.TO_STALL
+
+    def _reach_door(self, trip: NPCTrip, is_reserved: StallFilter) -> None:
+        stall = trip.stall
+        assert stall is not None
+        # From here on the stall is this NPC's, even before it is inside.
+        if not self._stall_manager.enter_stall(trip.npc, stall).success:
+            self._head_for_a_stall(trip, is_reserved)
+            return
+        if stall.open_door().result_code is ResultCode.DOOR_LOCKED:
+            self._stall_manager.leave_stall(trip.npc, stall)
+            self._head_for_a_stall(trip, is_reserved)
+            return
+        trip.phase = TripPhase.OPENING_DOOR
+
+    @staticmethod
+    def _door_ready(trip: NPCTrip) -> bool:
+        """Whether the stall door is fully open to walk through.
+
+        A door that started closing again (its hold ran out) is reopened.
+        """
+        stall = trip.stall
+        assert stall is not None
+        if stall.door.is_fully_open:
+            return True
+        if stall.door_state in (DoorState.CLOSED, DoorState.CLOSING, DoorState.BLOCKED):
+            stall.open_door()
+        return False
+
+    def _begin_use(self, trip: NPCTrip) -> None:
+        npc = trip.npc
         context = self._settings.behavior_context
         behavior = npc.choose_behavior(context, self._rng)
         npc.change_behavior(behavior, context)
-        result = self._stall_manager.enter_stall(npc, stall)
-        if not result.success:
-            raise RuntimeError(
-                f"NPC could not enter free stall {stall.stall_id}: {result.message}"
-            )
         npc.begin_stall_use(behavior.get_duration(npc, self._rng))
-        if npc.decides_to_lock(self._rng):
-            stall.lock_door()
-        self._npcs.add(npc)
-        return npc
+        trip.lock_pending = npc.decides_to_lock(self._rng)
+        trip.phase = TripPhase.USING
 
-    def _release(self, npc: NPC) -> None:
-        stall = npc.current_stall
-        self._npcs.discard(npc)
-        npc.finish_stall_use()
-        if stall is None:
-            return
+    @staticmethod
+    def _try_lock(trip: NPCTrip) -> None:
+        """Lock once the door has shut behind the NPC, if it wants to."""
+        stall = trip.stall
+        if (
+            trip.lock_pending
+            and stall is not None
+            and stall.door_state is DoorState.CLOSED
+        ):
+            stall.lock_door()
+            trip.lock_pending = False
+
+    @staticmethod
+    def _start_leaving(trip: NPCTrip) -> None:
+        stall = trip.stall
+        assert stall is not None
+        trip.lock_pending = False
+        trip.npc.finish_stall_use()
         stall.unlock_door()
-        self._stall_manager.leave_stall(npc, stall)
-        npc.end_behavior()
-        # Walk out: the door swings open, then closes by itself.
-        stall.pull_door()
+        stall.open_door()
+        trip.phase = TripPhase.OPENING_TO_LEAVE
+
+    def _vacate(self, trip: NPCTrip) -> None:
+        stall = trip.stall
+        assert stall is not None
+        self._stall_manager.leave_stall(trip.npc, stall)
+        trip.npc.end_behavior()
+        trip.stall = None
+
+    @staticmethod
+    def _head_for_exit(trip: NPCTrip) -> None:
+        trip.waypoints = [
+            (RESTROOM_NPC_AISLE_X, trip.npc.position.y),
+            RESTROOM_NPC_EXIT,
+        ]
+        trip.phase = TripPhase.TO_EXIT
+
+    # --- Stall choice -------------------------------------------------------
+
+    def _claimed(self) -> Iterator[Stall]:
+        for trip in self._trips:
+            if trip.stall is not None:
+                yield trip.stall
+
+    def _free_stalls(self, is_reserved: StallFilter) -> list[Stall]:
+        claimed = set(self._claimed())
+        return [
+            stall
+            for stall in self._stall_manager.stalls.values()
+            if stall not in claimed
+            and self._still_free(stall, is_reserved)
+            and stall.door_state is DoorState.CLOSED
+        ]
+
+    @staticmethod
+    def _still_free(stall: Stall, is_reserved: StallFilter) -> bool:
+        """Usable, empty, unlocked and not taken by the player.
+
+        Choosing a stall also needs its door closed; an NPC already walking
+        to one keeps going if the door is opened meanwhile.
+        """
+        return (
+            stall.availability is Availability.AVAILABLE
+            and stall.occupant is None
+            and stall.lock_state is LockState.UNLOCKED
+            and not is_reserved(stall)
+        )
+
+    # --- Helpers ------------------------------------------------------------
+
+    def _new_trip(self) -> NPCTrip:
+        npc_type = self._pick_npc_type()
+        number = next(self._ids)
+        low, high = self._settings.walk_speed
+        npc = npc_type(
+            f"{self.restroom_id}-npc-{number}",
+            f"{npc_type.__name__} {number}",
+            walk_speed=self._rng.uniform(low, high),
+        )
+        class_number = self._rng.choice(CLASSROOM_CENTERS)[0]
+        trip = NPCTrip(npc, class_number)
+        self._trips.append(trip)
+        return trip
 
     def _pick_npc_type(self) -> type[NPC]:
         types = [npc_type for npc_type, _ in self._npc_types]
