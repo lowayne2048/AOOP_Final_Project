@@ -302,8 +302,6 @@ class SceneManager:
     def return_to_hallway(self) -> None:
         if self.player is None or self.hallway_scene is None:
             return
-        if isinstance(self.current_scene, RestroomScene):
-            self.current_scene.finish_pending_door_closes()
         if self.return_position is not None:
             self.player.position.update(self.return_position)
         self.current_scene = self.hallway_scene
@@ -473,7 +471,6 @@ class HallwayScene:
 
 class RestroomScene:
     MESSAGE_DURATION = 2.0
-    OCCUPIED_DOOR_OPEN_DURATION = 0.75
 
     def __init__(
         self,
@@ -495,7 +492,6 @@ class RestroomScene:
         self.surface = pygame.Surface(RESTROOM_VIEW_SIZE)
         self.interaction_message: str | None = None
         self.message_remaining = 0.0
-        self._pending_door_closes: dict[str, tuple[Stall, float]] = {}
 
     def handle_event(
         self,
@@ -540,19 +536,22 @@ class RestroomScene:
                     self._show_message("The stall is empty.")
                 else:
                     self._show_message(result.npc_reaction.message)
-                    self._pending_door_closes[stall.stall_id] = (
-                        stall,
-                        self.OCCUPIED_DOOR_OPEN_DURATION,
-                    )
 
     def update(self, dt: float, pressed_keys: Sequence[bool]) -> None:
+        if self.manager.state is not GameState.PLAYING:
+            return
         self.player.update(dt, pressed_keys, self.game_map)
         elapsed = max(0.0, dt)
+        for stall in self.stall_manager.stalls.values():
+            blocked = not self.game_map.can_close_stall_door(
+                stall,
+                (self.player.rect,),
+            )
+            stall.update_door(elapsed, blocked=blocked)
         if self.interaction_message is not None:
             self.message_remaining = max(0.0, self.message_remaining - elapsed)
             if self.message_remaining == 0:
                 self.interaction_message = None
-        self._update_pending_door_closes(elapsed)
 
     def render(self, surface: pygame.Surface) -> None:
         self.renderer.draw(self.surface, self.game_map)
@@ -593,24 +592,6 @@ class RestroomScene:
             center.distance_to(door.rect_center) <= 58
             for door in self.game_map.data.doors
         )
-
-    def finish_pending_door_closes(self) -> None:
-        for stall_id, (stall, _) in tuple(self._pending_door_closes.items()):
-            if self._can_close_door_safely(stall):
-                stall.close_door()
-                del self._pending_door_closes[stall_id]
-
-    def _update_pending_door_closes(self, dt: float) -> None:
-        for stall_id, (stall, remaining) in tuple(self._pending_door_closes.items()):
-            remaining = max(0.0, remaining - dt)
-            if remaining == 0 and self._can_close_door_safely(stall):
-                stall.close_door()
-                del self._pending_door_closes[stall_id]
-            else:
-                self._pending_door_closes[stall_id] = (stall, remaining)
-
-    def _can_close_door_safely(self, stall: Stall) -> bool:
-        return self.game_map.can_close_stall_door(stall, (self.player.rect,))
 
     def _show_message(self, message: str) -> None:
         self.interaction_message = message

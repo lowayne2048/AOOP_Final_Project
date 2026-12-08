@@ -3,7 +3,7 @@ from collections.abc import Iterable
 import pygame
 
 from map_data import EXTERIOR_MAP, MapData
-from stall import DoorState, Stall
+from stall import Stall
 from stall_manager import StallManager
 
 
@@ -30,7 +30,7 @@ class GameMap:
             return True
 
         return self.stall_manager is not None and any(
-            stall.door_state is DoorState.CLOSED
+            stall.door.blocks_passage
             and rect.colliderect(pygame.Rect(stall.door_rect))
             for stall in self.stall_manager.stalls.values()
         )

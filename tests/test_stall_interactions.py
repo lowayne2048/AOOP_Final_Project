@@ -14,6 +14,7 @@ from npc import DelinquentStudent, NormalStudent
 from player import Player
 from scenes import GameState, RestroomScene, SceneManager
 from stall import Availability, DoorState, EventCode, LockState
+from stall_door import DoorMotionState
 from stall_manager import StallManager
 
 
@@ -126,7 +127,28 @@ def test_f_pulls_only_the_nearest_stall() -> None:
     scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_f}))
 
     assert first.door_state is DoorState.CLOSED
-    assert second.door_state is DoorState.OPEN
+    assert second.door_state is DoorState.OPENING
+
+
+def test_f_does_not_close_an_opening_door_or_open_an_unavailable_stall() -> None:
+    manager = _create_manager()
+    manager.start_game("male")
+    scene = _enter_restroom(manager, "mens")
+    stall = scene.stall_manager.get_stall("mens-1")
+    _position_at_interaction_point(manager.player, stall.interaction_point)
+
+    scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_f}))
+    scene.update(0.1, _keys())
+    angle = stall.door_angle_deg
+    scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_f}))
+
+    assert angle > 0
+    assert stall.door_angle_deg == angle
+    assert stall.door_state is DoorState.OPENING
+
+    stall.set_availability(Availability.CLEANING)
+    scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_f}))
+    assert stall.door_angle_deg == angle
 
 
 def test_knocking_empty_stall_does_not_open_door() -> None:
@@ -169,6 +191,8 @@ def test_pulling_empty_unlocked_door_opens_it_without_using_stall() -> None:
     scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_f}))
 
     assert scene.interaction_message == "The stall is empty."
+    assert stall.door_state is DoorState.OPENING
+    scene.update(0.4, _keys())
     assert stall.door_state is DoorState.OPEN
     assert stall.can_use()
     assert manager.state is GameState.PLAYING
@@ -191,9 +215,11 @@ def test_occupied_door_notifies_npc_then_closes_without_clearing_occupant() -> N
     scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_f}))
 
     assert scene.interaction_message == "突然開門了！"
-    assert stall.door_state is DoorState.OPEN
+    assert stall.door_state is DoorState.OPENING
     assert stall.occupant is npc
-    scene.update(scene.OCCUPIED_DOOR_OPEN_DURATION, _keys())
+    scene.update(0.4, _keys())
+    assert stall.door_state is DoorState.OPEN
+    scene.update(2.0, _keys())
 
     assert stall.door_state is DoorState.CLOSED
     assert stall.occupant is npc
@@ -212,11 +238,12 @@ def test_occupied_door_close_waits_until_player_clears_doorway() -> None:
 
     door_x, door_y, _, _ = stall.door_rect
     manager.player.position.update(door_x, door_y + 10)
-    scene.update(scene.OCCUPIED_DOOR_OPEN_DURATION, _keys())
+    scene.update(0.5, _keys())
     assert stall.door_state is DoorState.OPEN
+    assert stall.door.motion_state is DoorMotionState.BLOCKED
 
     _position_at_interaction_point(manager.player, stall.interaction_point)
-    scene.update(0, _keys())
+    scene.update(2.0, _keys())
     assert stall.door_state is DoorState.CLOSED
 
 
@@ -230,6 +257,10 @@ def test_closed_open_and_independent_door_collisions_match_stall_state() -> None
     assert game_map.blocks(first_door)
     assert game_map.blocks(second_door)
     first.pull_door()
+    first.update_door(0.1)
+    assert first.door_state is DoorState.OPENING
+    assert game_map.blocks(first_door)
+    first.update_door(0.45)
 
     assert not game_map.blocks(first_door)
     assert game_map.blocks(second_door)
@@ -245,6 +276,7 @@ def test_player_can_pass_through_open_door_but_not_closed_door() -> None:
     assert player.rect.right <= stall.door_rect[0]
 
     stall.pull_door()
+    stall.update_door(0.55)
     player.move(pygame.Vector2(1, 0), 0.3, game_map)
     assert player.rect.left > stall.door_rect[0] + stall.door_rect[2]
 
@@ -269,6 +301,7 @@ def test_status_markers_are_visible_and_driven_by_stall_model(
     stall.set_availability(availability)
     if door_state is DoorState.OPEN:
         stall.pull_door()
+        stall.update_door(0.4)
     game_map = GameMap(MENS_RESTROOM_MAP, stall_manager)
     renderer = MapRenderer()
     surface = pygame.Surface((800, 600))
@@ -381,7 +414,7 @@ def test_debug_stall_scenarios_are_opt_in_and_reproducible() -> None:
     )
     cleaning_stall = womens_scene.stall_manager.get_stall("womens-3")
     assert cleaning_stall.availability is Availability.CLEANING
-    assert cleaning_stall.door_state is DoorState.OPEN
+    assert cleaning_stall.door_state is DoorState.OPENING
 
 
 def test_pause_and_game_over_block_restroom_interactions_and_freeze_messages() -> None:
@@ -392,6 +425,11 @@ def test_pause_and_game_over_block_restroom_interactions_and_freeze_messages() -
     npc = NormalStudent("npc-state", "State")
     scene.stall_manager.enter_stall(npc, stall)
     _position_at_interaction_point(manager.player, stall.interaction_point)
+    manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_f}))
+    manager.update(0.1, _keys())
+    opening_angle = stall.door_angle_deg
+    assert opening_angle > 0
+
     manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_e}))
     patience = npc.patience
     message_remaining = scene.message_remaining
@@ -403,10 +441,13 @@ def test_pause_and_game_over_block_restroom_interactions_and_freeze_messages() -
     assert manager.state is GameState.PAUSED
     assert npc.patience == patience
     assert scene.message_remaining == message_remaining
+    assert stall.door_angle_deg == opening_angle
 
     manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_ESCAPE}))
     manager.finish_attempt(FailureReason.URGENCY)
     manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_e}))
+    manager.update(1, _keys())
 
     assert manager.state is GameState.GAME_OVER
     assert npc.patience == patience
+    assert stall.door_angle_deg == opening_angle

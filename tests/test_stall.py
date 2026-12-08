@@ -61,7 +61,7 @@ def test_unlocked_closed_door_can_be_pulled() -> None:
 
     assert result.success is True
     assert result.result_code is ResultCode.DOOR_OPENED
-    assert stall.door_state is DoorState.OPEN
+    assert stall.door_state is DoorState.OPENING
 
 
 def test_occupied_unlocked_door_can_be_pulled_without_clearing_occupant() -> None:

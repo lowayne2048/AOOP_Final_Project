@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import Literal
 
 
 RectData = tuple[int, int, int, int]
@@ -19,6 +20,9 @@ class StallConfig:
     door_rect: RectData
     interaction_point: Point
     interaction_radius: float = 55.0
+    hinge_position: tuple[float, float] | None = None
+    hinge_side: Literal["start", "end"] = "start"
+    inward_direction: Point = (1, 0)
 
 
 @dataclass(frozen=True)
@@ -116,6 +120,7 @@ def _stall_configs(restroom_id: str, stall_count: int) -> tuple[StallConfig, ...
                 restroom_id=restroom_id,
                 door_rect=(450, door_start, 14, 48),
                 interaction_point=(430, door_start + 24),
+                hinge_side="start" if index % 2 == 0 else "end",
             )
         )
     return tuple(configs)

@@ -1,0 +1,186 @@
+import pytest
+
+from map_data import MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP
+from npc import NormalStudent
+from stall import DoorState, LockState, ResultCode
+from stall_door import (
+    DEFAULT_STALL_DOOR_SETTINGS,
+    DoorMotionState,
+    StallDoor,
+)
+from stall_manager import StallManager
+
+
+def _simulate_open_door(fps: int, duration: float) -> StallDoor:
+    door = StallDoor((450, 100, 14, 48))
+    door.request_open()
+    for _ in range(round(fps * duration)):
+        door.update(1 / fps)
+    return door
+
+
+def test_door_motion_is_consistent_across_frame_rates() -> None:
+    doors = [_simulate_open_door(fps, 0.8) for fps in (30, 60, 120)]
+
+    assert [door.angle_deg for door in doors] == pytest.approx(
+        [doors[0].angle_deg] * 3,
+        abs=1e-8,
+    )
+    assert [door.angular_velocity_deg_s for door in doors] == pytest.approx(
+        [doors[0].angular_velocity_deg_s] * 3,
+        abs=1e-8,
+    )
+
+
+def test_all_seven_stalls_share_settings_but_not_door_motion() -> None:
+    stalls = [
+        *StallManager.from_map_data(MENS_RESTROOM_MAP).stalls.values(),
+        *StallManager.from_map_data(WOMENS_RESTROOM_MAP).stalls.values(),
+    ]
+
+    assert len(stalls) == 7
+    assert all(stall.door.settings is DEFAULT_STALL_DOOR_SETTINGS for stall in stalls)
+
+    first, second = stalls[:2]
+    first.pull_door()
+    first.update_door(0.1)
+
+    assert first.door.angle_deg > 0
+    assert second.door.angle_deg == 0
+
+
+def test_open_door_automatically_returns_to_closed_without_input() -> None:
+    door = StallDoor((450, 100, 14, 48))
+    door.request_open()
+
+    for _ in range(360):
+        door.update(1 / 120)
+
+    assert door.angle_deg == 0
+    assert door.angular_velocity_deg_s == 0
+    assert door.motion_state is DoorMotionState.CLOSED
+
+
+def test_closing_acceleration_and_speed_are_limited_and_angle_is_bounded() -> None:
+    door = StallDoor((450, 100, 14, 48))
+    door.request_open()
+    door.update(0.375, blocked=True)
+    assert door.angle_deg == 90
+
+    previous_velocity = door.angular_velocity_deg_s
+    for _ in range(120):
+        door.update(1 / 120)
+        assert 0 <= door.angle_deg <= door.max_open_angle_deg
+        assert abs(door.angular_velocity_deg_s) <= door.max_close_speed_deg_s
+        assert abs(door.angular_velocity_deg_s - previous_velocity) <= (
+            door.angular_acceleration_deg_s2 / 120 + 1e-8
+        )
+        previous_velocity = door.angular_velocity_deg_s
+
+
+@pytest.mark.parametrize(
+    ("map_data", "expected_hinge_sides"),
+    [
+        (MENS_RESTROOM_MAP, ["start", "end", "start"]),
+        (WOMENS_RESTROOM_MAP, ["start", "end", "start", "end"]),
+    ],
+)
+def test_each_hinge_geometry_swings_the_leaf_into_the_stall(
+    map_data,
+    expected_hinge_sides: list[str],
+) -> None:
+    manager = StallManager.from_map_data(map_data)
+
+    for stall, expected_side in zip(manager.stalls.values(), expected_hinge_sides):
+        door = stall.door
+        assert door.hinge_side == expected_side
+        door.request_open()
+        door.update(0.375, blocked=True)
+        assert min(x for x, _ in door.corners) >= door.hinge[0] - 1e-8
+        assert max(x for x, _ in door.corners) > door.hinge[0]
+
+
+def test_explicit_hinge_position_overrides_default_side() -> None:
+    door = StallDoor(
+        (450, 100, 14, 48),
+        hinge_position=(457, 148),
+        hinge_side="start",
+    )
+
+    assert door.hinge_side == "end"
+    door.request_open()
+    door.update(0.375, blocked=True)
+    assert min(x for x, _ in door.corners) >= door.hinge[0] - 1e-8
+
+
+def test_door_leaf_dimensions_match_closed_and_open_geometry() -> None:
+    door = StallDoor((450, 100, 14, 48))
+
+    xs = [x for x, _ in door.corners]
+    ys = [y for _, y in door.corners]
+    assert (min(xs), max(xs), min(ys), max(ys)) == pytest.approx(
+        (450, 464, 100, 148)
+    )
+
+    door.request_open()
+    door.update(0.375, blocked=True)
+    xs = [x for x, _ in door.corners]
+    ys = [y for _, y in door.corners]
+    assert (min(xs), max(xs), min(ys), max(ys)) == pytest.approx(
+        (457, 505, 93, 107)
+    )
+
+
+def test_door_state_is_closed_or_open_only_at_the_physical_endpoints() -> None:
+    stall = next(iter(StallManager.from_map_data(MENS_RESTROOM_MAP).stalls.values()))
+    stall.pull_door()
+    stall.update_door(0.125)
+
+    assert stall.door_angle_deg == pytest.approx(30)
+    assert stall.door_state is DoorState.OPENING
+
+    stall.update_door(0.25, blocked=True)
+    assert stall.door_angle_deg == 90
+    assert stall.door_state is DoorState.OPEN
+
+
+def test_locked_door_rejects_open_and_auto_close_does_not_lock() -> None:
+    stall = next(iter(StallManager.from_map_data(MENS_RESTROOM_MAP).stalls.values()))
+    stall.lock_door()
+
+    result = stall.pull_door()
+
+    assert result.result_code is ResultCode.DOOR_LOCKED
+    assert stall.door_angle_deg == 0
+
+    stall.unlock_door()
+    stall.pull_door()
+    for _ in range(360):
+        stall.update_door(1 / 120)
+
+    assert stall.door_state is DoorState.CLOSED
+    assert stall.lock_state is LockState.UNLOCKED
+
+
+def test_occupied_open_request_notifies_npc_once_for_the_animation() -> None:
+    class CountingStudent(NormalStudent):
+        def __init__(self) -> None:
+            super().__init__("npc-door-count", "Counting student")
+            self.open_count = 0
+
+        def on_door_opened(self):
+            self.open_count += 1
+            return super().on_door_opened()
+
+    stall = next(iter(StallManager.from_map_data(MENS_RESTROOM_MAP).stalls.values()))
+    npc = CountingStudent()
+    stall.set_occupant(npc)
+
+    result = stall.pull_door()
+    for _ in range(360):
+        stall.update_door(1 / 120)
+
+    assert result.npc_reaction is not None
+    assert npc.open_count == 1
+    assert stall.occupant is npc
+    assert npc.current_stall is stall

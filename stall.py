@@ -6,6 +6,7 @@ from math import hypot
 from typing import TYPE_CHECKING
 
 from map_data import Point, StallConfig
+from stall_door import DEFAULT_STALL_DOOR_SETTINGS, DoorMotionState, StallDoor
 
 if TYPE_CHECKING:
     from npc import NPC
@@ -20,6 +21,9 @@ class Availability(Enum):
 class DoorState(Enum):
     OPEN = auto()
     CLOSED = auto()
+    OPENING = auto()
+    CLOSING = auto()
+    BLOCKED = auto()
 
 
 class LockState(Enum):
@@ -92,10 +96,21 @@ class Stall:
         self._stall_id = config.stall_id
         self._restroom_id = config.restroom_id
         self._availability = availability
-        self._door_state = door_state
         self._lock_state = lock_state
         self._occupant: NPC | None = None
         self._door_rect = config.door_rect
+        self._door = StallDoor(
+            config.door_rect,
+            hinge_position=config.hinge_position,
+            hinge_side=config.hinge_side,
+            inward_direction=config.inward_direction,
+            settings=DEFAULT_STALL_DOOR_SETTINGS,
+            initial_angle_deg=(
+                DEFAULT_STALL_DOOR_SETTINGS.max_open_angle_deg
+                if door_state is DoorState.OPEN
+                else 0.0
+            ),
+        )
         self._interaction_point = config.interaction_point
         self._interaction_radius = config.interaction_radius
 
@@ -113,7 +128,23 @@ class Stall:
 
     @property
     def door_state(self) -> DoorState:
-        return self._door_state
+        if self._door.is_fully_open:
+            return DoorState.OPEN
+        return {
+            DoorMotionState.OPENING: DoorState.OPENING,
+            DoorMotionState.CLOSING: DoorState.CLOSING,
+            DoorMotionState.BLOCKED: DoorState.BLOCKED,
+            DoorMotionState.CLOSED: DoorState.CLOSED,
+            DoorMotionState.OPEN: DoorState.OPEN,
+        }[self._door.motion_state]
+
+    @property
+    def door(self) -> StallDoor:
+        return self._door
+
+    @property
+    def door_angle_deg(self) -> float:
+        return self._door.angle_deg
 
     @property
     def lock_state(self) -> LockState:
@@ -146,15 +177,14 @@ class Stall:
         )
 
     def pull_door(self) -> InteractionResult:
-        if self._door_state is DoorState.OPEN:
-            return self._result(ResultCode.ALREADY_OPEN, "門已經開啟。")
         if self._lock_state is LockState.LOCKED:
             return self._result(
                 ResultCode.DOOR_LOCKED,
                 "門已上鎖，無法拉開。",
                 success=False,
             )
-        self._door_state = DoorState.OPEN
+        if not self._door.request_open():
+            return self._result(ResultCode.ALREADY_OPEN, "門已經開啟。")
         reaction = (
             self._occupant.on_door_opened()
             if self._occupant is not None
@@ -168,13 +198,15 @@ class Stall:
         )
 
     def close_door(self) -> InteractionResult:
-        if self._door_state is DoorState.CLOSED:
+        if not self._door.request_close():
             return self._result(ResultCode.ALREADY_CLOSED, "門已經關閉。")
-        self._door_state = DoorState.CLOSED
-        return self._result(ResultCode.DOOR_CLOSED, "門已關閉。", True)
+        return self._result(ResultCode.DOOR_CLOSED, "門開始自動關閉。", True)
+
+    def update_door(self, dt: float, *, blocked: bool = False) -> None:
+        self._door.update(dt, blocked=blocked)
 
     def lock_door(self) -> InteractionResult:
-        if self._door_state is not DoorState.CLOSED:
+        if not self._door.is_fully_closed:
             return self._result(
                 ResultCode.DOOR_MUST_BE_CLOSED,
                 "必須先關門才能上鎖。",

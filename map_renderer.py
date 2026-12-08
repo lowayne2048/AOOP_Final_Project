@@ -2,7 +2,7 @@ import pygame
 
 from game_map import GameMap
 from map_data import CLASSROOM_CENTERS, Fixture, HALLWAY_WORLD_SIZE, STAIR_POSITIONS
-from stall import Availability, DoorState, EventCode
+from stall import Availability, EventCode
 
 
 class MapRenderer:
@@ -120,24 +120,14 @@ class MapRenderer:
 
         for stall in game_map.stall_manager.stalls.values():
             door = pygame.Rect(stall.door_rect)
-            if stall.door_state is DoorState.CLOSED:
-                pygame.draw.rect(surface, (133, 91, 60), door)
-                pygame.draw.rect(surface, (55, 58, 63), door, 2)
-                pygame.draw.circle(
-                    surface,
-                    (230, 205, 145),
-                    (door.right - 4, door.centery),
-                    2,
-                )
-            else:
-                open_leaf = pygame.Rect(
-                    door.right,
-                    door.top,
-                    door.height,
-                    max(4, door.width // 3),
-                )
-                pygame.draw.rect(surface, (133, 91, 60), open_leaf)
-                pygame.draw.rect(surface, (55, 58, 63), open_leaf, 1)
+            corners = [
+                (round(x), round(y))
+                for x, y in stall.door.corners
+            ]
+            pygame.draw.polygon(surface, (133, 91, 60), corners)
+            pygame.draw.polygon(surface, (55, 58, 63), corners, 2)
+            handle = corners[1]
+            pygame.draw.circle(surface, (230, 205, 145), handle, 2)
 
             if stall.availability is Availability.OUT_OF_ORDER:
                 self._draw_badge(
