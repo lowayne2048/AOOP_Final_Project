@@ -120,7 +120,6 @@ def _stall_configs(restroom_id: str, stall_count: int) -> tuple[StallConfig, ...
                 restroom_id=restroom_id,
                 door_rect=(450, door_start, 14, 48),
                 interaction_point=(430, door_start + 24),
-                hinge_side="start" if index % 2 == 0 else "end",
             )
         )
     return tuple(configs)

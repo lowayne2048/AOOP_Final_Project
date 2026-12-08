@@ -1,3 +1,5 @@
+from math import cos, radians, sin
+
 import pytest
 
 from map_data import MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP
@@ -79,25 +81,36 @@ def test_closing_acceleration_and_speed_are_limited_and_angle_is_bounded() -> No
 
 
 @pytest.mark.parametrize(
-    ("map_data", "expected_hinge_sides"),
-    [
-        (MENS_RESTROOM_MAP, ["start", "end", "start"]),
-        (WOMENS_RESTROOM_MAP, ["start", "end", "start", "end"]),
-    ],
+    "map_data",
+    [MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP],
 )
-def test_each_hinge_geometry_swings_the_leaf_into_the_stall(
-    map_data,
-    expected_hinge_sides: list[str],
-) -> None:
+def test_all_doors_hinge_at_the_top_and_swing_right_into_the_stall(map_data) -> None:
     manager = StallManager.from_map_data(map_data)
 
-    for stall, expected_side in zip(manager.stalls.values(), expected_hinge_sides):
+    for stall in manager.stalls.values():
         door = stall.door
-        assert door.hinge_side == expected_side
+        x, y, width, height = stall.door_rect
+        assert door.hinge_side == "start"
+        assert door.hinge == pytest.approx((x + width / 2, y))
+
         door.request_open()
-        door.update(0.375, blocked=True)
-        assert min(x for x, _ in door.corners) >= door.hinge[0] - 1e-8
-        assert max(x for x, _ in door.corners) > door.hinge[0]
+        door.update(0.125)
+        opening_far_end = (
+            (door.corners[1][0] + door.corners[2][0]) / 2,
+            (door.corners[1][1] + door.corners[2][1]) / 2,
+        )
+        assert opening_far_end[0] > door.hinge[0]
+        assert opening_far_end[1] < door.hinge[1] + height
+
+        door.update(0.25, blocked=True)
+        fully_open_far_end = (
+            (door.corners[1][0] + door.corners[2][0]) / 2,
+            (door.corners[1][1] + door.corners[2][1]) / 2,
+        )
+        assert fully_open_far_end == pytest.approx(
+            (door.hinge[0] + height, door.hinge[1])
+        )
+        assert door.hinge == pytest.approx((x + width / 2, y))
 
 
 def test_explicit_hinge_position_overrides_default_side() -> None:
@@ -111,6 +124,47 @@ def test_explicit_hinge_position_overrides_default_side() -> None:
     door.request_open()
     door.update(0.375, blocked=True)
     assert min(x for x, _ in door.corners) >= door.hinge[0] - 1e-8
+
+
+@pytest.mark.parametrize("map_data", [MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP])
+def test_automatic_close_reverses_the_opening_geometry(map_data) -> None:
+    manager = StallManager.from_map_data(map_data)
+
+    for stall in manager.stalls.values():
+        door = stall.door
+        hinge = door.hinge
+        door.request_open()
+
+        while door.motion_state is not DoorMotionState.OPEN:
+            door.update(1 / 120)
+
+        assert door.motion_state is DoorMotionState.OPEN
+        assert door.angle_deg == door.max_open_angle_deg == 90
+        assert door.hinge == hinge
+
+        seen_closing = False
+        for _ in range(600):
+            previous_angle = door.angle_deg
+            door.update(1 / 120)
+            assert door.hinge == hinge
+            if door.motion_state is DoorMotionState.CLOSING:
+                seen_closing = True
+                assert door.angle_deg <= previous_angle
+                # The moving end follows the same hinge-centered arc on return.
+                far_end = (
+                    (door.corners[1][0] + door.corners[2][0]) / 2,
+                    (door.corners[1][1] + door.corners[2][1]) / 2,
+                )
+                expected_x = hinge[0] + door.length * sin(radians(door.angle_deg))
+                expected_y = hinge[1] + door.length * cos(radians(door.angle_deg))
+                assert far_end == pytest.approx((expected_x, expected_y))
+            if door.motion_state is DoorMotionState.CLOSED:
+                break
+
+        assert seen_closing
+        assert door.motion_state is DoorMotionState.CLOSED
+        assert door.angle_deg == 0
+        assert door.hinge == hinge
 
 
 def test_door_leaf_dimensions_match_closed_and_open_geometry() -> None:
