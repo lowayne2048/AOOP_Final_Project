@@ -593,36 +593,35 @@ class HallwayScene:
 
     def update(self, dt: float, pressed_keys: Sequence[bool]) -> None:
         running = bool(pressed_keys[pygame.K_LSHIFT] or pressed_keys[pygame.K_RSHIFT])
-        self.player.update(
-            dt,
-            pressed_keys,
-            self.game_map,
-            horizontal_only=True,
-            running=running,
-        )
+        self.player.update(dt, pressed_keys, self.game_map, running=running)
         self.camera.follow(self.player.rect.centerx, dt)
 
     def render(self, surface: pygame.Surface) -> None:
         self.renderer.draw_hallway(surface, self.game_map, self.camera.x)
-        for npc in self.manager.visible_npcs(HALLWAY):
-            self.renderer.draw_npc(
-                surface,
-                npc.rect.move(-round(self.camera.x), 0),
-                npc.gender,
-            )
-        rect = self.player.rect.move(-round(self.camera.x), 0)
-        pygame.draw.rect(surface, self.player.color, rect)
-        label = (
-            f"Class {self.player.class_number}"
-            if self.player.class_number is not None
-            else ""
-        )
-        if label:
-            text = self.renderer.small_font.render(label, True, (25, 30, 35))
-            surface.blit(text, text.get_rect(midbottom=(rect.centerx, rect.top - 4)))
+        offset = -round(self.camera.x)
+        for person in self.draw_order():
+            if person is self.player:
+                self._draw_player(surface, offset)
+            else:
+                self.renderer.draw_npc(surface, person.rect.move(offset, 0), person.gender)
         door = self.nearby_door()
         if door is not None:
             self._draw_prompt(surface, f"E: Enter {door.label}")
+
+    def draw_order(self) -> list:
+        """Everyone in the hallway, farthest first: whoever stands lower on
+        the floor is nearer the viewer and is drawn over the others."""
+        people = [*self.manager.visible_npcs(HALLWAY), self.player]
+        return sorted(people, key=lambda person: person.rect.bottom)
+
+    def _draw_player(self, surface: pygame.Surface, offset: int) -> None:
+        rect = self.player.rect.move(offset, 0)
+        pygame.draw.rect(surface, self.player.color, rect)
+        if self.player.class_number is not None:
+            text = self.renderer.small_font.render(
+                f"Class {self.player.class_number}", True, (25, 30, 35)
+            )
+            surface.blit(text, text.get_rect(midbottom=(rect.centerx, rect.top - 4)))
 
     def nearby_door(self) -> Door | None:
         center = pygame.Vector2(self.player.rect.center)

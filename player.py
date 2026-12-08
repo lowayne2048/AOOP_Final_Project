@@ -43,14 +43,11 @@ class Player:
         pressed_keys: Sequence[bool],
         game_map: GameMap,
         *,
-        horizontal_only: bool = False,
         running: bool = False,
     ) -> None:
         direction = pygame.Vector2(
             float(pressed_keys[pygame.K_d]) - float(pressed_keys[pygame.K_a]),
-            0.0
-            if horizontal_only
-            else float(pressed_keys[pygame.K_s]) - float(pressed_keys[pygame.K_w]),
+            float(pressed_keys[pygame.K_s]) - float(pressed_keys[pygame.K_w]),
         )
         speed = self.run_speed if running else self.speed
         self.move(direction, dt, game_map, speed=speed)

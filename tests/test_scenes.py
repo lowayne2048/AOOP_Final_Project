@@ -92,25 +92,34 @@ def test_player_cannot_leave_hallway_world_bounds() -> None:
     assert HALLWAY_MAP.walkable_bounds[0] <= player.rect.left
 
 
-def test_hallway_controls_ignore_vertical_input_and_support_running() -> None:
+def test_hallway_controls_move_on_the_floor_and_support_running() -> None:
+    # 06A: replaces "hallway controls ignore vertical input"; W/S now move
+    # across the width of the hallway floor.
     player = Player(x=100, y=526)
     keys = {
         pygame.K_d: True,
         pygame.K_a: False,
-        pygame.K_w: True,
+        pygame.K_w: False,
         pygame.K_s: False,
         pygame.K_LSHIFT: False,
         pygame.K_RSHIFT: False,
     }
 
-    player.update(0.5, keys, GameMap(HALLWAY_MAP), horizontal_only=True)
+    player.update(0.5, keys, GameMap(HALLWAY_MAP))
     assert player.position.x == pytest.approx(210)
     assert player.position.y == 526
 
     keys[pygame.K_LSHIFT] = True
-    player.update(0.5, keys, GameMap(HALLWAY_MAP), horizontal_only=True, running=True)
+    player.update(0.5, keys, GameMap(HALLWAY_MAP), running=True)
     assert player.position.x == pytest.approx(390)
     assert player.position.y == 526
+
+    keys[pygame.K_d] = False
+    keys[pygame.K_LSHIFT] = False
+    keys[pygame.K_s] = True
+    player.update(0.25, keys, GameMap(HALLWAY_MAP))
+    assert player.position.x == pytest.approx(390)
+    assert player.position.y == pytest.approx(581)
 
 
 @pytest.mark.parametrize(("gender", "class_number"), [("male", 6), ("female", 1)])

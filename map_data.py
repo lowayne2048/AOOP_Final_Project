@@ -260,13 +260,22 @@ MAPS = {
 }
 
 HALLWAY_WORLD_SIZE = (3200, 720)
+# The hallway floor runs from the foot of the classroom wall (drawn at
+# y=500) to the bottom of the screen; people walk anywhere on it.
+HALLWAY_FLOOR_TOP = 504
+HALLWAY_FLOOR_BOTTOM = 716
 CLASSROOM_CENTERS = tuple((number, 560 + (number - 1) * 416) for number in range(1, 7))
 STAIR_POSITIONS = (300, 2900)
 
 HALLWAY_MAP = MapData(
     name="School hallway",
     background=(220, 226, 232),
-    walkable_bounds=(0, 0, *HALLWAY_WORLD_SIZE),
+    walkable_bounds=(
+        0,
+        HALLWAY_FLOOR_TOP,
+        HALLWAY_WORLD_SIZE[0],
+        HALLWAY_FLOOR_BOTTOM - HALLWAY_FLOOR_TOP,
+    ),
     walls=(),
     fixtures=(),
     doors=(
