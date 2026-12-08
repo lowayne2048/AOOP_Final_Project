@@ -2,7 +2,7 @@ from enum import Enum, auto
 
 import pygame
 
-from game_session import CharacterSession, FailureReason
+from game_session import Attempt, CharacterSession, FailureReason
 from map_data import SCREEN_SIZE
 from urgency import UrgencySystem
 
@@ -211,6 +211,65 @@ class GameOverPanel:
                 self.countdown_bar.height,
             )
             pygame.draw.rect(surface, (160, 194, 222), fill_rect, border_radius=6)
+
+
+class SuccessPanel(GameOverPanel):
+    """Result panel for a successful attempt.
+
+    Shares the Game Over layout and buttons (Retry / Change Character), but
+    shows the attempt's record and has no auto-retry countdown.
+    """
+
+    def draw(  # type: ignore[override]
+        self,
+        surface: pygame.Surface,
+        character: CharacterSession,
+        attempt: Attempt,
+    ) -> None:
+        overlay = pygame.Surface(SCREEN_SIZE, pygame.SRCALPHA)
+        overlay.fill((12, 22, 16, 190))
+        surface.blit(overlay, (0, 0))
+
+        panel = self.PANEL_RECT
+        pygame.draw.rect(surface, (34, 56, 44), panel, border_radius=16)
+        pygame.draw.rect(surface, (196, 230, 205), panel, 2, border_radius=16)
+
+        title = self.title_font.render("SUCCESS!", True, (255, 255, 255))
+        detail = self.body_font.render("You made it in time!", True, (220, 236, 224))
+        final_urgency = attempt.final_urgency or 0.0
+        record = self.detail_font.render(
+            f"Time {attempt.elapsed_s:.1f}s  ·  Urgency {final_urgency:.0f}%",
+            True,
+            (220, 236, 224),
+        )
+        tally = self.body_font.render(
+            f"Successes: {character.successes}   Failures: {character.failures}",
+            True,
+            (245, 225, 150),
+        )
+        surface.blit(title, title.get_rect(center=(panel.centerx, 125)))
+        surface.blit(detail, detail.get_rect(center=(panel.centerx, 190)))
+        surface.blit(record, record.get_rect(center=(panel.centerx, 245)))
+        surface.blit(tally, tally.get_rect(center=(panel.centerx, 280)))
+
+        labels = {
+            GameOverAction.RETRY: ("Play Again", (60, 140, 96)),
+            GameOverAction.CHANGE_CHARACTER: ("Change Character", (86, 96, 110)),
+        }
+        for action, rect in self.buttons.items():
+            label, color = labels[action]
+            pygame.draw.rect(surface, color, rect, border_radius=9)
+            pygame.draw.rect(surface, (235, 238, 242), rect, 2, border_radius=9)
+            text = self.button_font.render(label, True, (255, 255, 255))
+            surface.blit(text, text.get_rect(center=rect.center))
+
+        hints = (
+            ("R — Play Again", 398),
+            ("Esc — Back to Start", 508),
+        )
+        for text, y in hints:
+            hint = self.detail_font.render(text, True, (205, 225, 212))
+            surface.blit(hint, hint.get_rect(center=(panel.centerx, y)))
 
 
 class UrgencyHUD:

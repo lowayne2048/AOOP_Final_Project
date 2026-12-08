@@ -25,6 +25,7 @@ class StallConfig:
     inward_direction: Point = (1, 0)
     inside_interaction_point: Point | None = None
     interior_rect: RectData | None = None
+    toilet_rect: RectData | None = None
 
 
 @dataclass(frozen=True)
@@ -165,18 +166,23 @@ def _stall_configs(restroom_id: str, stall_count: int) -> tuple[StallConfig, ...
                     STALL_RIGHT_X - hinge_line_x,
                     bottom - top,
                 ),
+                toilet_rect=_toilet_rect(index, stall_count),
             )
         )
     return tuple(configs)
 
 
-def _stalls(stall_count: int) -> tuple[Fixture, ...]:
+def _toilet_rect(index: int, stall_count: int) -> RectData:
     start_y = 75
     stall_height = 405 // stall_count
+    return (650, start_y + index * stall_height + 28, 42, 30)
+
+
+def _stalls(stall_count: int) -> tuple[Fixture, ...]:
     return tuple(
         Fixture(
             "stall",
-            (650, start_y + index * stall_height + 28, 42, 30),
+            _toilet_rect(index, stall_count),
             f"Stall {index + 1}",
         )
         for index in range(stall_count)

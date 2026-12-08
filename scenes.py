@@ -15,6 +15,7 @@ from hud import (
     GiveUpAction,
     PauseMenu,
     PauseMenuAction,
+    SuccessPanel,
     UrgencyHUD,
 )
 from map_data import (
@@ -30,7 +31,7 @@ from map_data import (
 from map_renderer import MapRenderer
 from npc import DelinquentStudent, LonerStudent, NormalStudent
 from player import Player
-from stall import Availability, DoorState, ResultCode, Stall
+from stall import Availability, DoorState, LockState, ResultCode, Stall
 from stall_manager import StallManager
 from urgency import Activity, UrgencySystem
 
@@ -41,6 +42,7 @@ class GameState(Enum):
     PAUSED = auto()
     RESTART_CONFIRM = auto()
     GAME_OVER = auto()
+    SUCCESS = auto()
 
 
 class SceneManager:
@@ -53,6 +55,7 @@ class SceneManager:
         self.hud = UrgencyHUD()
         self.pause_menu = PauseMenu()
         self.game_over_panel = GameOverPanel()
+        self.success_panel = SuccessPanel()
         self.state = GameState.START
         self.character_session: CharacterSession | None = None
         self.attempt: Attempt | None = None
@@ -91,7 +94,7 @@ class SceneManager:
                 elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
                     self.finish_attempt(FailureReason.GIVE_UP)
                 return
-            if self.state is GameState.GAME_OVER:
+            if self.state in (GameState.GAME_OVER, GameState.SUCCESS):
                 if event.key == pygame.K_r:
                     self.retry_current_character()
                 elif event.key == pygame.K_ESCAPE:
@@ -120,9 +123,14 @@ class SceneManager:
                     self.finish_attempt(FailureReason.GIVE_UP)
             return
 
-        if self.state is GameState.GAME_OVER:
+        if self.state in (GameState.GAME_OVER, GameState.SUCCESS):
+            panel = (
+                self.success_panel
+                if self.state is GameState.SUCCESS
+                else self.game_over_panel
+            )
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                action = self.game_over_panel.action_at(
+                action = panel.action_at(
                     self._event_logical_position(event, logical_mouse_position)
                 )
                 if action is GameOverAction.RETRY:
@@ -157,6 +165,8 @@ class SceneManager:
         ):
             return
 
+        if self.attempt is not None and dt > 0:
+            self.attempt.elapsed_s += dt
         previous_position = self.player.position.copy()
         self.current_scene.update(dt, pressed_keys)
         distance = self.player.position.distance_to(previous_position)
@@ -183,6 +193,13 @@ class SceneManager:
                     self.failure_reason,
                     self.game_over_remaining,
                     self.GAME_OVER_DURATION,
+                )
+        elif self.state is GameState.SUCCESS:
+            if self.character_session is not None and self.attempt is not None:
+                self.success_panel.draw(
+                    surface,
+                    self.character_session,
+                    self.attempt,
                 )
 
     def start_new_character(self, gender: str) -> None:
@@ -239,8 +256,30 @@ class SceneManager:
         self.state = GameState.GAME_OVER
         return True
 
+    def complete_attempt(self) -> bool:
+        """End the active attempt as a success (the player used a toilet)."""
+        if (
+            self.state is not GameState.PLAYING
+            or self.character_session is None
+            or self.attempt is None
+            or not self.attempt.active
+        ):
+            return False
+
+        self.attempt.active = False
+        self.attempt.succeeded = True
+        self.attempt.final_urgency = (
+            self.urgency.total_urgency if self.urgency is not None else None
+        )
+        self.character_session.successes += 1
+        self.state = GameState.SUCCESS
+        return True
+
     def retry_current_character(self) -> None:
-        if self.state is not GameState.GAME_OVER or self.character_session is None:
+        if (
+            self.state not in (GameState.GAME_OVER, GameState.SUCCESS)
+            or self.character_session is None
+        ):
             return
         self.start_new_attempt()
 
@@ -504,6 +543,11 @@ class RestroomScene:
             if self.nearby_exit():
                 self.manager.return_to_hallway()
                 return
+            own_stall = self.current_stall()
+            if own_stall is not None:
+                # Inside a stall E means the toilet, never knocking.
+                self._try_use_toilet(own_stall)
+                return
             stall = self.nearby_stall()
             if stall is None:
                 return
@@ -514,6 +558,19 @@ class RestroomScene:
                 self._show_message(result.npc_reaction.message)
             else:
                 self._show_message(result.message)
+        elif event.key == pygame.K_l:
+            own_stall = self.current_stall()
+            if own_stall is None:
+                return
+            if own_stall.lock_state is LockState.LOCKED:
+                own_stall.unlock_door()
+                self._show_message("Unlocked.")
+                return
+            result = own_stall.lock_door()
+            if result.result_code is ResultCode.DOOR_MUST_BE_CLOSED:
+                self._show_message("Close the door first.")
+            else:
+                self._show_message("Locked.")
         elif event.key == pygame.K_f:
             stall = self.nearby_stall()
             if stall is None:
@@ -528,7 +585,9 @@ class RestroomScene:
             player_inside = stall.is_inside(self.player.rect.center)
             result = stall.pull_door()
             if result.result_code is ResultCode.DOOR_LOCKED:
-                self._show_message("It's locked.")
+                self._show_message(
+                    "Unlock the door first (L)." if player_inside else "It's locked."
+                )
             elif player_inside:
                 # From inside, opening the door speaks for itself.
                 return
@@ -572,7 +631,22 @@ class RestroomScene:
         surface.blit(self.surface, offset)
 
         stall = self.nearby_stall()
-        if self.nearby_exit():
+        own_stall = self.current_stall()
+        if own_stall is not None:
+            parts = []
+            if own_stall.is_near_toilet(self.player.rect.center):
+                parts.append("E: Use Toilet")
+            parts.append(
+                "L: Unlock" if own_stall.lock_state is LockState.LOCKED else "L: Lock"
+            )
+            if stall is own_stall:
+                parts.append("F: Open Door")
+            self._draw_screen_message(
+                surface,
+                "  |  ".join(parts),
+                SCREEN_SIZE[1] - 14,
+            )
+        elif self.nearby_exit():
             prompt = "E: Exit"
             if stall is not None:
                 prompt += " | F: Pull Door"
@@ -593,6 +667,26 @@ class RestroomScene:
 
     def nearby_stall(self) -> Stall | None:
         return self.stall_manager.nearest_stall(self.player.rect.center)
+
+    def current_stall(self) -> Stall | None:
+        """The stall the player is standing inside, if any."""
+        return self.stall_manager.stall_containing(self.player.rect.center)
+
+    USE_FAILURE_MESSAGES = {
+        ResultCode.STALL_UNAVAILABLE: "This stall can't be used now.",
+        ResultCode.STALL_OCCUPIED: "Someone is already in here!",
+        ResultCode.DOOR_MUST_BE_CLOSED: "Close the door first.",
+        ResultCode.DOOR_MUST_BE_LOCKED: "Lock the door first (L).",
+    }
+
+    def _try_use_toilet(self, stall: Stall) -> None:
+        result = stall.check_player_use(self.player.rect.center)
+        if result.success:
+            self.manager.complete_attempt()
+            return
+        message = self.USE_FAILURE_MESSAGES.get(result.result_code)
+        if message is not None:
+            self._show_message(message)
 
     def nearby_exit(self) -> bool:
         center = pygame.Vector2(self.player.rect.center)

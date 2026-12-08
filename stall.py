@@ -67,6 +67,10 @@ class ResultCode(Enum):
     NPC_ALREADY_IN_STALL = auto()
     OCCUPANT_REQUIRED = auto()
     OCCUPANT_MISMATCH = auto()
+    NOT_INSIDE_STALL = auto()
+    TOO_FAR_FROM_TOILET = auto()
+    DOOR_MUST_BE_LOCKED = auto()
+    PLAYER_CAN_USE = auto()
 
 
 @dataclass(frozen=True)
@@ -86,6 +90,9 @@ class InteractionResult:
 
 
 class Stall:
+    # How close (centre to toilet edge) the player must be to use it.
+    TOILET_REACH = 36.0
+
     def __init__(
         self,
         config: StallConfig,
@@ -118,6 +125,7 @@ class Stall:
         self._interior_rect = config.interior_rect
         self._interaction_radius = config.interaction_radius
         self._inward_direction = config.inward_direction
+        self._toilet_rect = config.toilet_rect
 
     @property
     def stall_id(self) -> str:
@@ -178,6 +186,10 @@ class Stall:
     @property
     def interaction_radius(self) -> float:
         return self._interaction_radius
+
+    @property
+    def toilet_rect(self) -> tuple[int, int, int, int] | None:
+        return self._toilet_rect
 
     def knock(self) -> InteractionResult:
         if self._occupant is None:
@@ -358,6 +370,62 @@ class Stall:
             return None
         distance = hypot(position[0] - point[0], position[1] - point[1])
         return distance if distance <= self._interaction_radius else None
+
+    def is_near_toilet(self, position: Point) -> bool:
+        if self._toilet_rect is None:
+            return False
+        x, y, width, height = self._toilet_rect
+        nearest_x = min(max(position[0], x), x + width)
+        nearest_y = min(max(position[1], y), y + height)
+        return hypot(
+            position[0] - nearest_x,
+            position[1] - nearest_y,
+        ) <= self.TOILET_REACH
+
+    def check_player_use(self, position: Point) -> InteractionResult:
+        """Whether a player standing at ``position`` may use this toilet.
+
+        All of these must hold: inside this stall, stall available, no one
+        else inside, next to the toilet, door fully closed, door locked.
+        The first unmet condition is reported. Nothing is changed.
+        """
+        if not self.is_inside(position):
+            return self._result(
+                ResultCode.NOT_INSIDE_STALL,
+                "必須在隔間內才能使用。",
+                success=False,
+            )
+        if self._availability is not Availability.AVAILABLE:
+            return self._result(
+                ResultCode.STALL_UNAVAILABLE,
+                "隔間目前不可使用。",
+                success=False,
+            )
+        if self._occupant is not None:
+            return self._result(
+                ResultCode.STALL_OCCUPIED,
+                "隔間已有占用者。",
+                success=False,
+            )
+        if not self.is_near_toilet(position):
+            return self._result(
+                ResultCode.TOO_FAR_FROM_TOILET,
+                "離馬桶太遠。",
+                success=False,
+            )
+        if not self._door.is_fully_closed:
+            return self._result(
+                ResultCode.DOOR_MUST_BE_CLOSED,
+                "必須先關門。",
+                success=False,
+            )
+        if self._lock_state is not LockState.LOCKED:
+            return self._result(
+                ResultCode.DOOR_MUST_BE_LOCKED,
+                "必須先鎖門。",
+                success=False,
+            )
+        return self._result(ResultCode.PLAYER_CAN_USE, "可以使用。")
 
     def is_near_interaction_point(self, position: Point) -> bool:
         return self.interaction_distance(position) is not None

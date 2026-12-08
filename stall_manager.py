@@ -78,6 +78,12 @@ class StallManager:
         nearby.sort(key=lambda entry: (entry[0], entry[1]))
         return [stall for _, _, stall in nearby]
 
+    def stall_containing(self, position: Point) -> Stall | None:
+        for stall in self._stalls.values():
+            if stall.is_inside(position):
+                return stall
+        return None
+
     def nearest_stall(self, position: Point) -> Stall | None:
         nearby = self.nearby_stalls(position)
         return nearby[0] if nearby else None
