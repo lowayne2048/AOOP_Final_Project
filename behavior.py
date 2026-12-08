@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
+from random import Random
 from typing import TYPE_CHECKING
 
 from stall import EventCode, NPCReaction, NPCReactionCode
@@ -15,6 +16,12 @@ BehaviorContext = Mapping[str, object]
 
 class NPCBehavior(ABC):
     overrides_personality = False
+    # How long (seconds) an NPC doing this stays in the stall.
+    DURATION_RANGE_S: tuple[float, float] = (15.0, 45.0)
+
+    def get_duration(self, npc: NPC, rng: Random) -> float:
+        low, high = self.DURATION_RANGE_S
+        return rng.uniform(low, high)
 
     @abstractmethod
     def can_start(
@@ -63,6 +70,7 @@ class NormalUseBehavior(NPCBehavior):
 
 class SmokingBehavior(NPCBehavior):
     overrides_personality = True
+    DURATION_RANGE_S = (60.0, 120.0)
 
     def can_start(
         self,
@@ -96,6 +104,7 @@ class SmokingBehavior(NPCBehavior):
 
 class EatingBehavior(NPCBehavior):
     overrides_personality = True
+    DURATION_RANGE_S = (90.0, 150.0)
 
     def can_start(
         self,

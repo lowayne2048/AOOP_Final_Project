@@ -1,9 +1,16 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from random import Random
 from typing import TYPE_CHECKING
 
-from behavior import BehaviorContext, NPCBehavior, NormalUseBehavior
+from behavior import (
+    BehaviorContext,
+    EatingBehavior,
+    NPCBehavior,
+    NormalUseBehavior,
+    SmokingBehavior,
+)
 from stall import NPCReaction, NPCReactionCode
 
 if TYPE_CHECKING:
@@ -14,6 +21,11 @@ class NPC:
     DEFAULT_TRAITS: frozenset[str] = frozenset()
     PERSONALITY_REACTIONS: dict[str, NPCReaction] = {}
     KNOCK_PATIENCE_COST = 5.0
+    # Special behaviors this kind of NPC may pick, with their chance. Each
+    # still has to pass the behavior's own can_start (traits and context).
+    SPECIAL_BEHAVIORS: tuple[tuple[type[NPCBehavior], float], ...] = ()
+    # Chance of locking the stall door after going in.
+    LOCK_CHANCE = 0.8
 
     def __init__(
         self,
@@ -35,6 +47,7 @@ class NPC:
         self._patience = patience
         self._traits = frozenset(traits) | self.DEFAULT_TRAITS
         self._current_stall: Stall | None = None
+        self._remaining_use_s: float | None = None
         self._current_behavior = NormalUseBehavior()
         initial_behavior = (
             behavior if behavior is not None else NormalUseBehavior()
@@ -78,6 +91,38 @@ class NPC:
     def visible_clues(self) -> tuple[EventCode, ...]:
         return self._current_behavior.visible_clues
 
+    @property
+    def remaining_use_s(self) -> float | None:
+        """Seconds left in the stall, or None when no timed use is running."""
+        return self._remaining_use_s
+
+    @property
+    def is_done_using(self) -> bool:
+        return self._remaining_use_s is not None and self._remaining_use_s <= 0
+
+    def choose_behavior(
+        self,
+        context: BehaviorContext | None,
+        rng: Random,
+    ) -> NPCBehavior:
+        """Pick what this NPC does in the stall, from its own nature."""
+        for behavior_type, chance in self.SPECIAL_BEHAVIORS:
+            behavior = behavior_type()
+            if behavior.can_start(self, context) and rng.random() < chance:
+                return behavior
+        return NormalUseBehavior()
+
+    def decides_to_lock(self, rng: Random) -> bool:
+        return rng.random() < self.LOCK_CHANCE
+
+    def begin_stall_use(self, duration_s: float) -> None:
+        if duration_s < 0:
+            raise ValueError("duration_s must not be negative")
+        self._remaining_use_s = float(duration_s)
+
+    def finish_stall_use(self) -> None:
+        self._remaining_use_s = None
+
     def has_trait(self, trait: str) -> bool:
         return trait in self._traits
 
@@ -98,6 +143,8 @@ class NPC:
 
     def update_behavior(self, dt: float) -> None:
         self._current_behavior.update(self, dt)
+        if self._remaining_use_s is not None and dt > 0:
+            self._remaining_use_s = max(0.0, self._remaining_use_s - dt)
 
     def end_behavior(self) -> None:
         self._current_behavior.on_end(self)
@@ -130,6 +177,8 @@ class NormalStudent(NPC):
 
 class DelinquentStudent(NPC):
     DEFAULT_TRAITS = frozenset({"smoker"})
+    SPECIAL_BEHAVIORS = ((SmokingBehavior, 0.5),)
+    LOCK_CHANCE = 0.5
     PERSONALITY_REACTIONS = {
         "knock": NPCReaction(NPCReactionCode.STARTLED, "少敲幾下！"),
         "door_opened": NPCReaction(NPCReactionCode.DISTURBED, "把門關上！"),
@@ -138,6 +187,8 @@ class DelinquentStudent(NPC):
 
 class LonerStudent(NPC):
     DEFAULT_TRAITS = frozenset({"eats_in_restroom"})
+    SPECIAL_BEHAVIORS = ((EatingBehavior, 0.4),)
+    LOCK_CHANCE = 0.95
     PERSONALITY_REACTIONS = {
         "knock": NPCReaction(NPCReactionCode.ACKNOWLEDGED, "嗯。"),
         "door_opened": NPCReaction(NPCReactionCode.DISTURBED, "請先敲門。"),

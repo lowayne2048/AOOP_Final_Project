@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from enum import Enum, auto
+from random import Random
 
 import pygame
 
@@ -30,6 +31,7 @@ from map_data import (
 )
 from map_renderer import MapRenderer
 from npc import DelinquentStudent, LonerStudent, NormalStudent
+from npc_traffic import RestroomTraffic
 from player import Player
 from stall import Availability, DoorState, LockState, ResultCode, Stall
 from stall_manager import StallManager
@@ -48,10 +50,26 @@ class GameState(Enum):
 class SceneManager:
     GAME_OVER_DURATION = 5.0
 
-    def __init__(self, renderer: MapRenderer, *, debug_stalls: bool = False) -> None:
+    RESTROOM_MAPS = {
+        "mens": MENS_RESTROOM_MAP,
+        "womens": WOMENS_RESTROOM_MAP,
+    }
+
+    def __init__(
+        self,
+        renderer: MapRenderer,
+        *,
+        debug_stalls: bool = False,
+        npc_traffic: bool = False,
+        rng_seed: int | None = None,
+    ) -> None:
         self.renderer = renderer
         self.debug_stalls = debug_stalls
+        # Debug scenarios stay fixed, so random NPC traffic is off with them.
+        self.npc_traffic = npc_traffic and not debug_stalls
+        self.rng = Random(rng_seed)
         self.stall_managers: dict[str, StallManager] = {}
+        self.traffic: dict[str, RestroomTraffic] = {}
         self.hud = UrgencyHUD()
         self.pause_menu = PauseMenu()
         self.game_over_panel = GameOverPanel()
@@ -172,6 +190,7 @@ class SceneManager:
         distance = self.player.position.distance_to(previous_position)
         actual_speed = distance / dt if dt > 0 else 0.0
         activity = self._activity_for_speed(actual_speed)
+        self._update_restrooms(dt)
         self.urgency.update_values(dt, activity, actual_speed)
         if self.urgency.check_failure():
             self.finish_attempt(FailureReason.URGENCY)
@@ -218,6 +237,7 @@ class SceneManager:
             raise RuntimeError("Cannot replace an active attempt")
 
         self.stall_managers.clear()
+        self.traffic.clear()
         self.character_session.attempts_started += 1
         self.attempt = Attempt(self.character_session.attempts_started)
         self.urgency = UrgencySystem()
@@ -232,6 +252,8 @@ class SceneManager:
         self.hallway_scene = HallwayScene(self, player, self.renderer)
         self.current_scene = self.hallway_scene
         self.return_position = None
+        if self.npc_traffic:
+            self._start_npc_traffic()
         self.failure_reason = None
         self.game_over_remaining = 0.0
         self.mouse_position = (-1, -1)
@@ -285,6 +307,7 @@ class SceneManager:
 
     def change_character(self) -> None:
         self.stall_managers.clear()
+        self.traffic.clear()
         self.character_session = None
         self.attempt = None
         self.failure_reason = None
@@ -320,12 +343,8 @@ class SceneManager:
         if self.player is None or self.hallway_scene is None:
             return
         self.return_position = self.player.position.copy()
-        restroom_maps = {
-            "mens": MENS_RESTROOM_MAP,
-            "womens": WOMENS_RESTROOM_MAP,
-        }
         try:
-            restroom_map = restroom_maps[door.destination]
+            restroom_map = self.RESTROOM_MAPS[door.destination]
         except KeyError:
             raise ValueError(f"Unsupported restroom destination: {door.destination}") from None
         self.player.position.update(door.spawn)
@@ -357,6 +376,39 @@ class SceneManager:
         self.stall_managers[restroom_id] = stall_manager
         return stall_manager
 
+    def _start_npc_traffic(self) -> None:
+        for restroom_map in self.RESTROOM_MAPS.values():
+            stall_manager = self._stall_manager_for(restroom_map)
+            traffic = RestroomTraffic(
+                stall_manager,
+                Random(self.rng.randrange(2**32)),
+            )
+            traffic.populate_initial()
+            self.traffic[stall_manager.restroom_id] = traffic
+
+    def _update_restrooms(self, dt: float) -> None:
+        """Keep every restroom running, including the ones not on screen."""
+        if dt <= 0:
+            return
+        shown = (
+            self.current_scene.stall_manager
+            if isinstance(self.current_scene, RestroomScene)
+            else None
+        )
+        for stall_manager in self.stall_managers.values():
+            if stall_manager is not shown:
+                # The restroom on screen updates its own doors with the
+                # player as an obstacle; the others just settle.
+                for stall in stall_manager.stalls.values():
+                    stall.update_door(dt)
+        for restroom_id, traffic in self.traffic.items():
+            reserved = (
+                self.current_scene.is_reserved_by_player
+                if shown is not None and shown.restroom_id == restroom_id
+                else _no_stall_reserved
+            )
+            traffic.update(dt, reserved)
+
     @staticmethod
     def _seed_debug_stalls(stall_manager: StallManager) -> None:
         if stall_manager.restroom_id == "mens":
@@ -380,6 +432,10 @@ class SceneManager:
 
         cleaning_stall = stall_manager.get_stall("womens-3")
         cleaning_stall.set_availability(Availability.CLEANING)
+
+
+def _no_stall_reserved(stall: Stall) -> bool:
+    return False
 
 
 class StartScene:
@@ -671,6 +727,11 @@ class RestroomScene:
     def current_stall(self) -> Stall | None:
         """The stall the player is standing inside, if any."""
         return self.stall_manager.stall_containing(self.player.rect.center)
+
+    def is_reserved_by_player(self, stall: Stall) -> bool:
+        """No NPC may take a stall the player is in or standing right at."""
+        center = self.player.rect.center
+        return stall.is_inside(center) or stall.is_near_interaction_point(center)
 
     USE_FAILURE_MESSAGES = {
         ResultCode.STALL_UNAVAILABLE: "This stall can't be used now.",

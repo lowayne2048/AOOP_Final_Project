@@ -18,6 +18,7 @@ class Game:
         self.scene_manager = SceneManager(
             self.renderer,
             debug_stalls=debug_stalls,
+            npc_traffic=True,
         )
         self.running = True
 
