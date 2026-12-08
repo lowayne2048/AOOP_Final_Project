@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import Enum, auto
 from math import hypot
@@ -226,6 +227,7 @@ class Stall:
         *,
         blocked: bool = False,
         hold_open: bool = False,
+        obstacles: Iterable[Sequence[float]] = (),
     ) -> None:
         if self._availability is Availability.CLEANING:
             # A stall being cleaned keeps its door fully open, whatever is
@@ -233,7 +235,12 @@ class Stall:
             if self._door.motion_state is not DoorMotionState.OPEN:
                 self._door.snap_open()
             return
-        self._door.update(dt, blocked=blocked, hold_open=hold_open)
+        self._door.update(
+            dt,
+            blocked=blocked,
+            hold_open=hold_open,
+            obstacles=obstacles,
+        )
 
     def lock_door(self) -> InteractionResult:
         if not self._door.is_fully_closed:

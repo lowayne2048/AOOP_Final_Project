@@ -25,7 +25,19 @@ class GameMap:
         self.walls = [pygame.Rect(wall) for wall in data.walls]
         self.fixtures = [pygame.Rect(fixture.rect) for fixture in data.fixtures]
 
-    def blocks(self, rect: pygame.Rect) -> bool:
+    def blocks(
+        self,
+        rect: pygame.Rect,
+        *,
+        previous: pygame.Rect | None = None,
+    ) -> bool:
+        """Whether ``rect`` collides with walls, fixtures or a stall door.
+
+        Doors use their real rotated panel. When ``previous`` (the mover's
+        rect before this step) already overlaps a door, that door is ignored
+        so the mover can step out instead of being trapped. This only happens
+        when a door is opened onto someone, e.g. from inside a stall.
+        """
         if (
             not self.walkable_bounds.contains(rect)
             or any(rect.colliderect(wall) for wall in self.walls)
@@ -33,9 +45,11 @@ class GameMap:
         ):
             return True
 
-        return self.stall_manager is not None and any(
-            stall.door.blocks_passage
-            and rect.colliderect(pygame.Rect(stall.door_rect))
+        if self.stall_manager is None:
+            return False
+        return any(
+            stall.door.intersects_rect(rect)
+            and not (previous is not None and stall.door.intersects_rect(previous))
             for stall in self.stall_manager.stalls.values()
         )
 
@@ -44,14 +58,14 @@ class GameMap:
         stall: Stall,
         blocking_rects: Iterable[pygame.Rect],
     ) -> bool:
+        """Whether the door panel is currently clear of every given rect."""
         if (
             self.stall_manager is None
             or self.stall_manager.stalls.get(stall.stall_id) is not stall
         ):
             return False
 
-        door_rect = pygame.Rect(stall.door_rect)
-        return not any(door_rect.colliderect(rect) for rect in blocking_rects)
+        return not any(stall.door.intersects_rect(rect) for rect in blocking_rects)
 
     def should_hold_stall_door_open(
         self,

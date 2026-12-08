@@ -547,12 +547,15 @@ class RestroomScene:
         elapsed = max(0.0, dt)
         player_rects = (self.player.rect,)
         for stall in self.stall_manager.stalls.values():
-            blocked = not self.game_map.can_close_stall_door(stall, player_rects)
             hold_open = self.game_map.should_hold_stall_door_open(
                 stall,
                 player_rects,
             )
-            stall.update_door(elapsed, blocked=blocked, hold_open=hold_open)
+            stall.update_door(
+                elapsed,
+                hold_open=hold_open,
+                obstacles=player_rects,
+            )
         if self.interaction_message is not None:
             self.message_remaining = max(0.0, self.message_remaining - elapsed)
             if self.message_remaining == 0:

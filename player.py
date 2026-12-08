@@ -70,12 +70,14 @@ class Player:
         step = displacement / steps
 
         for _ in range(steps):
+            previous = self.rect
             self.position.x += step.x
-            if game_map.blocks(self.rect):
+            if game_map.blocks(self.rect, previous=previous):
                 self.position.x -= step.x
 
+            previous = self.rect
             self.position.y += step.y
-            if game_map.blocks(self.rect):
+            if game_map.blocks(self.rect, previous=previous):
                 self.position.y -= step.y
 
     def draw(self, surface: pygame.Surface) -> None:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import Enum, auto
 from math import atan2, cos, degrees, hypot, isfinite, radians, sin, sqrt
@@ -187,12 +188,13 @@ class StallDoor:
         return self._angle_deg == self._settings.max_open_angle_deg
 
     @property
-    def blocks_passage(self) -> bool:
-        return not self.is_fully_open
-
-    @property
     def corners(self) -> tuple[tuple[float, float], ...]:
-        signed_angle = radians(self._rotation_sign * self._angle_deg)
+        """The door panel's four corners at its current angle."""
+        return self.corners_at(self._angle_deg)
+
+    def corners_at(self, angle_deg: float) -> tuple[tuple[float, float], ...]:
+        """The door panel's four corners if it stood at ``angle_deg``."""
+        signed_angle = radians(self._rotation_sign * angle_deg)
         cos_angle = cos(signed_angle)
         sin_angle = sin(signed_angle)
         axis_x, axis_y = self._closed_axis
@@ -231,6 +233,32 @@ class StallDoor:
     def _closed_axis(self) -> tuple[float, float]:
         return self._closed_axis_vector
 
+    def intersects_rect(
+        self,
+        rect: Sequence[float],
+        *,
+        angle_deg: float | None = None,
+    ) -> bool:
+        """Whether the door panel overlaps an axis-aligned ``(x, y, w, h)``.
+
+        Uses the real rotated panel shape (separating axis test), not its
+        bounding box. Edges that only touch do not count as overlapping.
+        """
+        corners = self.corners_at(
+            self._angle_deg if angle_deg is None else angle_deg
+        )
+        return polygon_overlaps_rect(corners, rect)
+
+    def _hits_any(
+        self,
+        angle_deg: float,
+        obstacles: Sequence[Sequence[float]],
+    ) -> bool:
+        return any(
+            self.intersects_rect(obstacle, angle_deg=angle_deg)
+            for obstacle in obstacles
+        )
+
     def request_open(self) -> bool:
         if self._motion_state in (DoorMotionState.OPENING, DoorMotionState.OPEN):
             return False
@@ -262,14 +290,19 @@ class StallDoor:
         *,
         blocked: bool = False,
         hold_open: bool = False,
+        obstacles: Iterable[Sequence[float]] = (),
     ) -> None:
         """Advance the door.
 
-        ``blocked`` stops a door that would sweep into an obstacle.
+        ``obstacles`` are axis-aligned ``(x, y, w, h)`` rectangles (people).
+        A closing door stops just before its panel would overlap one, and
+        resumes once the way is clear. Opening is never stopped by them.
+        ``blocked`` forces the door to hold still as if obstructed.
         ``hold_open`` keeps a door that has finished opening at its full
         angle; it never opens a closed door and never stops an opening door
         part-way.
         """
+        obstacles = tuple(obstacles)
         if not isfinite(dt):
             raise ValueError("dt must be finite")
         if dt <= 0 or self._motion_state is DoorMotionState.CLOSED:
@@ -327,31 +360,81 @@ class StallDoor:
                 continue
 
             if self._motion_state is DoorMotionState.CLOSING:
-                if blocked:
+                if blocked or not self._advance_closing(step, obstacles):
                     self._motion_state = DoorMotionState.BLOCKED
                     self._angular_velocity_deg_s = 0.0
                     return
-                self._advance_closing(step)
                 remaining -= step
 
-    def _advance_closing(self, dt: float) -> None:
+    def _advance_closing(
+        self,
+        dt: float,
+        obstacles: Sequence[Sequence[float]] = (),
+    ) -> bool:
+        """Move one closing step; return False if an obstacle is in the way."""
         if self._angle_deg == 0.0:
             self._angular_velocity_deg_s = 0.0
             self._motion_state = DoorMotionState.CLOSED
-            return
+            return True
 
         acceleration = self._settings.angular_acceleration_deg_s2
         safe_speed = sqrt(max(0.0, 2 * acceleration * self._angle_deg))
         target_velocity = -min(self._settings.max_close_speed_deg_s, safe_speed)
         max_velocity_change = acceleration * dt
         velocity_delta = target_velocity - self._angular_velocity_deg_s
-        self._angular_velocity_deg_s += max(
+        next_velocity = self._angular_velocity_deg_s + max(
             -max_velocity_change,
             min(max_velocity_change, velocity_delta),
         )
-        self._angle_deg += self._angular_velocity_deg_s * dt
+        next_angle = self._angle_deg + next_velocity * dt
+        if next_angle <= 1e-8:
+            next_angle = 0.0
 
-        if self._angle_deg <= 1e-8:
-            self._angle_deg = 0.0
+        if obstacles and self._hits_any(next_angle, obstacles):
+            return False
+
+        self._angular_velocity_deg_s = next_velocity
+        self._angle_deg = next_angle
+        if self._angle_deg == 0.0:
             self._angular_velocity_deg_s = 0.0
             self._motion_state = DoorMotionState.CLOSED
+        return True
+
+
+def polygon_overlaps_rect(
+    corners: Sequence[tuple[float, float]],
+    rect: Sequence[float],
+    *,
+    epsilon: float = 1e-6,
+) -> bool:
+    """Separating axis test between a convex quad and an axis-aligned rect.
+
+    ``rect`` is ``(x, y, width, height)``. Shapes that merely touch along an
+    edge are treated as not overlapping, so a door resting against a player
+    does not trap them.
+    """
+    x, y, width, height = (float(value) for value in rect[:4])
+    rect_corners = (
+        (x, y),
+        (x + width, y),
+        (x + width, y + height),
+        (x, y + height),
+    )
+    axes = [(1.0, 0.0), (0.0, 1.0)]
+    for index in range(2):
+        ax = corners[index + 1][0] - corners[index][0]
+        ay = corners[index + 1][1] - corners[index][1]
+        if ax or ay:
+            axes.append((-ay, ax))
+
+    for axis_x, axis_y in axes:
+        length = hypot(axis_x, axis_y)
+        axis_x, axis_y = axis_x / length, axis_y / length
+        door_projection = [px * axis_x + py * axis_y for px, py in corners]
+        rect_projection = [px * axis_x + py * axis_y for px, py in rect_corners]
+        if (
+            max(door_projection) <= min(rect_projection) + epsilon
+            or max(rect_projection) <= min(door_projection) + epsilon
+        ):
+            return False
+    return True

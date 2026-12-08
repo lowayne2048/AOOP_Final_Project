@@ -317,3 +317,92 @@ def test_snap_open_puts_door_fully_open_at_rest() -> None:
     assert door.is_fully_open
     assert door.angular_velocity_deg_s == 0
     assert door.motion_state is DoorMotionState.OPEN
+
+
+# --- Task 04D-2: rotating panel collision -------------------------------
+
+from stall_door import polygon_overlaps_rect
+
+
+def test_overlap_uses_real_panel_shape_not_its_bounding_box() -> None:
+    door = StallDoor((450, 100, 14, 64))
+    door.update(0)  # closed
+    angled = 45.0
+    xs = [x for x, _ in door.corners_at(angled)]
+    ys = [y for _, y in door.corners_at(angled)]
+    # Bottom-left corner of the panel's bounding box: inside the AABB,
+    # but well clear of the diagonal panel itself.
+    corner_probe = (min(xs), max(ys) - 8, 8, 8)
+
+    assert min(xs) < corner_probe[0] + 8 and max(ys) > corner_probe[1]
+    assert not door.intersects_rect(corner_probe, angle_deg=angled)
+    # A probe straddling the panel centre line does overlap.
+    hinge_x, hinge_y = door.hinge
+    mid = (hinge_x + 32 * sin(radians(45)), hinge_y + 32 * cos(radians(45)))
+    assert door.intersects_rect((mid[0] - 4, mid[1] - 4, 8, 8), angle_deg=angled)
+
+
+def test_touching_edges_do_not_count_as_overlap() -> None:
+    square = ((0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0))
+
+    assert not polygon_overlaps_rect(square, (10, 0, 5, 5))
+    assert polygon_overlaps_rect(square, (9, 0, 5, 5))
+
+
+def test_closed_panel_fills_exactly_the_door_rect() -> None:
+    door = StallDoor((450, 100, 14, 64))
+    xs = sorted({round(x, 6) for x, _ in door.corners})
+    ys = sorted({round(y, 6) for _, y in door.corners})
+
+    assert (xs[0], ys[0], xs[-1] - xs[0], ys[-1] - ys[0]) == (450, 100, 14, 64)
+
+
+def _closing_door_with_obstacle_in_path() -> tuple[StallDoor, tuple[float, ...]]:
+    door = _fully_open_door()
+    door.update(DEFAULT_STALL_DOOR_SETTINGS.open_hold_s + 0.05)
+    assert door.motion_state is DoorMotionState.CLOSING
+    # A body inside the stall, in the sweep between the panel and the wall.
+    hinge_x, hinge_y = door.hinge
+    obstacle = (hinge_x + 10, hinge_y + 30, 24, 24)
+    assert not door.intersects_rect(obstacle)
+    return door, obstacle
+
+
+def test_closing_door_stops_before_touching_an_obstacle_and_never_overlaps() -> None:
+    door, obstacle = _closing_door_with_obstacle_in_path()
+
+    for _ in range(240):
+        door.update(1 / 60, obstacles=(obstacle,))
+        assert not door.intersects_rect(obstacle)
+
+    assert door.motion_state is DoorMotionState.BLOCKED
+    assert 0 < door.angle_deg < door.max_open_angle_deg
+    assert door.angular_velocity_deg_s == 0
+
+
+def test_blocked_door_resumes_closing_when_obstacle_leaves() -> None:
+    door, obstacle = _closing_door_with_obstacle_in_path()
+    door.update(2.0, obstacles=(obstacle,))
+    stopped_at = door.angle_deg
+
+    # The closer keeps pressing, so the panel may creep a hair closer, but it
+    # stays stopped part-way and never enters the obstacle.
+    door.update(0.5, obstacles=(obstacle,))
+    assert abs(door.angle_deg - stopped_at) < 1.0
+    assert door.angle_deg > 0
+    assert not door.intersects_rect(obstacle)
+
+    door.update(3.0)
+    assert door.is_fully_closed
+    assert door.motion_state is DoorMotionState.CLOSED
+
+
+def test_obstacles_never_stop_a_door_from_opening() -> None:
+    door = StallDoor((450, 100, 14, 64))
+    hinge_x, hinge_y = door.hinge
+    person_inside = (hinge_x + 10, hinge_y + 20, 24, 24)
+    door.request_open()
+
+    door.update(0.5, obstacles=(person_inside,))
+
+    assert door.is_fully_open
