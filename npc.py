@@ -35,6 +35,8 @@ class NPC:
     SPECIAL_BEHAVIORS: tuple[tuple[type[NPCBehavior], float], ...] = ()
     # Chance of locking the stall door after going in.
     LOCK_CHANCE = 0.8
+    # Chance of cutting in to the front of a stall queue when joining it.
+    CUT_IN_CHANCE = 0.05
     # Body size in pixels, the same as the player's.
     SIZE = 24
     DEFAULT_WALK_SPEED = 170.0
@@ -171,6 +173,9 @@ class NPC:
     def decides_to_lock(self, rng: Random) -> bool:
         return rng.random() < self.LOCK_CHANCE
 
+    def decides_to_cut_in(self, rng: Random) -> bool:
+        return rng.random() < self.CUT_IN_CHANCE
+
     def begin_stall_use(self, duration_s: float) -> None:
         if duration_s < 0:
             raise ValueError("duration_s must not be negative")
@@ -245,16 +250,20 @@ class FemaleNPC(NPC):
 
 
 class NormalPersonality:
-    pass
+    PERSONALITY_REACTIONS = {
+        "knock": NPCReaction(NPCReactionCode.ACKNOWLEDGED, "有人，等一下！"),
+        "door_opened": NPCReaction(NPCReactionCode.DISTURBED, "欸！有人啦！"),
+    }
 
 
 class DelinquentPersonality:
     DEFAULT_TRAITS = frozenset({"smoker"})
     SPECIAL_BEHAVIORS = ((SmokingBehavior, 0.5),)
     LOCK_CHANCE = 0.5
+    CUT_IN_CHANCE = 0.5
     PERSONALITY_REACTIONS = {
-        "knock": NPCReaction(NPCReactionCode.STARTLED, "少敲幾下！"),
-        "door_opened": NPCReaction(NPCReactionCode.DISTURBED, "把門關上！"),
+        "knock": NPCReaction(NPCReactionCode.STARTLED, "催什麼催？"),
+        "door_opened": NPCReaction(NPCReactionCode.DISTURBED, "你在幹嘛？"),
     }
 
 
@@ -262,9 +271,10 @@ class LonerPersonality:
     DEFAULT_TRAITS = frozenset({"eats_in_restroom"})
     SPECIAL_BEHAVIORS = ((EatingBehavior, 0.4),)
     LOCK_CHANCE = 0.95
+    CUT_IN_CHANCE = 0.0
     PERSONALITY_REACTIONS = {
-        "knock": NPCReaction(NPCReactionCode.ACKNOWLEDGED, "嗯。"),
-        "door_opened": NPCReaction(NPCReactionCode.DISTURBED, "請先敲門。"),
+        "knock": NPCReaction(NPCReactionCode.ACKNOWLEDGED, "……有人。"),
+        "door_opened": NPCReaction(NPCReactionCode.STARTLED, "等、等一下！"),
     }
 
 

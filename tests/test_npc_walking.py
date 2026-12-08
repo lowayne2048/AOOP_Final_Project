@@ -312,7 +312,8 @@ def test_npc_picks_another_stall_when_the_player_takes_its_target() -> None:
     assert target.occupant is None
 
 
-def test_npc_turns_back_when_the_player_takes_the_only_free_stall() -> None:
+def test_npc_lines_up_when_the_player_takes_the_only_free_stall() -> None:
+    # 05C: instead of turning back (05B), it waits in line for the stall.
     world = World(seed=4)
     _only_stall_free(world, "mens-2")
     trip = world.send_one()
@@ -322,9 +323,11 @@ def test_npc_turns_back_when_the_player_takes_the_only_free_stall() -> None:
 
     world.tick()
 
-    assert trip.phase is TripPhase.TO_EXIT
-    world.run_until(lambda: trip.npc not in world.traffic.npcs, 60)
+    assert trip.phase is TripPhase.QUEUED
+    assert trip.queue.stall is stall
+    world.run(30)
     assert stall.occupant is None
+    assert trip.phase is TripPhase.QUEUED
 
 
 def test_npc_keeps_its_stall_once_it_has_started_opening_the_door() -> None:

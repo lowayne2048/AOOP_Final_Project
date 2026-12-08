@@ -47,11 +47,31 @@ class GameMap:
 
         if self.stall_manager is None:
             return False
-        return any(
-            stall.door.intersects_rect(rect)
-            and not (previous is not None and stall.door.intersects_rect(previous))
-            for stall in self.stall_manager.stalls.values()
-        )
+        for stall in self.stall_manager.stalls.values():
+            if stall.door.intersects_rect(rect) and not (
+                previous is not None and stall.door.intersects_rect(previous)
+            ):
+                return True
+            zone = self.occupied_stall_zone(stall)
+            if (
+                zone is not None
+                and rect.colliderect(zone)
+                and not (previous is not None and previous.colliderect(zone))
+            ):
+                return True
+        return False
+
+    @staticmethod
+    def occupied_stall_zone(stall: Stall) -> pygame.Rect | None:
+        """The doorway and inside of a stall someone has taken, else None.
+
+        Nobody can follow an NPC into its stall: from the moment it starts
+        opening the door until it has stepped out, this area is shut to the
+        player. Someone already standing in it can still step out.
+        """
+        if stall.occupant is None or stall.interior_rect is None:
+            return None
+        return pygame.Rect(stall.door_rect).union(pygame.Rect(stall.interior_rect))
 
     def can_close_stall_door(
         self,

@@ -1,8 +1,9 @@
-"""NPCs walking from their classrooms to a restroom stall and back (Task 05B).
+"""NPCs walking from their classrooms to a restroom stall and back (05B, 05C).
 
 Each NPC makes one trip: out of a classroom, along the hallway to the
-restroom of its gender, to a free stall, through the door, a stay inside, out
-again and back to the classroom. What an NPC does inside, how long it stays
+restroom of its gender, to a free stall (or into the shortest queue for one),
+through the door, a stay inside, out again and back to the classroom. The
+player can stand in the same queues, but never cuts in; NPCs sometimes do. What an NPC does inside, how long it stays
 and whether it locks the door come from the NPC and its behavior; this module
 decides *when* someone sets off, *which* stall they take and moves them along.
 
@@ -42,6 +43,7 @@ from npc import (
 )
 from stall import Availability, DoorState, LockState, ResultCode, Stall
 from stall_manager import StallManager
+from stall_queue import PLAYER, StallQueue
 
 StallFilter = Callable[[Stall], bool]
 
@@ -72,9 +74,10 @@ def _default_npc_types() -> Mapping[Gender, tuple[tuple[type[NPC], float], ...]]
 @dataclass(frozen=True)
 class TrafficSettings:
     # Seconds between one NPC leaving a classroom and the next.
-    arrival_interval_s: tuple[float, float] = (8.0, 20.0)
-    # Share of usable stalls already taken when an attempt starts.
-    initial_occupancy: tuple[float, float] = (0.5, 0.7)
+    arrival_interval_s: tuple[float, float] = (5.0, 12.0)
+    # Share of usable stalls already taken when an attempt starts. Low: the
+    # bell has just rung and most students are still leaving their rooms.
+    initial_occupancy: tuple[float, float] = (0.0, 0.3)
     # For NPCs already inside at the start: share of their stay still left.
     initial_remaining_share: tuple[float, float] = (0.1, 1.0)
     # Walking speed of each NPC, in pixels per second (player walks at 220).
@@ -116,6 +119,7 @@ DEFAULT_TRAFFIC_SETTINGS = TrafficSettings()
 
 class TripPhase(Enum):
     TO_RESTROOM = auto()       # walking the hallway to the restroom door
+    QUEUED = auto()            # in line for a stall (walking to or at a spot)
     TO_STALL = auto()          # walking the aisle to the chosen stall's door
     OPENING_DOOR = auto()      # at the door, waiting for it to swing open
     ENTERING = auto()          # stepping into the stall
@@ -139,6 +143,10 @@ class NPCTrip:
         self.class_number = class_number
         self.phase = TripPhase.TO_RESTROOM
         self.stall: Stall | None = None
+        self.queue: StallQueue | None = None
+        # Set when the NPC left a line because it was its turn: the stall is
+        # then its own, and the player (now first in line) must wait.
+        self.has_turn = False
         self.waypoints: list[Point] = []
         self.lock_pending = False
 
@@ -177,6 +185,9 @@ class RestroomTraffic:
         self._ids = count(1)
         self._trips: list[NPCTrip] = []
         self._door_x = hallway_restroom_door_x(stall_manager.restroom_id)
+        self._queues = {
+            stall: StallQueue(stall) for stall in stall_manager.stalls.values()
+        }
         self._next_arrival_s = self._draw_arrival_interval()
 
     @property
@@ -199,6 +210,61 @@ class RestroomTraffic:
     @property
     def next_arrival_s(self) -> float:
         return self._next_arrival_s
+
+    def queue_for(self, stall: Stall) -> StallQueue:
+        return self._queues[stall]
+
+    @property
+    def queues(self) -> tuple[StallQueue, ...]:
+        return tuple(self._queues.values())
+
+    def player_place(self) -> tuple[Stall, int] | None:
+        """The stall the player is lined up for and their place (0 = next)."""
+        for queue in self._queues.values():
+            index = queue.position_of(PLAYER)
+            if index is not None:
+                return queue.stall, index
+        return None
+
+    def update_player(self, position: Point | None) -> None:
+        """Put the player in or take them out of a queue, by where they stand.
+
+        ``position`` is the player's centre, or None when they are not in
+        this restroom. Standing in the strip in front of a usable stall joins
+        its line, always at the back (so a player who got there first is
+        next). Stepping out of the strip (including into the stall) leaves it.
+        """
+        lane_queue = None
+        if position is not None:
+            lane_queue = next(
+                (q for q in self._queues.values() if q.lane_contains(position)),
+                None,
+            )
+        for queue in self._queues.values():
+            if queue is not lane_queue:
+                queue.remove(PLAYER)
+        if lane_queue is None or PLAYER in lane_queue:
+            return
+        stall = lane_queue.stall
+        if stall.availability is Availability.AVAILABLE and not lane_queue.is_full:
+            lane_queue.join(PLAYER)
+
+    def player_reserves(self, stall: Stall, position: Point) -> bool:
+        """Whether the player, standing at ``position``, holds this stall.
+
+        They do when inside it, when they are next in its line, or when at
+        its door with nobody lined up ahead. Standing at the door does not
+        get them past NPCs already waiting: the player never cuts in.
+        """
+        if stall.is_inside(position):
+            return True
+        if any(trip.stall is stall and trip.has_turn for trip in self._trips):
+            # Someone ahead of the player is on their way in.
+            return False
+        queue = self._queues[stall]
+        if queue.head is PLAYER:
+            return True
+        return len(queue) == 0 and stall.is_near_interaction_point(position)
 
     def trip_of(self, npc: NPC) -> NPCTrip | None:
         return next((trip for trip in self._trips if trip.npc is npc), None)
@@ -275,6 +341,8 @@ class RestroomTraffic:
             if trip.walk(dt):
                 npc.place(self.restroom_id, RESTROOM_NPC_ENTRY)
                 self._head_for_a_stall(trip, is_reserved)
+        elif phase is TripPhase.QUEUED:
+            self._wait_in_line(trip, dt, is_reserved)
         elif phase is TripPhase.TO_STALL:
             assert trip.stall is not None
             if not self._still_free(trip.stall, is_reserved):
@@ -322,21 +390,78 @@ class RestroomTraffic:
         return trip
 
     def _head_for_a_stall(self, trip: NPCTrip, is_reserved: StallFilter) -> None:
+        """Go to a free stall, else line up for one, else go back."""
         trip.stall = None
+        trip.has_turn = False
         free = self._free_stalls(is_reserved)
-        if not free:
-            # No stall to take: go back for now (queues come in 05C).
+        if free:
+            stall = self._rng.choice(free)
+            trip.stall = stall
+            x, y = stall.interaction_point
+            trip.waypoints = [
+                (RESTROOM_NPC_AISLE_X, trip.npc.position.y),
+                (RESTROOM_NPC_AISLE_X, y),
+                (x, y),
+            ]
+            trip.phase = TripPhase.TO_STALL
+            return
+
+        queue = self._shortest_queue()
+        if queue is None:
+            # Every line is full: give up and go back.
             self._head_for_exit(trip)
             return
-        stall = self._rng.choice(free)
-        trip.stall = stall
-        x, y = stall.interaction_point
+        queue.join(trip.npc, cut_in=trip.npc.decides_to_cut_in(self._rng))
+        trip.queue = queue
+        _, y = queue.stall.interaction_point
         trip.waypoints = [
             (RESTROOM_NPC_AISLE_X, trip.npc.position.y),
             (RESTROOM_NPC_AISLE_X, y),
-            (x, y),
         ]
-        trip.phase = TripPhase.TO_STALL
+        trip.phase = TripPhase.QUEUED
+
+    def _shortest_queue(self) -> StallQueue | None:
+        open_queues = [
+            queue
+            for queue in self._queues.values()
+            if queue.stall.availability is Availability.AVAILABLE and not queue.is_full
+        ]
+        if not open_queues:
+            return None
+        shortest = min(len(queue) for queue in open_queues)
+        return self._rng.choice([q for q in open_queues if len(q) == shortest])
+
+    def _wait_in_line(self, trip: NPCTrip, dt: float, is_reserved: StallFilter) -> None:
+        queue = trip.queue
+        assert queue is not None
+        stall = queue.stall
+        index = queue.position_of(trip.npc)
+        assert index is not None
+        if (
+            index == 0
+            and stall not in set(self._claimed())
+            and self._still_free(stall, is_reserved)
+        ):
+            # Its turn (even if it is still on its way to the line): leave
+            # the line and go to the door.
+            queue.remove(trip.npc)
+            trip.queue = None
+            trip.stall = stall
+            trip.has_turn = True
+            x, y = stall.interaction_point
+            trip.waypoints = [
+                (RESTROOM_NPC_AISLE_X, trip.npc.position.y),
+                (RESTROOM_NPC_AISLE_X, y),
+                (x, y),
+            ]
+            trip.phase = TripPhase.TO_STALL
+            trip.walk(dt)
+            return
+        if trip.waypoints:
+            # Still on the way to the line.
+            trip.walk(dt)
+            return
+        trip.npc.walk_towards(queue.spot(index), trip.npc.walk_speed * dt)
 
     def _reach_door(self, trip: NPCTrip, is_reserved: StallFilter) -> None:
         stall = trip.stall
@@ -424,6 +549,7 @@ class RestroomTraffic:
             stall
             for stall in self._stall_manager.stalls.values()
             if stall not in claimed
+            and len(self._queues[stall]) == 0
             and self._still_free(stall, is_reserved)
             and stall.door_state is DoorState.CLOSED
         ]

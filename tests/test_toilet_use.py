@@ -259,15 +259,22 @@ def test_standing_inside_a_cleaning_stall_never_wins() -> None:
 
 
 def test_stall_with_an_npc_inside_never_wins() -> None:
+    # 05C: the player can no longer follow anyone into an occupied stall, so
+    # opening it and walking in leaves them outside, and E cannot win.
+    # (Stall.check_player_use still refuses an occupied stall on its own.)
     manager, scene = _start_in_restroom("mens", "male", debug_stalls=True)
-    stall = _walk_to_toilet(manager, scene, "mens-3")  # unlocked smoker
+    stall = scene.stall_manager.get_stall("mens-3")  # unlocked smoker
     assert stall.occupant is not None
-    _press(manager, pygame.K_l)
+    _stand_at(manager, stall.interaction_point)
+    _press(manager, pygame.K_f)
+    _walk(manager, pygame.K_d, 1.5)
+
+    assert scene.current_stall() is None
+    assert not stall.is_inside(manager.player.rect.center)
 
     _press(manager, pygame.K_e)
 
     assert manager.state is GameState.PLAYING
-    assert scene.interaction_message == "Someone is already in here!"
 
 
 def test_using_the_other_restroom_still_counts() -> None:

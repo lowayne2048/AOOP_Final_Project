@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pygame
 
 from game_map import GameMap
@@ -11,11 +13,21 @@ NPC_COLORS = {
 }
 NPC_OUTLINE = (40, 45, 55)
 
+# Noto Sans TC (SIL Open Font License, see assets/fonts/OFL.txt): the default
+# pygame font has no Chinese characters, which NPCs speak in.
+MESSAGE_FONT_PATH = Path(__file__).parent / "assets" / "fonts" / "NotoSansTC-VF.ttf"
+
 
 class MapRenderer:
     def __init__(self) -> None:
         self.font = pygame.font.Font(None, 24)
         self.small_font = pygame.font.Font(None, 18)
+        # For messages that may be Chinese (what NPCs say).
+        self.message_font = (
+            pygame.font.Font(MESSAGE_FONT_PATH, 20)
+            if MESSAGE_FONT_PATH.exists()
+            else self.font
+        )
 
     def draw(self, surface: pygame.Surface, game_map: GameMap) -> None:
         data = game_map.data

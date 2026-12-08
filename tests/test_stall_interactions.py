@@ -130,7 +130,7 @@ def test_e_knocks_only_the_nearest_stall() -> None:
 
     assert npc1.patience == 100
     assert npc2.patience == 95
-    assert scene.interaction_message == "請稍等。"
+    assert scene.interaction_message == "有人，等一下！"
 
 
 def test_f_pulls_only_the_nearest_stall() -> None:

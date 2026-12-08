@@ -409,9 +409,15 @@ class SceneManager:
                     self._restroom_game_maps[restroom_id] = game_map
                 update_stall_doors(game_map, dt, self.npc_door_context(restroom_id))
         for restroom_id, traffic in self.traffic.items():
+            player_here = shown is not None and shown.restroom_id == restroom_id
+            traffic.update_player(
+                self.player.rect.center
+                if player_here and self.player is not None
+                else None
+            )
             reserved = (
                 self.current_scene.is_reserved_by_player
-                if shown is not None and shown.restroom_id == restroom_id
+                if player_here
                 else _no_stall_reserved
             )
             traffic.update(dt, reserved)
@@ -460,6 +466,14 @@ class SceneManager:
 
 def _no_stall_reserved(stall: Stall) -> bool:
     return False
+
+
+def _ordinal(number: int) -> str:
+    if 10 <= number % 100 <= 20:
+        suffix = "th"
+    else:
+        suffix = {1: "st", 2: "nd", 3: "rd"}.get(number % 10, "th")
+    return f"{number}{suffix}"
 
 
 def update_stall_doors(
@@ -724,7 +738,17 @@ class RestroomScene:
 
     def render(self, surface: pygame.Surface) -> None:
         self.renderer.draw(self.surface, self.game_map)
-        for npc in self.manager.visible_npcs(self.stall_manager.restroom_id):
+        npcs = self.manager.visible_npcs(self.stall_manager.restroom_id)
+        own_stall = self.current_stall()
+        if (
+            own_stall is not None
+            and own_stall.occupant is not None
+            and own_stall.occupant.location == self.stall_manager.restroom_id
+            and own_stall.occupant not in npcs
+        ):
+            # Whoever shares the player's stall is always in plain sight.
+            npcs.append(own_stall.occupant)
+        for npc in npcs:
             self.renderer.draw_npc(self.surface, npc.rect, npc.gender)
         self.player.draw(self.surface)
         surface.fill((0, 0, 0))
@@ -767,6 +791,15 @@ class RestroomScene:
                 surface,
                 self.interaction_message,
                 SCREEN_SIZE[1] - 50,
+                font=self.renderer.message_font,
+            )
+
+        place = self.queue_place()
+        if place is not None:
+            self._draw_screen_message(
+                surface,
+                f"In line: {_ordinal(place)}",
+                SCREEN_SIZE[1] - 86,
             )
 
     def nearby_stall(self) -> Stall | None:
@@ -777,9 +810,24 @@ class RestroomScene:
         return self.stall_manager.stall_containing(self.player.rect.center)
 
     def is_reserved_by_player(self, stall: Stall) -> bool:
-        """No NPC may take a stall the player is in or standing right at."""
+        """Whether no NPC may take this stall because of the player.
+
+        The player holds a stall they are inside, or are next in line for,
+        or stand at the door of with nobody lined up ahead.
+        """
         center = self.player.rect.center
-        return stall.is_inside(center) or stall.is_near_interaction_point(center)
+        traffic = self.manager.traffic.get(self.stall_manager.restroom_id)
+        if traffic is None:
+            return stall.is_inside(center) or stall.is_near_interaction_point(center)
+        return traffic.player_reserves(stall, center)
+
+    def queue_place(self) -> int | None:
+        """The player's place in a stall line (1 = next), if in one."""
+        traffic = self.manager.traffic.get(self.stall_manager.restroom_id)
+        if traffic is None:
+            return None
+        place = traffic.player_place()
+        return None if place is None else place[1] + 1
 
     USE_FAILURE_MESSAGES = {
         ResultCode.STALL_UNAVAILABLE: "This stall can't be used now.",
@@ -813,8 +861,11 @@ class RestroomScene:
         surface: pygame.Surface,
         message: str,
         bottom: int,
+        *,
+        font: pygame.font.Font | None = None,
     ) -> None:
-        label = self.renderer.font.render(message, True, (30, 30, 30))
+        font = self.renderer.font if font is None else font
+        label = font.render(message, True, (30, 30, 30))
         box = label.get_rect(midbottom=(SCREEN_SIZE[0] // 2, bottom)).inflate(24, 12)
         pygame.draw.rect(surface, (245, 245, 235), box, border_radius=6)
         pygame.draw.rect(surface, (65, 68, 74), box, 2, border_radius=6)

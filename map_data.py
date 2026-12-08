@@ -78,6 +78,16 @@ RESTROOM_NPC_ENTRY = (400, 498)
 RESTROOM_NPC_EXIT = (400, 512)
 STALL_NPC_USE_X = 600
 
+# Queues: a line in front of each stall door, running left from the aisle.
+# The front spot is on the aisle, clear of the doorway, so the door can shut
+# while people wait. The women's last stall has sinks beside its line, which
+# leaves room for four people; every stall uses the same limit.
+STALL_QUEUE_FRONT_X = RESTROOM_NPC_AISLE_X
+STALL_QUEUE_SPACING = 32
+STALL_QUEUE_CAPACITY = 4
+# Half the height of the strip in front of a stall counted as its queue.
+STALL_QUEUE_LANE_HALF_HEIGHT = 20
+
 EXTERIOR_MAP = MapData(
     name="Exploration",
     background=(205, 215, 195),

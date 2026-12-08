@@ -168,7 +168,7 @@ def _run_until(traffic: RestroomTraffic, condition, limit_s: float = 120, **kwar
 
 def test_initial_population_fills_part_of_the_usable_stalls() -> None:
     for seed in range(30):
-        traffic = _traffic(WOMENS_RESTROOM_MAP, seed)
+        traffic = _traffic(WOMENS_RESTROOM_MAP, seed, initial_occupancy=(0.5, 0.7))
         traffic.stall_manager.get_stall("womens-2").set_availability(Availability.CLEANING)
 
         traffic.populate_initial()
@@ -236,18 +236,17 @@ def test_new_npc_sets_off_after_the_interval_and_walks_into_a_free_closed_stall(
     [
         lambda stall: stall.set_availability(Availability.CLEANING),
         lambda stall: stall.set_availability(Availability.OUT_OF_ORDER),
-        lambda stall: stall.pull_door(),
         lambda stall: stall.lock_door(),
     ],
-    ids=["cleaning", "out-of-order", "door-open", "locked"],
+    ids=["cleaning", "out-of-order", "locked"],
 )
 def test_npc_never_takes_an_unusable_stall(block) -> None:
     traffic = _traffic(seed=5, arrival_interval_s=(1.0, 1.0))
     for stall in traffic.stall_manager.stalls.values():
         block(stall)
 
-    # Doors are not updated, so an opened door stays open. Long enough for
-    # the first NPCs to reach the restroom from any classroom and go back.
+    # Long enough for NPCs to reach the restroom from any classroom; with
+    # locked stalls they line up until every line is full, then go back.
     turned_back = set()
 
     def step(dt: float) -> None:
@@ -279,7 +278,21 @@ def test_npc_never_takes_a_reserved_stall() -> None:
     assert traffic.npcs
 
 
-def test_npc_sets_off_even_when_no_stall_is_free_and_goes_back() -> None:
+def test_npc_lines_up_for_an_empty_stall_whose_door_was_left_open() -> None:
+    # 05C: an empty stall with its door open is not "free" to pick at once,
+    # but an NPC lines up for it and, being first, walks straight in.
+    traffic = _traffic(seed=5, arrival_interval_s=(1.0, 1.0))
+    for stall in traffic.stall_manager.stalls.values():
+        stall.pull_door()
+
+    # Doors are not updated here, so they stay open.
+    _run(traffic.update, 40)
+
+    assert any(stall.occupant is not None for stall in traffic.stall_manager.stalls.values())
+    _assert_consistent(traffic.stall_manager)
+
+
+def test_npc_sets_off_even_when_no_stall_is_free_and_waits_in_line() -> None:
     traffic = _traffic(seed=8, arrival_interval_s=(5.0, 999.0))
     traffic._next_arrival_s = 5.0
 
@@ -289,8 +302,9 @@ def test_npc_sets_off_even_when_no_stall_is_free_and_goes_back() -> None:
     trip = traffic.trip_of(npc)
 
     _run_until(traffic, lambda: npc.location == "mens", 30, is_reserved=lambda stall: True)
-    assert trip.phase is TripPhase.TO_EXIT
-    _run_until(traffic, lambda: npc not in traffic.npcs, 60, is_reserved=lambda stall: True)
+    assert trip.phase is TripPhase.QUEUED
+    _run(lambda dt: _tick(traffic, dt, lambda stall: True), 30)
+    assert trip.phase is TripPhase.QUEUED
     assert npc.current_stall is None
     assert all(stall.occupant is None for stall in traffic.stall_manager.stalls.values())
 
@@ -373,13 +387,21 @@ def _occupants(manager: SceneManager) -> dict:
     }
 
 
-def test_both_restrooms_start_partly_occupied() -> None:
-    manager = _manager()
-    manager.start_game("male")
+def test_restrooms_start_with_few_people_inside() -> None:
+    # 05C: the bell has just rung, so most students are still in class.
+    seen = []
+    for seed in range(30):
+        manager = SceneManager(MapRenderer(), npc_traffic=True, rng_seed=seed)
+        manager.start_game("male")
 
-    assert set(manager.traffic) == {"mens", "womens"}
-    occupants = _occupants(manager)
-    assert sum(npc is not None for npc in occupants.values()) >= 3
+        assert set(manager.traffic) == {"mens", "womens"}
+        for stall_manager in manager.stall_managers.values():
+            inside = sum(
+                stall.occupant is not None for stall in stall_manager.stalls.values()
+            )
+            assert inside <= 1
+            seen.append(inside)
+    assert 0 in seen and 1 in seen
 
 
 def test_restrooms_keep_changing_while_the_player_is_in_the_hallway() -> None:
@@ -424,10 +446,12 @@ def test_npc_never_takes_the_stall_the_player_waits_at() -> None:
             if npc not in taken_while_waiting:
                 taken_while_waiting.append(npc)
 
-    # Wait until the stall is free, then stand at its door for a long time.
-    _run(lambda dt: manager.update(dt, _keys()), 200)
-    while waiting_at.occupant is not None:
-        manager.update(1 / 60, _keys())
+    # Right at the start nobody is lined up yet (05C: people already in line
+    # go first), so take a stall that is empty and stand at its door.
+    waiting_at = next(
+        stall for stall in scene.stall_manager.stalls.values() if stall.occupant is None
+    )
+    assert len(manager.traffic["mens"].queue_for(waiting_at)) == 0
     player.position.update(
         waiting_at.interaction_point[0] - player.width // 2,
         waiting_at.interaction_point[1] - player.height // 2,
