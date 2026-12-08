@@ -43,6 +43,11 @@ def _enter_restroom(manager: SceneManager, restroom_id: str) -> RestroomScene:
     return manager.current_scene
 
 
+def _move_player_away_from_doorways(player: Player) -> None:
+    """Stand in the aisle, clear of every stall's door hold zone."""
+    player.position.update(300, 300)
+
+
 def _position_at_interaction_point(player: Player, point: tuple[int, int]) -> None:
     player.position.update(
         point[0] - player.width // 2,
@@ -146,9 +151,11 @@ def test_f_does_not_close_an_opening_door_or_open_an_unavailable_stall() -> None
     assert stall.door_angle_deg == angle
     assert stall.door_state is DoorState.OPENING
 
+    # Task 04D-1.2: cleaning snaps the door fully open; F must not move it.
     stall.set_availability(Availability.CLEANING)
     scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_f}))
-    assert stall.door_angle_deg == angle
+    assert stall.door.is_fully_open
+    assert scene.interaction_message == "Cleaning in progress."
 
 
 def test_knocking_empty_stall_does_not_open_door() -> None:
@@ -219,6 +226,9 @@ def test_occupied_door_notifies_npc_then_closes_without_clearing_occupant() -> N
     assert stall.occupant is npc
     scene.update(0.4, _keys())
     assert stall.door_state is DoorState.OPEN
+    # Task 04D-1.2: the door stays open while the player is at the doorway,
+    # so step away before expecting it to close.
+    _move_player_away_from_doorways(manager.player)
     scene.update(2.0, _keys())
 
     assert stall.door_state is DoorState.CLOSED
@@ -242,7 +252,7 @@ def test_occupied_door_close_waits_until_player_clears_doorway() -> None:
     assert stall.door_state is DoorState.OPEN
     assert stall.door.motion_state is DoorMotionState.BLOCKED
 
-    _position_at_interaction_point(manager.player, stall.interaction_point)
+    _move_player_away_from_doorways(manager.player)
     scene.update(2.0, _keys())
     assert stall.door_state is DoorState.CLOSED
 
@@ -414,7 +424,8 @@ def test_debug_stall_scenarios_are_opt_in_and_reproducible() -> None:
     )
     cleaning_stall = womens_scene.stall_manager.get_stall("womens-3")
     assert cleaning_stall.availability is Availability.CLEANING
-    assert cleaning_stall.door_state is DoorState.OPENING
+    assert cleaning_stall.door_state is DoorState.OPEN
+    assert cleaning_stall.door.is_fully_open
 
 
 def test_pause_and_game_over_block_restroom_interactions_and_freeze_messages() -> None:
@@ -451,3 +462,129 @@ def test_pause_and_game_over_block_restroom_interactions_and_freeze_messages() -
     assert manager.state is GameState.GAME_OVER
     assert npc.patience == patience
     assert stall.door_angle_deg == opening_angle
+
+
+# --- Task 04D-1.2: doorway access, inside F, cleaning doors --------------
+
+
+def _walk(scene: RestroomScene, key: int, seconds: float) -> None:
+    keys = _keys()
+    keys[key] = True
+    for _ in range(round(seconds * 60)):
+        scene.update(1 / 60, keys)
+
+
+def _press(scene: RestroomScene, key: int) -> None:
+    scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": key}))
+
+
+@pytest.mark.parametrize(
+    ("restroom_id", "gender", "stall_id"),
+    [("mens", "male", "mens-1"), ("womens", "female", "womens-2")],
+)
+def test_player_can_walk_in_and_out_of_a_stall_through_its_door(
+    restroom_id: str,
+    gender: str,
+    stall_id: str,
+) -> None:
+    manager = _create_manager()
+    manager.start_game(gender)
+    scene = _enter_restroom(manager, restroom_id)
+    stall = scene.stall_manager.get_stall(stall_id)
+    player = manager.player
+    # Far edge of the F range, outside the door hold zone.
+    _position_at_interaction_point(
+        player,
+        (stall.interaction_point[0] - 50, stall.interaction_point[1]),
+    )
+    assert scene.nearby_stall() is stall
+
+    _press(scene, pygame.K_f)
+    _walk(scene, pygame.K_d, 1.0)
+    assert stall.is_inside(player.rect.center)
+
+    _position_at_interaction_point(player, stall.inside_interaction_point)
+    scene.update(3.0, _keys())
+    assert stall.door.is_fully_closed
+
+    assert scene.nearby_stall() is stall
+    _press(scene, pygame.K_f)
+    _walk(scene, pygame.K_a, 1.0)
+    assert not stall.is_inside(player.rect.center)
+    assert player.rect.right <= stall.door_rect[0]
+
+
+def test_door_stays_fully_open_while_player_waits_at_the_doorway() -> None:
+    manager = _create_manager()
+    manager.start_game("male")
+    scene = _enter_restroom(manager, "mens")
+    stall = scene.stall_manager.get_stall("mens-1")
+    _position_at_interaction_point(manager.player, stall.interaction_point)
+
+    _press(scene, pygame.K_f)
+    for _ in range(600):
+        scene.update(1 / 60, _keys())
+
+    assert stall.door.is_fully_open
+    assert not scene.game_map.blocks(pygame.Rect(stall.door_rect))
+
+    _move_player_away_from_doorways(manager.player)
+    scene.update(3.0, _keys())
+    assert stall.door.is_fully_closed
+    assert scene.game_map.blocks(pygame.Rect(stall.door_rect))
+
+
+def test_door_still_collides_when_closed_even_with_player_nearby() -> None:
+    manager = _create_manager()
+    manager.start_game("male")
+    scene = _enter_restroom(manager, "mens")
+    stall = scene.stall_manager.get_stall("mens-1")
+    _position_at_interaction_point(manager.player, stall.interaction_point)
+
+    scene.update(1.0, _keys())
+    _walk(scene, pygame.K_d, 0.5)
+
+    assert stall.door.is_fully_closed
+    assert manager.player.rect.right <= stall.door_rect[0]
+
+
+def test_f_from_inside_opens_without_message_and_outside_still_reports_empty() -> None:
+    manager = _create_manager()
+    manager.start_game("male")
+    scene = _enter_restroom(manager, "mens")
+    stall = scene.stall_manager.get_stall("mens-1")
+
+    _position_at_interaction_point(manager.player, stall.inside_interaction_point)
+    _press(scene, pygame.K_f)
+    assert stall.door_state is DoorState.OPENING
+    assert scene.interaction_message is None
+    _press(scene, pygame.K_f)
+    assert scene.interaction_message is None
+
+    _move_player_away_from_doorways(manager.player)
+    scene.update(3.0, _keys())
+    assert stall.door.is_fully_closed
+
+    _position_at_interaction_point(manager.player, stall.interaction_point)
+    _press(scene, pygame.K_f)
+    assert scene.interaction_message == "The stall is empty."
+
+
+def test_debug_cleaning_door_stays_open_whatever_the_player_does() -> None:
+    manager = _create_manager(debug_stalls=True)
+    manager.start_game("female")
+    scene = _enter_restroom(manager, "womens")
+    stall = scene.stall_manager.get_stall("womens-3")
+
+    _move_player_away_from_doorways(manager.player)
+    scene.update(5.0, _keys())
+    assert stall.door.is_fully_open
+
+    _position_at_interaction_point(manager.player, stall.interaction_point)
+    _press(scene, pygame.K_f)
+    _walk(scene, pygame.K_d, 1.0)
+    assert stall.is_inside(manager.player.rect.center)
+    scene.update(5.0, _keys())
+
+    assert stall.door.is_fully_open
+    assert stall.availability is Availability.CLEANING

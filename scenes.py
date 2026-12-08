@@ -341,7 +341,6 @@ class SceneManager:
 
         cleaning_stall = stall_manager.get_stall("womens-3")
         cleaning_stall.set_availability(Availability.CLEANING)
-        cleaning_stall.pull_door()
 
 
 class StartScene:
@@ -526,9 +525,13 @@ class RestroomScene:
                 self._show_message("Cleaning in progress.")
                 return
 
+            player_inside = stall.is_inside(self.player.rect.center)
             result = stall.pull_door()
             if result.result_code is ResultCode.DOOR_LOCKED:
                 self._show_message("It's locked.")
+            elif player_inside:
+                # From inside, opening the door speaks for itself.
+                return
             elif result.result_code is ResultCode.ALREADY_OPEN:
                 self._show_message("The door is already open.")
             elif result.result_code is ResultCode.DOOR_OPENED:
@@ -542,12 +545,14 @@ class RestroomScene:
             return
         self.player.update(dt, pressed_keys, self.game_map)
         elapsed = max(0.0, dt)
+        player_rects = (self.player.rect,)
         for stall in self.stall_manager.stalls.values():
-            blocked = not self.game_map.can_close_stall_door(
+            blocked = not self.game_map.can_close_stall_door(stall, player_rects)
+            hold_open = self.game_map.should_hold_stall_door_open(
                 stall,
-                (self.player.rect,),
+                player_rects,
             )
-            stall.update_door(elapsed, blocked=blocked)
+            stall.update_door(elapsed, blocked=blocked, hold_open=hold_open)
         if self.interaction_message is not None:
             self.message_remaining = max(0.0, self.message_remaining - elapsed)
             if self.message_remaining == 0:

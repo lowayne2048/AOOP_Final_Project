@@ -10,6 +10,10 @@ from stall_manager import StallManager
 class GameMap:
     """Collision geometry for one map; visual rendering lives in MapRenderer."""
 
+    # How far the "someone is using this doorway" zone reaches into the aisle
+    # and into the stall, on each side of the closed door.
+    STALL_DOOR_HOLD_CLEARANCE = 32
+
     def __init__(
         self,
         data: MapData = EXTERIOR_MAP,
@@ -48,3 +52,21 @@ class GameMap:
 
         door_rect = pygame.Rect(stall.door_rect)
         return not any(door_rect.colliderect(rect) for rect in blocking_rects)
+
+    def should_hold_stall_door_open(
+        self,
+        stall: Stall,
+        nearby_rects: Iterable[pygame.Rect],
+    ) -> bool:
+        """Whether someone stands in or right next to the stall's doorway."""
+        if (
+            self.stall_manager is None
+            or self.stall_manager.stalls.get(stall.stall_id) is not stall
+        ):
+            return False
+
+        zone = pygame.Rect(stall.door_rect).inflate(
+            2 * self.STALL_DOOR_HOLD_CLEARANCE,
+            0,
+        )
+        return any(zone.colliderect(rect) for rect in nearby_rects)

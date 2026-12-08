@@ -1,9 +1,11 @@
 import pygame
+import pytest
 
 from game import Game
 from game_map import GameMap
-from map_data import MAPS, MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP
+from map_data import MAPS, MENS_RESTROOM_MAP, STALL_DOOR_WIDTH, WOMENS_RESTROOM_MAP
 from player import Player
+from stall_manager import StallManager
 
 
 def test_restroom_fixture_counts_match_the_layout() -> None:
@@ -62,3 +64,51 @@ def test_womens_restroom_returns_to_its_own_entrance() -> None:
     game._interact()
     assert game.scene_name == "exterior"
     assert game.player.position == pygame.Vector2(628, 286)
+
+
+# --- Task 04D-1.2: doorway geometry ---------------------------------------
+
+
+@pytest.mark.parametrize("map_data", [MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP])
+def test_doorway_gap_matches_door_and_leaves_room_for_player(map_data) -> None:
+    game_map = GameMap(map_data)
+    player_size = Player().width
+
+    for config in map_data.stalls:
+        door = pygame.Rect(config.door_rect)
+        assert door.height == STALL_DOOR_WIDTH
+        assert door.height - player_size >= 40
+        # The wall gap is exactly the door: no wall inside it, walls on both ends.
+        assert not any(door.colliderect(wall) for wall in game_map.walls)
+        above = pygame.Rect(door.x, door.top - 1, door.width, 1)
+        below = pygame.Rect(door.x, door.bottom, door.width, 1)
+        assert any(above.colliderect(wall) for wall in game_map.walls)
+        assert any(below.colliderect(wall) for wall in game_map.walls)
+
+
+@pytest.mark.parametrize("map_data", [MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP])
+def test_fully_open_door_does_not_reach_the_toilet(map_data) -> None:
+    manager = StallManager.from_map_data(map_data)
+    toilets = [
+        pygame.Rect(fixture.rect)
+        for fixture in map_data.fixtures
+        if fixture.kind == "stall"
+    ]
+
+    for stall in manager.stalls.values():
+        stall.door.snap_open()
+        xs = [x for x, _ in stall.door.corners]
+        ys = [y for _, y in stall.door.corners]
+        swept = pygame.Rect(
+            min(xs), min(ys), max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
+        )
+        assert not any(swept.colliderect(toilet) for toilet in toilets)
+
+
+@pytest.mark.parametrize("map_data", [MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP])
+def test_stall_interiors_do_not_overlap_and_hold_their_inside_points(map_data) -> None:
+    interiors = [pygame.Rect(config.interior_rect) for config in map_data.stalls]
+
+    for index, interior in enumerate(interiors):
+        assert interior.collidepoint(map_data.stalls[index].inside_interaction_point)
+        assert interior.collidelist(interiors[:index] + interiors[index + 1:]) == -1

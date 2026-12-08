@@ -129,11 +129,12 @@ def test_interaction_point_uses_world_coordinates_and_radius() -> None:
     point = stall.interaction_point
 
     assert stall.is_near_interaction_point(point)
+    # Probe toward the aisle: the stall side has its own inside point now.
     assert stall.is_near_interaction_point(
-        (point[0] + stall.interaction_radius, point[1])
+        (point[0] - stall.interaction_radius, point[1])
     )
     assert not stall.is_near_interaction_point(
-        (point[0] + stall.interaction_radius + 1, point[1])
+        (point[0] - stall.interaction_radius - 1, point[1])
     )
 
 
@@ -334,3 +335,95 @@ def test_opening_occupied_unlocked_stall_notifies_npc_and_keeps_occupant() -> No
     assert result.npc_reaction.event_codes == (EventCode.SMOKE,)
     assert stall.occupant is npc
     assert npc.current_stall is stall
+
+
+# --- Task 04D-1.2: cleaning doors and inside interaction -----------------
+
+
+def test_cleaning_snaps_door_fully_open_and_keeps_it_open() -> None:
+    stall = StallManager.from_map_data(WOMENS_RESTROOM_MAP).get_stall("womens-3")
+
+    stall.set_availability(Availability.CLEANING)
+    assert stall.door.is_fully_open
+    assert stall.door_state is DoorState.OPEN
+
+    for _ in range(600):
+        stall.update_door(1 / 60)
+    stall.update_door(5.0, blocked=True)
+    stall.update_door(5.0)
+
+    assert stall.door.is_fully_open
+    assert stall.door_state is DoorState.OPEN
+    assert not stall.can_use()
+
+
+def test_cleaning_door_cannot_be_closed() -> None:
+    stall = StallManager.from_map_data(WOMENS_RESTROOM_MAP).get_stall("womens-3")
+    stall.set_availability(Availability.CLEANING)
+
+    result = stall.close_door()
+    stall.update_door(3.0)
+
+    assert result.success is False
+    assert result.result_code is ResultCode.STALL_UNAVAILABLE
+    assert stall.door.is_fully_open
+
+
+def test_cleaning_stall_starts_with_its_door_open() -> None:
+    from stall import Stall
+
+    stall = Stall(WOMENS_RESTROOM_MAP.stalls[0], availability=Availability.CLEANING)
+    stall.update_door(5.0)
+
+    assert stall.door.is_fully_open
+
+
+def test_door_returns_to_normal_auto_close_after_cleaning_ends() -> None:
+    stall = StallManager.from_map_data(WOMENS_RESTROOM_MAP).get_stall("womens-3")
+    stall.set_availability(Availability.CLEANING)
+    stall.update_door(10.0)
+
+    stall.set_availability(Availability.AVAILABLE)
+    stall.update_door(3.0)
+
+    assert stall.door.is_fully_closed
+    assert stall.door_state is DoorState.CLOSED
+    assert stall.can_use()
+
+
+@pytest.mark.parametrize("map_data", [MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP])
+def test_is_inside_separates_aisle_own_stall_and_neighbours(map_data) -> None:
+    stalls = list(StallManager.from_map_data(map_data).stalls.values())
+
+    for stall in stalls:
+        inside_point = stall.inside_interaction_point
+        assert inside_point is not None
+        assert stall.is_inside(inside_point)
+        assert not stall.is_inside(stall.interaction_point)
+        assert [other for other in stalls if other.is_inside(inside_point)] == [stall]
+
+
+@pytest.mark.parametrize("map_data", [MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP])
+def test_each_stall_is_reachable_from_its_inside_point(map_data) -> None:
+    manager = StallManager.from_map_data(map_data)
+
+    for stall in manager.stalls.values():
+        assert manager.nearest_stall(stall.inside_interaction_point) is stall
+
+
+def test_inside_point_of_a_neighbour_is_not_reachable_through_the_wall() -> None:
+    manager = StallManager.from_map_data(WOMENS_RESTROOM_MAP)
+    first = manager.get_stall("womens-1")
+    second = manager.get_stall("womens-2")
+    # Just below the partition, inside womens-2, but within plain distance
+    # range of womens-1's inside interaction point.
+    position = (first.inside_interaction_point[0], second.interior_rect[1] + 2)
+    distance_to_first = (
+        (position[0] - first.inside_interaction_point[0]) ** 2
+        + (position[1] - first.inside_interaction_point[1]) ** 2
+    ) ** 0.5
+    assert distance_to_first <= first.interaction_radius
+
+    assert second.is_inside(position)
+    assert not first.is_near_interaction_point(position)
+    assert manager.nearby_stalls(position) == [second]

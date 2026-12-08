@@ -238,6 +238,13 @@ class StallDoor:
         self._motion_state = DoorMotionState.OPENING
         return True
 
+    def snap_open(self) -> None:
+        """Place the door fully open at once, e.g. when cleaning starts."""
+        self._angle_deg = self._settings.max_open_angle_deg
+        self._angular_velocity_deg_s = 0.0
+        self._open_hold_remaining_s = self._settings.open_hold_s
+        self._motion_state = DoorMotionState.OPEN
+
     def request_close(self) -> bool:
         if self.is_fully_closed:
             if self._motion_state is DoorMotionState.CLOSED:
@@ -249,7 +256,20 @@ class StallDoor:
         self._motion_state = DoorMotionState.CLOSING
         return True
 
-    def update(self, dt: float, *, blocked: bool = False) -> None:
+    def update(
+        self,
+        dt: float,
+        *,
+        blocked: bool = False,
+        hold_open: bool = False,
+    ) -> None:
+        """Advance the door.
+
+        ``blocked`` stops a door that would sweep into an obstacle.
+        ``hold_open`` keeps a door that has finished opening at its full
+        angle; it never opens a closed door and never stops an opening door
+        part-way.
+        """
         if not isfinite(dt):
             raise ValueError("dt must be finite")
         if dt <= 0 or self._motion_state is DoorMotionState.CLOSED:
@@ -264,11 +284,18 @@ class StallDoor:
             if self._motion_state is DoorMotionState.BLOCKED:
                 if blocked:
                     return
+                if hold_open and self.is_fully_open:
+                    self._open_hold_remaining_s = self._settings.open_hold_s
+                    self._motion_state = DoorMotionState.OPEN
+                    return
                 self._motion_state = DoorMotionState.CLOSING
             elif self._motion_state is DoorMotionState.OPEN:
                 if blocked:
                     self._motion_state = DoorMotionState.BLOCKED
                     self._angular_velocity_deg_s = 0.0
+                    return
+                if hold_open:
+                    self._open_hold_remaining_s = self._settings.open_hold_s
                     return
                 hold_step = min(remaining, self._open_hold_remaining_s)
                 self._open_hold_remaining_s -= hold_step

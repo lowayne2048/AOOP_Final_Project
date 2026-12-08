@@ -70,19 +70,13 @@ class StallManager:
         return stall.clear_occupant(npc)
 
     def nearby_stalls(self, position: Point) -> list[Stall]:
-        nearby = (
-            stall
-            for stall in self._stalls.values()
-            if stall.is_near_interaction_point(position)
-        )
-        return sorted(
-            nearby,
-            key=lambda stall: (
-                (position[0] - stall.interaction_point[0]) ** 2
-                + (position[1] - stall.interaction_point[1]) ** 2,
-                stall.stall_id,
-            ),
-        )
+        nearby = []
+        for stall in self._stalls.values():
+            distance = stall.interaction_distance(position)
+            if distance is not None:
+                nearby.append((distance, stall.stall_id, stall))
+        nearby.sort(key=lambda entry: (entry[0], entry[1]))
+        return [stall for _, _, stall in nearby]
 
     def nearest_stall(self, position: Point) -> Stall | None:
         nearby = self.nearby_stalls(position)

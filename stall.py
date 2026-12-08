@@ -108,11 +108,15 @@ class Stall:
             initial_angle_deg=(
                 DEFAULT_STALL_DOOR_SETTINGS.max_open_angle_deg
                 if door_state is DoorState.OPEN
+                or availability is Availability.CLEANING
                 else 0.0
             ),
         )
         self._interaction_point = config.interaction_point
+        self._inside_interaction_point = config.inside_interaction_point
+        self._interior_rect = config.interior_rect
         self._interaction_radius = config.interaction_radius
+        self._inward_direction = config.inward_direction
 
     @property
     def stall_id(self) -> str:
@@ -163,6 +167,14 @@ class Stall:
         return self._interaction_point
 
     @property
+    def inside_interaction_point(self) -> Point | None:
+        return self._inside_interaction_point
+
+    @property
+    def interior_rect(self) -> tuple[int, int, int, int] | None:
+        return self._interior_rect
+
+    @property
     def interaction_radius(self) -> float:
         return self._interaction_radius
 
@@ -198,12 +210,30 @@ class Stall:
         )
 
     def close_door(self) -> InteractionResult:
+        if self._availability is Availability.CLEANING:
+            return self._result(
+                ResultCode.STALL_UNAVAILABLE,
+                "清潔中的門必須保持開啟。",
+                success=False,
+            )
         if not self._door.request_close():
             return self._result(ResultCode.ALREADY_CLOSED, "門已經關閉。")
         return self._result(ResultCode.DOOR_CLOSED, "門開始自動關閉。", True)
 
-    def update_door(self, dt: float, *, blocked: bool = False) -> None:
-        self._door.update(dt, blocked=blocked)
+    def update_door(
+        self,
+        dt: float,
+        *,
+        blocked: bool = False,
+        hold_open: bool = False,
+    ) -> None:
+        if self._availability is Availability.CLEANING:
+            # A stall being cleaned keeps its door fully open, whatever is
+            # around it, until the cleaning state ends.
+            if self._door.motion_state is not DoorMotionState.OPEN:
+                self._door.snap_open()
+            return
+        self._door.update(dt, blocked=blocked, hold_open=hold_open)
 
     def lock_door(self) -> InteractionResult:
         if not self._door.is_fully_closed:
@@ -281,6 +311,8 @@ class Stall:
         if self._availability is availability:
             return self._result(ResultCode.ALREADY_AVAILABLE, "隔間狀態沒有改變。")
         self._availability = availability
+        if availability is Availability.CLEANING:
+            self._door.snap_open()
         return self._result(
             ResultCode.AVAILABILITY_CHANGED,
             "隔間可用狀態已更新。",
@@ -294,11 +326,44 @@ class Stall:
             and self._lock_state is LockState.UNLOCKED
         )
 
+    def is_inside(self, position: Point) -> bool:
+        """Whether ``position`` lies within this stall, behind its door."""
+        if self._interior_rect is None:
+            return False
+        x, y, width, height = self._interior_rect
+        return x <= position[0] < x + width and y <= position[1] < y + height
+
+    def interaction_distance(self, position: Point) -> float | None:
+        """Distance to the interaction point that applies at ``position``.
+
+        Inside this stall, the inside point applies. On the aisle side of the
+        door line, the outside point applies. Anywhere else on the inner side
+        (for example inside a neighbouring stall) there is no interaction.
+        Returns ``None`` when ``position`` is out of range.
+        """
+        if self.is_inside(position):
+            point = self._inside_interaction_point
+        elif self._is_on_aisle_side(position):
+            point = self._interaction_point
+        else:
+            point = None
+        if point is None:
+            return None
+        distance = hypot(position[0] - point[0], position[1] - point[1])
+        return distance if distance <= self._interaction_radius else None
+
     def is_near_interaction_point(self, position: Point) -> bool:
-        return hypot(
-            position[0] - self._interaction_point[0],
-            position[1] - self._interaction_point[1],
-        ) <= self._interaction_radius
+        return self.interaction_distance(position) is not None
+
+    def _is_on_aisle_side(self, position: Point) -> bool:
+        if self._interior_rect is None:
+            return True
+        hinge_x, hinge_y = self._door.hinge
+        inward_x, inward_y = self._inward_direction
+        return (
+            (position[0] - hinge_x) * inward_x
+            + (position[1] - hinge_y) * inward_y
+        ) < 0
 
     def _result(
         self,

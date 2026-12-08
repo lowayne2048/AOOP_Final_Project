@@ -23,6 +23,8 @@ class StallConfig:
     hinge_position: tuple[float, float] | None = None
     hinge_side: Literal["start", "end"] = "start"
     inward_direction: Point = (1, 0)
+    inside_interaction_point: Point | None = None
+    interior_rect: RectData | None = None
 
 
 @dataclass(frozen=True)
@@ -52,6 +54,12 @@ class MapData:
 
 SCREEN_SIZE = (1280, 720)
 RESTROOM_VIEW_SIZE = (800, 600)
+
+STALL_WALL_X = 450
+STALL_WALL_THICKNESS = 14
+STALL_RIGHT_X = 726
+STALL_DOOR_WIDTH = 64
+STALL_INSIDE_INTERACTION_OFFSET = 24
 
 EXTERIOR_MAP = MapData(
     name="Exploration",
@@ -92,16 +100,21 @@ def _restroom_walls(stall_count: int) -> tuple[RectData, ...]:
     for index in range(stall_count):
         top = start_y + index * stall_height
         bottom = start_y + (index + 1) * stall_height
-        door_start = top + (bottom - top - 48) // 2
-        door_end = door_start + 48
+        door_start = top + (bottom - top - STALL_DOOR_WIDTH) // 2
+        door_end = door_start + STALL_DOOR_WIDTH
         walls.extend(
             (
-                (450, top, 14, door_start - top),
-                (450, door_end, 14, bottom - door_end),
+                (STALL_WALL_X, top, STALL_WALL_THICKNESS, door_start - top),
+                (
+                    STALL_WALL_X,
+                    door_end,
+                    STALL_WALL_THICKNESS,
+                    bottom - door_end,
+                ),
             )
         )
         if index < stall_count - 1:
-            walls.append((450, bottom, 276, 12))
+            walls.append((STALL_WALL_X, bottom, STALL_RIGHT_X - STALL_WALL_X, 12))
 
     return tuple(walls)
 
@@ -113,13 +126,32 @@ def _stall_configs(restroom_id: str, stall_count: int) -> tuple[StallConfig, ...
     for index in range(stall_count):
         top = start_y + index * stall_height
         bottom = start_y + (index + 1) * stall_height
-        door_start = top + (bottom - top - 48) // 2
+        door_start = top + (bottom - top - STALL_DOOR_WIDTH) // 2
+        door_center_y = door_start + STALL_DOOR_WIDTH // 2
+        hinge_line_x = STALL_WALL_X + STALL_WALL_THICKNESS // 2
         configs.append(
             StallConfig(
                 stall_id=f"{restroom_id}-{index + 1}",
                 restroom_id=restroom_id,
-                door_rect=(450, door_start, 14, 48),
-                interaction_point=(430, door_start + 24),
+                door_rect=(
+                    STALL_WALL_X,
+                    door_start,
+                    STALL_WALL_THICKNESS,
+                    STALL_DOOR_WIDTH,
+                ),
+                interaction_point=(430, door_center_y),
+                inside_interaction_point=(
+                    STALL_WALL_X
+                    + STALL_WALL_THICKNESS
+                    + STALL_INSIDE_INTERACTION_OFFSET,
+                    door_center_y,
+                ),
+                interior_rect=(
+                    hinge_line_x,
+                    top,
+                    STALL_RIGHT_X - hinge_line_x,
+                    bottom - top,
+                ),
             )
         )
     return tuple(configs)

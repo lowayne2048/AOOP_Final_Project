@@ -238,3 +238,82 @@ def test_occupied_open_request_notifies_npc_once_for_the_animation() -> None:
     assert npc.open_count == 1
     assert stall.occupant is npc
     assert npc.current_stall is stall
+
+
+# --- Task 04D-1.2: hold_open and snap_open -------------------------------
+
+
+def _fully_open_door() -> StallDoor:
+    door = StallDoor((450, 100, 14, 64))
+    door.request_open()
+    door.update(1.0, hold_open=True)
+    return door
+
+
+def test_hold_open_finishes_opening_instead_of_stopping_part_way() -> None:
+    door = StallDoor((450, 100, 14, 64))
+    door.request_open()
+
+    door.update(0.1, hold_open=True)
+    assert 0 < door.angle_deg < door.max_open_angle_deg
+    assert door.motion_state is DoorMotionState.OPENING
+
+    door.update(0.5, hold_open=True)
+    assert door.is_fully_open
+    assert door.motion_state is DoorMotionState.OPEN
+
+
+def test_hold_open_keeps_door_fully_open_indefinitely() -> None:
+    door = _fully_open_door()
+
+    for _ in range(600):
+        door.update(1 / 60, hold_open=True)
+
+    assert door.is_fully_open
+    assert door.motion_state is DoorMotionState.OPEN
+
+
+def test_released_hold_restarts_the_full_close_delay() -> None:
+    door = _fully_open_door()
+    hold = DEFAULT_STALL_DOOR_SETTINGS.open_hold_s
+
+    door.update(hold * 0.9)
+    assert door.is_fully_open
+    door.update(1.0, hold_open=True)
+    door.update(hold * 0.9)
+    assert door.is_fully_open
+    assert door.motion_state is DoorMotionState.OPEN
+
+    door.update(hold * 0.2 + 2.0)
+    assert door.is_fully_closed
+    assert door.motion_state is DoorMotionState.CLOSED
+
+
+def test_hold_open_never_opens_a_closed_door() -> None:
+    door = StallDoor((450, 100, 14, 64))
+
+    door.update(1.0, hold_open=True)
+
+    assert door.is_fully_closed
+    assert door.motion_state is DoorMotionState.CLOSED
+
+
+def test_blocked_open_door_returns_to_held_open_when_still_near() -> None:
+    door = _fully_open_door()
+    door.update(0.1, blocked=True, hold_open=True)
+    assert door.motion_state is DoorMotionState.BLOCKED
+
+    door.update(0.1, hold_open=True)
+
+    assert door.is_fully_open
+    assert door.motion_state is DoorMotionState.OPEN
+
+
+def test_snap_open_puts_door_fully_open_at_rest() -> None:
+    door = StallDoor((450, 100, 14, 64))
+
+    door.snap_open()
+
+    assert door.is_fully_open
+    assert door.angular_velocity_deg_s == 0
+    assert door.motion_state is DoorMotionState.OPEN
