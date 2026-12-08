@@ -37,6 +37,8 @@ class NPC:
     LOCK_CHANCE = 0.8
     # Chance of cutting in to the front of a stall queue when joining it.
     CUT_IN_CHANCE = 0.05
+    # Said when the player has stood in this NPC's way for a while.
+    EXCUSE_LINE = "借過一下。"
     # Body size in pixels, the same as the player's.
     SIZE = 24
     DEFAULT_WALK_SPEED = 170.0
@@ -254,6 +256,7 @@ class NormalPersonality:
         "knock": NPCReaction(NPCReactionCode.ACKNOWLEDGED, "有人，等一下！"),
         "door_opened": NPCReaction(NPCReactionCode.DISTURBED, "欸！有人啦！"),
     }
+    EXCUSE_LINE = "借過一下。"
 
 
 class DelinquentPersonality:
@@ -265,6 +268,7 @@ class DelinquentPersonality:
         "knock": NPCReaction(NPCReactionCode.STARTLED, "催什麼催？"),
         "door_opened": NPCReaction(NPCReactionCode.DISTURBED, "你在幹嘛？"),
     }
+    EXCUSE_LINE = "擋路了啦！"
 
 
 class LonerPersonality:
@@ -276,6 +280,7 @@ class LonerPersonality:
         "knock": NPCReaction(NPCReactionCode.ACKNOWLEDGED, "……有人。"),
         "door_opened": NPCReaction(NPCReactionCode.STARTLED, "等、等一下！"),
     }
+    EXCUSE_LINE = "……借過。"
 
 
 class MaleNormalStudent(NormalPersonality, MaleNPC):

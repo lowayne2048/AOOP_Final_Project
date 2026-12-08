@@ -480,12 +480,24 @@ def test_off_screen_doors_close_after_an_npc_leaves() -> None:
         for stall in stall_manager.stalls.values()
         if not stall.door.is_fully_closed and stall.occupant is None
     ]
-    _run(lambda dt: manager.update(dt, _keys()), 3)
+    # 06C-1: someone else may walk in meanwhile; that door opened for them.
+    reused = set()
+
+    def step(dt: float) -> None:
+        manager.update(dt, _keys())
+        for stall_manager in manager.stall_managers.values():
+            for stall in stall_manager.stalls.values():
+                if stall.occupant is not None:
+                    reused.add(stall.stall_id)
+
+    _run(step, 3)
     still_open = [
         stall.stall_id
         for stall_manager in manager.stall_managers.values()
         for stall in stall_manager.stalls.values()
-        if not stall.door.is_fully_closed and stall.stall_id in open_for_long
+        if not stall.door.is_fully_closed
+        and stall.stall_id in open_for_long
+        and stall.stall_id not in reused
     ]
     assert still_open == []
 

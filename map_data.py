@@ -70,20 +70,29 @@ STALL_DOOR_WIDTH = 64
 STALL_INSIDE_INTERACTION_OFFSET = 24
 RESTROOM_BOTTOM_WALL_Y = 526
 
-# NPC routes in a restroom (centre points). NPCs walk fixed lines: in through
-# the entrance, along the aisle between the sinks and the stall row, then
-# sideways to a stall door. Both restrooms share this layout.
-RESTROOM_NPC_AISLE_X = 400
-RESTROOM_NPC_ENTRY = (400, 498)
-RESTROOM_NPC_EXIT = (400, 512)
+# NPC routes in a restroom (centre points), 06C-3: two lanes run up along
+# the stall wall between the lines and the stall doors. Going up (in) uses
+# the left one, coming down (out) the right one, which passes right in front
+# of every stall door. Both restrooms share this.
+RESTROOM_NPC_UP_X = 404
+RESTROOM_NPC_DOWN_X = 430
+# Half the width of a lane: someone this close to its line is in it.
+RESTROOM_NPC_LANE_HALF_WIDTH = 13
+# The entry is the foot of the up lane and the exit the foot of the down
+# lane, so someone coming in and someone going out never meet there.
+RESTROOM_NPC_ENTRY = (RESTROOM_NPC_UP_X, 500)
+RESTROOM_NPC_EXIT = (RESTROOM_NPC_DOWN_X, 514)
 STALL_NPC_USE_X = 600
 
-# Queues: a line in front of each stall door, running left from the aisle.
-# The front spot is on the aisle, clear of the doorway, so the door can shut
-# while people wait. The women's last stall has sinks beside its line, which
-# leaves room for four people; every stall uses the same limit.
-STALL_QUEUE_FRONT_X = RESTROOM_NPC_AISLE_X
-STALL_QUEUE_SPACING = 32
+# Queues: a line in front of each stall door, running left from beside the
+# up lane, so people waiting never stand in a lane (06C-3). The women's last
+# stall has sinks beside its line, which leaves room for four people (the
+# last one just touching them); every stall uses the same limit.
+STALL_QUEUE_FRONT_X = 380
+STALL_QUEUE_SPACING = 26
+# Someone joining the back of a line walks along this far below it, then
+# steps up into place, instead of through the people already waiting.
+STALL_QUEUE_APPROACH_OFFSET = 26
 STALL_QUEUE_CAPACITY = 4
 # Half the height of the strip in front of a stall counted as its queue.
 STALL_QUEUE_LANE_HALF_HEIGHT = 20
@@ -106,8 +115,8 @@ EXTERIOR_MAP = MapData(
     ),
     fixtures=(),
     doors=(
-        Door((440, 276, 60, 14), "mens", (388, 464), "Men's restroom"),
-        Door((610, 276, 60, 14), "womens", (388, 464), "Women's restroom"),
+        Door((440, 276, 60, 14), "mens", (352, 464), "Men's restroom"),
+        Door((610, 276, 60, 14), "womens", (352, 464), "Women's restroom"),
     ),
     spawn=(100, 300),
 )
@@ -178,7 +187,7 @@ def _stall_configs(restroom_id: str, stall_count: int) -> tuple[StallConfig, ...
                     STALL_WALL_THICKNESS,
                     STALL_DOOR_WIDTH,
                 ),
-                interaction_point=(430, door_center_y),
+                interaction_point=(RESTROOM_NPC_DOWN_X, door_center_y),
                 inside_interaction_point=(
                     STALL_WALL_X
                     + STALL_WALL_THICKNESS
@@ -232,7 +241,9 @@ MENS_RESTROOM_MAP = MapData(
     ),
     doors=(Door((340, 512, 120, 28), "exterior", (458, 286), "Exit"),),
     # The player appears here, a little above the exit (24 px clear of it).
-    spawn=(388, 464),
+    # The player appears a little above the exit (24 px clear of it), to the
+    # left of the lanes so they do not stand in anyone's way.
+    spawn=(352, 464),
     stalls=_stall_configs("mens", 3),
     gender=Gender.MALE,
 )
@@ -250,7 +261,9 @@ WOMENS_RESTROOM_MAP = MapData(
     ),
     doors=(Door((340, 512, 120, 28), "exterior", (628, 286), "Exit"),),
     # The player appears here, a little above the exit (24 px clear of it).
-    spawn=(388, 464),
+    # The player appears a little above the exit (24 px clear of it), to the
+    # left of the lanes so they do not stand in anyone's way.
+    spawn=(352, 464),
     stalls=_stall_configs("womens", 4),
     gender=Gender.FEMALE,
 )
@@ -288,8 +301,19 @@ HALLWAY_MAP = MapData(
 )
 
 
-# NPCs walk the hallway on the same line as the player (centre y).
-HALLWAY_NPC_Y = 538
+# NPCs in the hallway (centre y). They step out of a classroom just below
+# its door, then keep to the lane for their direction (06C-3): walking left
+# on the upper one, right on the lower one, so everyone keeps to their own
+# right and the two directions never meet head on.
+HALLWAY_NPC_DOOR_Y = 516
+HALLWAY_NPC_WESTBOUND_Y = 540
+HALLWAY_NPC_EASTBOUND_Y = 590
+# At a restroom door NPCs go in and come out at two spots, the upper one
+# level with the westbound lane and the lower one just below it; whoever
+# arrives on one lane goes in at its spot and the others come out at the
+# other spot, so the two never stand on each other.
+HALLWAY_NPC_RESTROOM_UPPER_Y = HALLWAY_NPC_WESTBOUND_Y
+HALLWAY_NPC_RESTROOM_LOWER_Y = 566
 
 
 def classroom_door_x(class_number: int) -> int:

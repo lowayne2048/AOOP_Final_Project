@@ -1,0 +1,203 @@
+"""Who is in whose way (Tasks 06C-1 and 06C-3).
+
+Everyone is a 24x24 body. ``Bodies`` answers, for one NPC, whether a step
+runs into another NPC at the same place or into the player, who stands in
+its way a few steps ahead, and whether a way round them is clear of people,
+walls and fixtures. It is built once a frame from everyone present and reads
+live positions, so NPCs moved earlier in the same frame are seen where they
+now stand; an NPC that sets off during the frame is added with ``include``.
+
+A body the mover already overlaps does not block it (the same escape rule
+the stall doors use), so two people pushed onto each other can step apart.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Mapping
+from typing import TYPE_CHECKING, Union
+
+import pygame
+
+from stall_queue import PLAYER, _PlayerMarker
+
+if TYPE_CHECKING:
+    from game_map import GameMap
+    from npc import NPC
+
+Blocker = Union["NPC", _PlayerMarker]
+
+# Points along a way round are checked this far apart.
+_PATH_STEP = 6
+
+
+class Bodies:
+    def __init__(
+        self,
+        npcs: Iterable[NPC],
+        player_location: str | None = None,
+        player_rect: Callable[[], pygame.Rect] | None = None,
+        trip_of: Callable[[NPC], object | None] | None = None,
+        maps: Mapping[str, GameMap] | None = None,
+    ) -> None:
+        self._npcs = list(npcs)
+        self._player_location = player_location
+        self._player_rect = player_rect
+        self._trip_of = trip_of
+        self._maps = dict(maps or {})
+
+    def include(self, npc: NPC) -> None:
+        if npc not in self._npcs:
+            self._npcs.append(npc)
+
+    def trip_of(self, npc: NPC) -> object | None:
+        """The trip an NPC is on, if known (to see where it is heading)."""
+        return None if self._trip_of is None else self._trip_of(npc)
+
+    def velocity_of(self, blocker: Blocker) -> pygame.Vector2:
+        """How fast someone is moving (px/s); the player counts as still."""
+        if blocker is PLAYER:
+            return pygame.Vector2()
+        trip = self.trip_of(blocker)
+        velocity = getattr(trip, "velocity", None)
+        return pygame.Vector2(velocity) if velocity is not None else pygame.Vector2()
+
+    def player_rect_at(self, location: str | None) -> pygame.Rect | None:
+        if (
+            location is None
+            or location != self._player_location
+            or self._player_rect is None
+        ):
+            return None
+        return self._player_rect()
+
+    def blocker(
+        self,
+        mover: NPC,
+        rect: pygame.Rect,
+        previous: pygame.Rect,
+        *,
+        ignore_npcs: bool = False,
+    ) -> Blocker | None:
+        """Who ``mover`` would run into by moving from ``previous`` to
+        ``rect``; None when the way is clear."""
+        player = self.player_rect_at(mover.location)
+        if (
+            player is not None
+            and rect.colliderect(player)
+            and not previous.colliderect(player)
+        ):
+            return PLAYER
+        if ignore_npcs:
+            return None
+        reach = max(rect.width, rect.height) + 2
+        x, y = rect.center
+        for other in self._npcs:
+            if other is mover or other.location != mover.location:
+                continue
+            # Cheap distance check first: most NPCs are nowhere near.
+            if abs(other.position.x - x) > reach or abs(other.position.y - y) > reach:
+                continue
+            other_rect = other.rect
+            if rect.colliderect(other_rect) and not previous.colliderect(other_rect):
+                return other
+        return None
+
+    def ahead(
+        self,
+        mover: NPC,
+        heading: pygame.Vector2,
+        reach: float,
+    ) -> tuple[Blocker, float, float] | None:
+        """The nearest person in ``mover``'s way within ``reach`` along
+        ``heading``: (who, how far ahead, how far to the right of the line).
+        Anyone already overlapped is left out (they are being stepped away
+        from)."""
+        right = pygame.Vector2(-heading.y, heading.x)
+        here = pygame.Vector2(mover.position)
+        rect = mover.rect
+        size = rect.width
+        nearest = None
+        candidates: list[tuple[Blocker, pygame.Vector2, pygame.Rect]] = []
+        player = self.player_rect_at(mover.location)
+        if player is not None:
+            candidates.append((PLAYER, pygame.Vector2(player.center), player))
+        for other in self._npcs:
+            if other is mover or other.location != mover.location:
+                continue
+            candidates.append((other, pygame.Vector2(other.position), other.rect))
+        for who, centre, other_rect in candidates:
+            offset = centre - here
+            along = offset.dot(heading)
+            if along <= 0 or along > reach:
+                continue
+            lateral = offset.dot(right)
+            if abs(lateral) >= size or rect.colliderect(other_rect):
+                continue
+            if nearest is None or along < nearest[1]:
+                nearest = (who, along, lateral)
+        return nearest
+
+    def blocked_by_map(self, location: str | None, rect: pygame.Rect) -> bool:
+        game_map = self._maps.get(location) if location is not None else None
+        return game_map is not None and game_map.blocks(rect)
+
+    def path_clear(
+        self,
+        mover: NPC,
+        points: list[pygame.Vector2],
+        *,
+        ignore: Blocker | None = None,
+    ) -> bool:
+        """Whether ``mover`` could walk along ``points`` without touching a
+        wall, a fixture or anyone other than ``ignore``."""
+        location = mover.location
+        size = mover.rect.width
+        player = self.player_rect_at(location)
+        if ignore is PLAYER:
+            player = None
+        others = [
+            other.rect
+            for other in self._npcs
+            if other is not mover and other is not ignore and other.location == location
+        ]
+        if player is not None:
+            others.append(player)
+        start_rect = mover.rect
+        # Someone already overlapped is being stepped away from.
+        others = [other for other in others if not other.colliderect(start_rect)]
+        for start, end in zip(points, points[1:]):
+            stretch = pygame.Vector2(end) - pygame.Vector2(start)
+            steps = max(1, int(stretch.length() // _PATH_STEP))
+            for step in range(1, steps + 1):
+                point = pygame.Vector2(start) + stretch * (step / steps)
+                rect = pygame.Rect(0, 0, size, size)
+                rect.center = (round(point.x), round(point.y))
+                if self.blocked_by_map(location, rect):
+                    return False
+                # A pixel to spare: actual steps round differently.
+                if rect.inflate(2, 2).collidelist(others) != -1:
+                    return False
+        return True
+
+    def overlaps_npc(self, mover: NPC) -> bool:
+        rect = mover.rect
+        return any(
+            other is not mover
+            and other.location == mover.location
+            and rect.colliderect(other.rect)
+            for other in self._npcs
+        )
+
+    def is_free(self, location: str, rect: pygame.Rect) -> bool:
+        """Whether nobody stands in ``rect`` at ``location`` (for placing
+        someone who walks in through a door)."""
+        player = self.player_rect_at(location)
+        if player is not None and rect.colliderect(player):
+            return False
+        return not any(
+            other.location == location and rect.colliderect(other.rect)
+            for other in self._npcs
+        )
+
+
+__all__ = ["Bodies", "Blocker", "PLAYER"]

@@ -8,7 +8,9 @@ import pytest
 from game_map import GameMap
 from map_data import (
     HALLWAY_MAP,
-    HALLWAY_NPC_Y,
+    HALLWAY_NPC_DOOR_Y,
+    HALLWAY_NPC_EASTBOUND_Y,
+    HALLWAY_NPC_WESTBOUND_Y,
     MENS_RESTROOM_MAP,
     RESTROOM_NPC_ENTRY,
     WOMENS_RESTROOM_MAP,
@@ -108,14 +110,17 @@ def test_npc_sets_off_from_a_classroom_door_towards_its_restroom(restroom_id: st
 
     assert trip.phase is TripPhase.TO_RESTROOM
     assert npc.location == HALLWAY
-    assert npc.position.y == HALLWAY_NPC_Y
+    # 06C-1: out of the classroom door first, then along a lane; 06C-3:
+    # the lane for the way it walks (upper going left, lower going right).
     start_x = classroom_door_x(trip.class_number)
     door_x = hallway_restroom_door_x(restroom_id)
-    assert abs(npc.position.x - start_x) <= npc.walk_speed / 60 + 1e-6
+    lane_y = HALLWAY_NPC_WESTBOUND_Y if door_x < start_x else HALLWAY_NPC_EASTBOUND_Y
+    assert npc.position.x == start_x
+    assert npc.position.y == HALLWAY_NPC_DOOR_Y
     before = abs(npc.position.x - door_x)
     world.run(1.0)
     assert abs(npc.position.x - door_x) < before
-    assert npc.position.y == HALLWAY_NPC_Y
+    assert npc.position.y == lane_y
 
 
 def test_npcs_come_from_every_classroom_and_walk_slower_than_the_player() -> None:
@@ -130,6 +135,10 @@ def test_npc_walks_at_its_own_speed() -> None:
     world = World()
     trip = world.send_one()
     npc = trip.npc
+    # 06C-1: measure along the lane, past the turn out of the classroom door.
+    world.run_until(
+        lambda: npc.position.y in (HALLWAY_NPC_WESTBOUND_Y, HALLWAY_NPC_EASTBOUND_Y)
+    )
     start = npc.position.copy()
 
     world.run(1.0)

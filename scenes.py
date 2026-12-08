@@ -8,6 +8,7 @@ import pygame
 
 from behavior import EatingBehavior, NormalUseBehavior, SmokingBehavior
 from camera import Camera
+from collision import Bodies
 from game_session import Attempt, CharacterSession, FailureReason
 from game_map import GameMap
 from hud import (
@@ -430,11 +431,9 @@ class SceneManager:
             if stall_manager is not shown:
                 # The restroom on screen updates its own doors, with the
                 # player among the obstacles; here only NPCs can be in the way.
-                game_map = self._restroom_game_maps.get(restroom_id)
-                if game_map is None:
-                    game_map = GameMap(self.RESTROOM_MAPS[restroom_id], stall_manager)
-                    self._restroom_game_maps[restroom_id] = game_map
+                game_map = self._restroom_game_map(restroom_id)
                 update_stall_doors(game_map, dt, self.npc_door_context(restroom_id))
+        bodies = self.bodies()
         for restroom_id, traffic in self.traffic.items():
             player_here = shown is not None and shown.restroom_id == restroom_id
             traffic.update_player(
@@ -447,7 +446,7 @@ class SceneManager:
                 if player_here
                 else _no_stall_reserved
             )
-            traffic.update(dt, reserved)
+            traffic.update(dt, reserved, bodies)
 
     def npc_door_context(
         self,
@@ -463,6 +462,52 @@ class SceneManager:
         """Things NPCs did to the player in a restroom since last asked."""
         traffic = self.traffic.get(restroom_id)
         return [] if traffic is None else traffic.take_player_notices()
+
+    def all_npcs(self) -> list[NPC]:
+        return [npc for traffic in self.traffic.values() for npc in traffic.npcs]
+
+    def npc_rects(self, location: str) -> list[pygame.Rect]:
+        """Bodies of every NPC at ``location`` (the player cannot walk
+        through them)."""
+        return [npc.rect for npc in self.all_npcs() if npc.location == location]
+
+    def player_location(self) -> str | None:
+        if self.player is None:
+            return None
+        if self.current_scene is self.hallway_scene:
+            return HALLWAY
+        if isinstance(self.current_scene, RestroomScene):
+            return self.current_scene.stall_manager.restroom_id
+        return None
+
+    def bodies(self) -> Bodies:
+        player = self.player
+        trips = {
+            trip.npc: trip for traffic in self.traffic.values() for trip in traffic.trips
+        }
+        maps: dict[str, GameMap] = {}
+        if self.hallway_scene is not None:
+            maps[HALLWAY] = self.hallway_scene.game_map
+        for restroom_id in self.traffic:
+            maps[restroom_id] = self._restroom_game_map(restroom_id)
+        return Bodies(
+            trips.keys(),
+            self.player_location(),
+            (lambda: player.rect) if player is not None else None,
+            trips.get,
+            maps,
+        )
+
+    def _restroom_game_map(self, restroom_id: str) -> GameMap:
+        """The restroom's walls, fixtures and stall doors (one per restroom,
+        shared with the off-screen door updates)."""
+        game_map = self._restroom_game_maps.get(restroom_id)
+        if game_map is None:
+            game_map = GameMap(
+                self.RESTROOM_MAPS[restroom_id], self.stall_managers[restroom_id]
+            )
+            self._restroom_game_maps[restroom_id] = game_map
+        return game_map
 
     def visible_npcs(self, location: str) -> list[NPC]:
         return [
@@ -636,7 +681,13 @@ class HallwayScene:
     def update(self, dt: float, pressed_keys: Sequence[bool]) -> None:
         if not self.manager.in_transition:
             running = bool(pressed_keys[pygame.K_LSHIFT] or pressed_keys[pygame.K_RSHIFT])
-            self.player.update(dt, pressed_keys, self.game_map, running=running)
+            self.player.update(
+                dt,
+                pressed_keys,
+                self.game_map,
+                running=running,
+                obstacles=self.manager.npc_rects(HALLWAY),
+            )
         self.camera.follow(self.player.rect.centerx, dt)
         if self.manager.in_transition:
             return
@@ -752,7 +803,12 @@ class RestroomScene:
         if self.manager.state is not GameState.PLAYING:
             return
         if not self.manager.in_transition:
-            self.player.update(dt, pressed_keys, self.game_map)
+            self.player.update(
+                dt,
+                pressed_keys,
+                self.game_map,
+                obstacles=self.manager.npc_rects(self.stall_manager.restroom_id),
+            )
             if self._touches_exit():
                 self.manager.walk_out_of_restroom()
             self._report_door_contacts()

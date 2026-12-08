@@ -1,0 +1,593 @@
+"""Task 06C-1: people do not walk through each other."""
+
+import itertools
+from random import Random
+
+import pygame
+import pytest
+
+from collision import Bodies
+from game_map import GameMap
+from map_data import (
+    HALLWAY_MAP,
+    HALLWAY_NPC_DOOR_Y,
+    HALLWAY_NPC_EASTBOUND_Y,
+    HALLWAY_NPC_RESTROOM_LOWER_Y,
+    HALLWAY_NPC_WESTBOUND_Y,
+    MAPS,
+    RESTROOM_NPC_ENTRY,
+    RESTROOM_NPC_EXIT,
+    classroom_door_x,
+    hallway_restroom_door_x,
+)
+from map_renderer import MapRenderer
+from npc import (
+    MaleDelinquentStudent,
+    MaleLonerStudent,
+    MaleNormalStudent,
+)
+from npc_traffic import (
+    EXCUSE_AFTER_S,
+    HALLWAY,
+    PASS_THROUGH_AFTER_S,
+    NPCTrip,
+    RestroomTraffic,
+    TrafficSettings,
+    TripPhase,
+)
+from player import Player
+from scenes import RestroomScene, SceneManager
+from stall_manager import StallManager
+from stall_queue import PLAYER
+
+
+@pytest.fixture(autouse=True)
+def initialize_pygame_font() -> None:
+    pygame.font.init()
+
+
+def _keys(**held) -> dict[int, bool]:
+    keys = {
+        key: False
+        for key in (
+            pygame.K_a,
+            pygame.K_d,
+            pygame.K_w,
+            pygame.K_s,
+            pygame.K_LSHIFT,
+            pygame.K_RSHIFT,
+        )
+    }
+    for name in held:
+        keys[getattr(pygame, f"K_{name}")] = True
+    return keys
+
+
+def _npc(location: str, point, cls=MaleNormalStudent, speed: float = 150.0):
+    npc = cls(f"npc-{id(point)}-{point}", "Test", walk_speed=speed)
+    npc.place(location, point)
+    return npc
+
+
+def _trip(npc, waypoints) -> NPCTrip:
+    trip = NPCTrip(npc, 1)
+    trip.waypoints = list(waypoints)
+    return trip
+
+
+def _player_at(center) -> Player:
+    player = Player()
+    player.position.update(center[0] - 12, center[1] - 12)
+    return player
+
+
+def _bodies(npcs, player=None, location=None) -> Bodies:
+    return Bodies(
+        npcs,
+        location,
+        (lambda: player.rect) if player is not None else None,
+    )
+
+
+def _overlapping(npcs) -> list:
+    return [
+        (a, b)
+        for a, b in itertools.combinations(npcs, 2)
+        if a.location is not None
+        and a.location == b.location
+        and a.rect.colliderect(b.rect)
+    ]
+
+
+# --- Bodies ---------------------------------------------------------------
+
+
+def test_bodies_report_who_is_in_the_way() -> None:
+    mover = _npc("mens", (400, 300))
+    other = _npc("mens", (400, 270))
+    elsewhere = _npc(HALLWAY, (400, 330))
+    player = _player_at((430, 300))
+    bodies = _bodies([mover, other, elsewhere], player, "mens")
+    previous = mover.rect
+
+    assert bodies.blocker(mover, previous.move(0, -8), previous) is other
+    assert bodies.blocker(mover, previous.move(8, 0), previous) is PLAYER
+    # Someone at another place is never in the way.
+    assert bodies.blocker(mover, previous.move(0, 8), previous) is None
+    # Passing through NPCs still stops at the player.
+    assert bodies.blocker(mover, previous.move(0, -8), previous, ignore_npcs=True) is None
+    assert bodies.blocker(mover, previous.move(8, 0), previous, ignore_npcs=True) is PLAYER
+
+
+def test_bodies_let_someone_already_overlapping_step_away() -> None:
+    mover = _npc("mens", (400, 300))
+    other = _npc("mens", (410, 300))
+    bodies = _bodies([mover, other])
+    previous = mover.rect
+
+    assert bodies.blocker(mover, previous.move(-2, 0), previous) is None
+
+
+def test_bodies_know_whether_a_spot_is_free() -> None:
+    npc = _npc("mens", RESTROOM_NPC_ENTRY)
+    player = _player_at((200, 600))
+    bodies = _bodies([npc], player, HALLWAY)
+    entry = npc.rect
+
+    assert not bodies.is_free("mens", entry)
+    assert bodies.is_free("womens", entry)
+    assert not bodies.is_free(HALLWAY, player.rect)
+    assert bodies.is_free(HALLWAY, entry)
+
+
+# --- The player ------------------------------------------------------------
+
+
+def test_player_cannot_walk_through_an_npc() -> None:
+    game_map = GameMap(HALLWAY_MAP)
+    player = _player_at((1000, 600))
+    npc = _npc(HALLWAY, (1040, 600))
+
+    player.move(pygame.Vector2(1, 0), 1.0, game_map, obstacles=[npc.rect])
+
+    assert not player.rect.colliderect(npc.rect)
+    assert npc.rect.left - player.rect.right <= 4
+
+
+def test_player_overlapping_an_npc_can_step_away() -> None:
+    game_map = GameMap(HALLWAY_MAP)
+    player = _player_at((1000, 600))
+    npc = _npc(HALLWAY, (1010, 600))
+    start_x = player.position.x
+
+    player.move(pygame.Vector2(-1, 0), 0.2, game_map, obstacles=[npc.rect])
+
+    assert player.position.x < start_x
+    assert not player.rect.colliderect(npc.rect)
+
+
+def test_hallway_and_restroom_npcs_block_the_player() -> None:
+    manager = SceneManager(MapRenderer(), npc_traffic=True, rng_seed=1)
+    manager.start_game("male")
+    traffic = manager.traffic["mens"]
+    trip = traffic._set_off()
+    trip.waypoints = []
+    trip.npc.place(HALLWAY, (manager.player.rect.centerx + 40, manager.player.rect.centery))
+
+    for _ in range(60):
+        manager.urgency.base_urgency = 0
+        manager.current_scene.update(1 / 60, _keys(d=True))
+
+    assert not manager.player.rect.colliderect(trip.npc.rect)
+    assert trip.npc.rect.left - manager.player.rect.right <= 4
+
+    door = next(door for door in HALLWAY_MAP.doors if door.destination == "mens")
+    manager.enter_restroom(door)
+    trip.npc.place("mens", (manager.player.rect.centerx, manager.player.rect.centery - 40))
+    for _ in range(60):
+        manager.current_scene.update(1 / 60, _keys(w=True))
+
+    assert not manager.player.rect.colliderect(trip.npc.rect)
+
+
+# --- NPCs waiting ---------------------------------------------------------
+
+
+def test_npc_waits_behind_someone_in_a_restroom() -> None:
+    ahead = _npc("mens", (400, 300))
+    npc = _npc("mens", (400, 340))
+    trip = _trip(npc, [(400, 100)])
+    bodies = _bodies([ahead, npc])
+
+    # 06C-3: with room it would go round; here it may not (as in a doorway).
+    for _ in range(30):
+        trip.walk(1 / 60, bodies, may_detour=False)
+
+    assert not npc.rect.colliderect(ahead.rect)
+    assert npc.rect.top - ahead.rect.bottom <= 3
+    assert trip.blocked_by is ahead
+    assert trip.blocked_s > 0
+    assert trip.waypoints == [(400, 100)]
+
+    ahead.place("mens", (300, 300))
+    trip.walk(1 / 60, bodies, may_detour=False)
+    assert trip.blocked_by is None
+    assert trip.blocked_s == 0
+
+
+def test_npc_stuck_behind_npcs_passes_through_after_a_while() -> None:
+    ahead = _npc("mens", (400, 300))
+    npc = _npc("mens", (400, 340))
+    # 06C-3: it stands right on a point of the way, so there is no way round.
+    trip = _trip(npc, [(400, 300), (400, 100)])
+    bodies = _bodies([ahead, npc])
+
+    frames = 0
+    while not trip.passing_through:
+        trip.walk(1 / 60, bodies)
+        frames += 1
+        # A few frames to walk up to it, then the wait.
+        assert frames <= round(PASS_THROUGH_AFTER_S * 60) + 10
+    assert trip.pass_throughs == 1
+
+    while npc.position.y > 200:
+        trip.walk(1 / 60, bodies)
+    # Clear of the other NPC again: back to normal.
+    assert not trip.passing_through
+
+
+def test_npc_never_passes_through_the_player() -> None:
+    npc = _npc("mens", (400, 340))
+    player = _player_at((400, 300))
+    # 06C-3: the player stands right on a point of the way: no way round.
+    trip = _trip(npc, [(400, 300), (400, 100)])
+    bodies = _bodies([npc], player, "mens")
+
+    for _ in range(round(10 * 60)):
+        trip.walk(1 / 60, bodies)
+
+    assert not trip.passing_through
+    assert trip.blocked_by is PLAYER
+    assert not npc.rect.colliderect(player.rect)
+
+
+# --- The hallway -----------------------------------------------------------
+
+
+def test_hallway_npc_steps_around_someone_standing_in_its_lane() -> None:
+    standing = _npc(HALLWAY, (1000, HALLWAY_NPC_WESTBOUND_Y))
+    npc = _npc(HALLWAY, (1100, HALLWAY_NPC_WESTBOUND_Y))
+    trip = _trip(npc, [(800, HALLWAY_NPC_WESTBOUND_Y)])
+    bodies = _bodies([standing, npc])
+
+    for _ in range(4 * 60):
+        trip.walk(1 / 60, bodies)
+        assert not npc.rect.colliderect(standing.rect)
+
+    assert trip.waypoints == []
+    assert npc.position == pygame.Vector2(800, HALLWAY_NPC_WESTBOUND_Y)
+    assert trip.pass_throughs == 0
+
+
+def test_hallway_npc_steps_around_the_player() -> None:
+    player = _player_at((1000, HALLWAY_NPC_EASTBOUND_Y))
+    npc = _npc(HALLWAY, (900, HALLWAY_NPC_EASTBOUND_Y))
+    trip = _trip(npc, [(1100, HALLWAY_NPC_EASTBOUND_Y)])
+    bodies = _bodies([npc], player, HALLWAY)
+
+    for _ in range(4 * 60):
+        trip.walk(1 / 60, bodies)
+        assert not npc.rect.colliderect(player.rect)
+
+    assert trip.waypoints == []
+
+
+def test_faster_npc_gets_past_a_slower_one_in_the_same_lane() -> None:
+    slow = _npc(HALLWAY, (1000, HALLWAY_NPC_WESTBOUND_Y), speed=140)
+    fast = _npc(HALLWAY, (1060, HALLWAY_NPC_WESTBOUND_Y), speed=200)
+    slow_trip = _trip(slow, [(200, HALLWAY_NPC_WESTBOUND_Y)])
+    fast_trip = _trip(fast, [(200, HALLWAY_NPC_WESTBOUND_Y)])
+    bodies = _bodies([slow, fast])
+
+    for _ in range(3 * 60):
+        fast_trip.walk(1 / 60, bodies)
+        slow_trip.walk(1 / 60, bodies)
+        assert not slow.rect.colliderect(fast.rect)
+
+    assert fast.position.x < slow.position.x
+
+
+def test_hallway_npcs_use_one_lane_each_way() -> None:
+    traffic = RestroomTraffic(
+        StallManager.from_map_data(MAPS["mens"]),
+        Random(4),
+        TrafficSettings(arrival_interval_s=(999.0, 999.0)),
+    )
+    trip = traffic._set_off()
+    class_x = classroom_door_x(trip.class_number)
+    assert trip.npc.position == pygame.Vector2(class_x, HALLWAY_NPC_DOOR_Y)
+    assert trip.waypoints[-1] == (hallway_restroom_door_x("mens"), HALLWAY_NPC_WESTBOUND_Y)
+
+    trip.npc.place("mens", RESTROOM_NPC_EXIT)
+    trip.waypoints = []
+    trip.phase = TripPhase.TO_EXIT
+    traffic.update(1 / 60)
+
+    door_x = hallway_restroom_door_x("mens")
+    assert trip.phase is TripPhase.TO_CLASSROOM
+    assert trip.npc.position == pygame.Vector2(door_x, HALLWAY_NPC_RESTROOM_LOWER_Y)
+    assert trip.waypoints[1:] == [
+        (class_x, HALLWAY_NPC_EASTBOUND_Y),
+        (class_x, HALLWAY_NPC_DOOR_Y),
+    ]
+
+
+# --- Doors: stepping through only onto a free spot ------------------------
+
+
+def _traffic(restroom_id: str = "mens", seed: int = 2) -> RestroomTraffic:
+    return RestroomTraffic(
+        StallManager.from_map_data(MAPS[restroom_id]),
+        Random(seed),
+        TrafficSettings(arrival_interval_s=(999.0, 999.0)),
+    )
+
+
+def test_npc_waits_at_the_restroom_door_until_the_entry_is_free() -> None:
+    traffic = _traffic()
+    trip = traffic._set_off()
+    door_point = (hallway_restroom_door_x("mens"), HALLWAY_NPC_WESTBOUND_Y)
+    trip.npc.place(HALLWAY, door_point)
+    trip.waypoints = []
+    in_the_way = _npc("mens", RESTROOM_NPC_ENTRY)
+    bodies = _bodies([*traffic.npcs, in_the_way])
+
+    traffic.update(1 / 60, bodies=bodies)
+    assert trip.npc.location == HALLWAY
+    assert trip.phase is TripPhase.TO_RESTROOM
+
+    in_the_way.place("mens", (300, 300))
+    traffic.update(1 / 60, bodies=bodies)
+    assert trip.npc.location == "mens"
+
+
+def test_npc_waits_in_the_classroom_while_its_doorway_is_taken() -> None:
+    traffic = _traffic()
+    first = traffic._set_off()
+    door = (classroom_door_x(first.class_number), HALLWAY_NPC_DOOR_Y)
+    player = _player_at(door)
+    bodies = _bodies(traffic.npcs, player, HALLWAY)
+    first.npc.location = None
+    first.npc.position.update(0, 0)
+
+    traffic.update(1 / 60, bodies=bodies)
+    assert first.npc.location is None
+
+    player.position.update(0, 650)
+    traffic.update(1 / 60, bodies=bodies)
+    assert first.npc.location == HALLWAY
+    assert first.npc.position == pygame.Vector2(door)
+
+
+def test_npc_coming_out_waits_while_the_hallway_door_spot_is_taken() -> None:
+    traffic = _traffic()
+    trip = traffic._set_off()
+    trip.npc.place("mens", RESTROOM_NPC_EXIT)
+    trip.waypoints = []
+    trip.phase = TripPhase.TO_EXIT
+    spot = (hallway_restroom_door_x("mens"), HALLWAY_NPC_RESTROOM_LOWER_Y)
+    player = _player_at(spot)
+    bodies = _bodies(traffic.npcs, player, HALLWAY)
+
+    traffic.update(1 / 60, bodies=bodies)
+    assert trip.npc.location == "mens"
+
+    player.position.update(1500, 650)
+    traffic.update(1 / 60, bodies=bodies)
+    assert trip.npc.location == HALLWAY
+
+
+def test_entry_and_exit_spots_do_not_overlap() -> None:
+    entry = _npc("mens", RESTROOM_NPC_ENTRY)
+    exit_ = _npc("mens", RESTROOM_NPC_EXIT)
+    going_in = _npc(HALLWAY, (hallway_restroom_door_x("mens"), HALLWAY_NPC_WESTBOUND_Y))
+    coming_out = _npc(HALLWAY, (hallway_restroom_door_x("mens"), HALLWAY_NPC_RESTROOM_LOWER_Y))
+
+    assert not entry.rect.colliderect(exit_.rect)
+    assert not going_in.rect.colliderect(coming_out.rect)
+
+
+# --- Asking the player to step aside ---------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("cls", "line"),
+    [
+        (MaleNormalStudent, "借過一下。"),
+        (MaleDelinquentStudent, "擋路了啦！"),
+        (MaleLonerStudent, "……借過。"),
+    ],
+)
+def test_npc_kept_waiting_by_the_player_asks_once(cls, line) -> None:
+    traffic = _traffic()
+    trip = traffic._set_off()
+    traffic._trips.remove(trip)
+    npc = cls("excuse-test", "Test", walk_speed=150)
+    trip = NPCTrip(npc, 1)
+    traffic._trips.append(trip)
+    npc.place("mens", (400, 340))
+    trip.phase = TripPhase.TO_EXIT
+    # 06C-3: the player stands right where it is going: no way round.
+    trip.waypoints = [(400, 300), (400, 100)]
+    player = _player_at((400, 300))
+    bodies = _bodies(traffic.npcs, player, "mens")
+
+    frames = round(EXCUSE_AFTER_S * 60)
+    for _ in range(frames - 2):
+        traffic.update(1 / 60, bodies=bodies)
+    assert traffic.take_player_notices() == []
+    for _ in range(4 * 60):
+        traffic.update(1 / 60, bodies=bodies)
+
+    assert traffic.take_player_notices() == [line]
+
+
+def test_excuse_is_shown_in_the_restroom() -> None:
+    manager = SceneManager(MapRenderer(), npc_traffic=True, rng_seed=1)
+    manager.start_game("male")
+    door = next(door for door in HALLWAY_MAP.doors if door.destination == "mens")
+    manager.enter_restroom(door)
+    scene = manager.current_scene
+    assert isinstance(scene, RestroomScene)
+    traffic = manager.traffic["mens"]
+    trip = traffic._set_off()
+    trip.npc.place("mens", (400, 300))
+    trip.phase = TripPhase.TO_EXIT
+    # 06C-3: the player stands right where it is going: no way round.
+    trip.waypoints = [(400, 260), (400, 100)]
+    manager.player.position.update(400 - 12, 260 - 12)
+
+    for _ in range(2 * 60):
+        manager.urgency.base_urgency = 0
+        manager.update(1 / 60, _keys())
+
+    assert scene.interaction_message == trip.npc.EXCUSE_LINE
+
+
+def test_hallway_excuse_is_not_saved_for_later() -> None:
+    traffic = _traffic()
+    trip = traffic._set_off()
+    trip.npc.place(HALLWAY, (1000, 700 - 12))
+    trip.waypoints = [(1000, 520)]
+    # Boxed in: the player above, the floor's edge below and NPCs aside.
+    player = _player_at((1000, 700 - 12 - 26))
+    sides = [_npc(HALLWAY, (1000 + dx, 700 - 12)) for dx in (-24, 24)]
+    bodies = _bodies([*traffic.npcs, *sides], player, HALLWAY)
+
+    for _ in range(3 * 60):
+        traffic.update(1 / 60, bodies=bodies)
+
+    assert trip.blocked_by is PLAYER
+    assert traffic.take_player_notices() == []
+
+
+# --- Everything together ----------------------------------------------------
+
+
+def test_busy_hallway_has_nobody_on_top_of_anyone() -> None:
+    manager = SceneManager(MapRenderer(), npc_traffic=True, rng_seed=5)
+    manager.start_game("female")
+    # The player stands in the lane NPCs take to the restrooms.
+    manager.player.position.update(1700, HALLWAY_NPC_WESTBOUND_Y - 12)
+
+    for frame in range(90 * 60):
+        manager.urgency.base_urgency = 0
+        manager.update(1 / 60, _keys())
+        hallway = [npc for npc in manager.all_npcs() if npc.location == HALLWAY]
+        assert _overlapping(hallway) == [], frame
+        assert not any(npc.rect.colliderect(manager.player.rect) for npc in hallway)
+
+
+# --- Task 06C-3: going round early, and which way --------------------------
+
+
+def _hall_bodies(npcs, trips, player=None) -> Bodies:
+    by_npc = {trip.npc: trip for trip in trips}
+    return Bodies(
+        npcs,
+        HALLWAY if player is not None else None,
+        (lambda: player.rect) if player is not None else None,
+        by_npc.get,
+        {HALLWAY: GameMap(HALLWAY_MAP)},
+    )
+
+
+def _velocity_tracked_walk(trips, bodies, frames: int, check) -> None:
+    for _ in range(frames):
+        for trip in trips:
+            before = pygame.Vector2(trip.npc.position)
+            trip.walk(1 / 60, bodies)
+            trip.velocity = (trip.npc.position - before) * 60
+        check()
+
+
+def test_npc_starts_going_round_before_it_reaches_someone() -> None:
+    standing = _npc(HALLWAY, (1000, HALLWAY_NPC_WESTBOUND_Y))
+    npc = _npc(HALLWAY, (1100, HALLWAY_NPC_WESTBOUND_Y))
+    trip = _trip(npc, [(800, HALLWAY_NPC_WESTBOUND_Y)])
+    bodies = _hall_bodies([standing, npc], [trip])
+
+    while npc.position.x - standing.position.x > 48:
+        trip.walk(1 / 60, bodies)
+
+    # Two body lengths away it is already off its line, never having touched.
+    assert npc.position.y != HALLWAY_NPC_WESTBOUND_Y
+    assert trip.blocked_s == 0
+
+
+def test_two_npcs_meeting_head_on_both_keep_right() -> None:
+    y = 620
+    west = _npc(HALLWAY, (1100, y))
+    east = _npc(HALLWAY, (900, y))
+    west_trip = _trip(west, [(700, y)])
+    east_trip = _trip(east, [(1300, y)])
+    trips = [west_trip, east_trip]
+    bodies = _hall_bodies([west, east], trips)
+    lowest = {"west": y, "east": y}
+
+    def check() -> None:
+        assert not west.rect.colliderect(east.rect)
+        lowest["west"] = min(lowest["west"], west.position.y)
+        lowest["east"] = max(lowest["east"], east.position.y)
+
+    _velocity_tracked_walk(trips, bodies, 4 * 60, check)
+
+    # Walking left, its right is up the screen; walking right, down.
+    assert lowest["west"] < y
+    assert lowest["east"] > y
+    assert west_trip.waypoints == [] and east_trip.waypoints == []
+    assert west_trip.pass_throughs == east_trip.pass_throughs == 0
+
+
+def test_head_on_at_the_edge_of_the_floor_still_gets_past() -> None:
+    # As seen in play: two NPCs meeting along the very top of the floor,
+    # with the player just below them.
+    y = HALLWAY_NPC_DOOR_Y
+    west = _npc(HALLWAY, (1100, y))
+    east = _npc(HALLWAY, (900, y))
+    player = _player_at((1000, y + 26))
+    west_trip = _trip(west, [(700, y)])
+    east_trip = _trip(east, [(1300, y)])
+    trips = [west_trip, east_trip]
+    bodies = _hall_bodies([west, east], trips, player)
+
+    def check() -> None:
+        assert not west.rect.colliderect(east.rect)
+        for npc in (west, east):
+            assert not npc.rect.colliderect(player.rect)
+            assert npc.rect.top >= HALLWAY_MAP.walkable_bounds[1]
+
+    _velocity_tracked_walk(trips, bodies, 6 * 60, check)
+
+    assert west_trip.waypoints == [] and east_trip.waypoints == []
+    assert west_trip.pass_throughs == east_trip.pass_throughs == 0
+
+
+def test_npc_goes_round_on_the_side_with_room() -> None:
+    y = HALLWAY_NPC_WESTBOUND_Y
+    standing = _npc(HALLWAY, (1000, y))
+    # Someone else stands just above, so the way round is below.
+    above = _npc(HALLWAY, (1000, y - 26))
+    npc = _npc(HALLWAY, (1100, y))
+    trip = _trip(npc, [(800, y)])
+    bodies = _hall_bodies([standing, above, npc], [trip])
+    highest = y
+
+    for _ in range(4 * 60):
+        trip.walk(1 / 60, bodies)
+        highest = min(highest, npc.position.y)
+        assert not npc.rect.colliderect(standing.rect)
+        assert not npc.rect.colliderect(above.rect)
+
+    assert highest == y
+    assert trip.waypoints == []

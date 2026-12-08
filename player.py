@@ -44,13 +44,14 @@ class Player:
         game_map: GameMap,
         *,
         running: bool = False,
+        obstacles: Sequence[pygame.Rect] = (),
     ) -> None:
         direction = pygame.Vector2(
             float(pressed_keys[pygame.K_d]) - float(pressed_keys[pygame.K_a]),
             float(pressed_keys[pygame.K_s]) - float(pressed_keys[pygame.K_w]),
         )
         speed = self.run_speed if running else self.speed
-        self.move(direction, dt, game_map, speed=speed)
+        self.move(direction, dt, game_map, speed=speed, obstacles=obstacles)
 
     def move(
         self,
@@ -59,7 +60,11 @@ class Player:
         game_map: GameMap,
         *,
         speed: float | None = None,
+        obstacles: Sequence[pygame.Rect] = (),
     ) -> None:
+        """Move, stopping at walls, fixtures, doors and ``obstacles`` (other
+        people). Someone already overlapped does not block, so the player
+        can always step away from them."""
         self.door_contacts = []
         if dt <= 0 or direction.length_squared() == 0:
             return
@@ -75,12 +80,23 @@ class Player:
             if game_map.blocks(self.rect, previous=previous):
                 self._push(game_map, previous, pygame.Vector2(step.x, 0))
                 self.position.x -= step.x
+            elif self._bumps(obstacles, previous):
+                self.position.x -= step.x
 
             previous = self.rect
             self.position.y += step.y
             if game_map.blocks(self.rect, previous=previous):
                 self._push(game_map, previous, pygame.Vector2(0, step.y))
                 self.position.y -= step.y
+            elif self._bumps(obstacles, previous):
+                self.position.y -= step.y
+
+    def _bumps(self, obstacles: Sequence[pygame.Rect], previous: pygame.Rect) -> bool:
+        rect = self.rect
+        return any(
+            rect.colliderect(obstacle) and not previous.colliderect(obstacle)
+            for obstacle in obstacles
+        )
 
     def _push(
         self,
