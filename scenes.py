@@ -432,6 +432,11 @@ class SceneManager:
             return [], set()
         return traffic.restroom_rects(), traffic.doors_held_open()
 
+    def take_player_notices(self, restroom_id: str) -> list[str]:
+        """Things NPCs did to the player in a restroom since last asked."""
+        traffic = self.traffic.get(restroom_id)
+        return [] if traffic is None else traffic.take_player_notices()
+
     def visible_npcs(self, location: str) -> list[NPC]:
         return [
             npc
@@ -485,15 +490,21 @@ def update_stall_doors(
     """Advance every stall door of a restroom.
 
     Everyone present (the player, if given, and NPCs) is an obstacle a
-    closing door stops short of; anyone standing in a doorway keeps that
-    door open, and so does an NPC walking out through its door.
+    closing door stops short of. An NPC in a doorway, or walking out through
+    its door, keeps that door open: NPCs do not push doors aside, so it must
+    not swing shut in front of them. The player does not hold doors (05D):
+    a door closes until it touches them, and they push it open again by
+    walking into it.
     """
     if game_map.stall_manager is None:
         return
     npc_rects, held = npc_context
     rects = (*extra_rects, *npc_rects)
     for stall in game_map.stall_manager.stalls.values():
-        hold_open = stall in held or game_map.should_hold_stall_door_open(stall, rects)
+        hold_open = stall in held or game_map.should_hold_stall_door_open(
+            stall,
+            npc_rects,
+        )
         stall.update_door(dt, hold_open=hold_open, obstacles=rects)
 
 
@@ -693,37 +704,24 @@ class RestroomScene:
             else:
                 self._show_message("Locked.")
         elif event.key == pygame.K_f:
-            stall = self.nearby_stall()
-            if stall is None:
+            # Only from inside: the door swings inwards, so it is pulled open
+            # from in here. From the aisle it is pushed by walking into it.
+            stall = self.current_stall()
+            if stall is None or stall is not self.nearby_stall():
                 return
-            if stall.availability is Availability.OUT_OF_ORDER:
-                self._show_message("Out of order.")
+            if stall.availability is not Availability.AVAILABLE:
                 return
-            if stall.availability is Availability.CLEANING:
-                self._show_message("Cleaning in progress.")
-                return
-
-            player_inside = stall.is_inside(self.player.rect.center)
             result = stall.pull_door()
             if result.result_code is ResultCode.DOOR_LOCKED:
-                self._show_message(
-                    "Unlock the door first (L)." if player_inside else "It's locked."
-                )
-            elif player_inside:
-                # From inside, opening the door speaks for itself.
-                return
-            elif result.result_code is ResultCode.ALREADY_OPEN:
-                self._show_message("The door is already open.")
-            elif result.result_code is ResultCode.DOOR_OPENED:
-                if result.npc_reaction is None:
-                    self._show_message("The stall is empty.")
-                else:
-                    self._show_message(result.npc_reaction.message)
+                self._show_message("Unlock the door first (L).")
 
     def update(self, dt: float, pressed_keys: Sequence[bool]) -> None:
         if self.manager.state is not GameState.PLAYING:
             return
         self.player.update(dt, pressed_keys, self.game_map)
+        self._report_door_contacts()
+        for message in self.manager.take_player_notices(self.stall_manager.restroom_id):
+            self._show_message(message)
         elapsed = max(0.0, dt)
         update_stall_doors(
             self.game_map,
@@ -775,16 +773,9 @@ class RestroomScene:
                 SCREEN_SIZE[1] - 14,
             )
         elif self.nearby_exit():
-            prompt = "E: Exit"
-            if stall is not None:
-                prompt += " | F: Pull Door"
-            self._draw_screen_message(surface, prompt, SCREEN_SIZE[1] - 14)
+            self._draw_screen_message(surface, "E: Exit", SCREEN_SIZE[1] - 14)
         elif stall is not None:
-            self._draw_screen_message(
-                surface,
-                "E: Knock  |  F: Pull Door",
-                SCREEN_SIZE[1] - 14,
-            )
+            self._draw_screen_message(surface, "E: Knock", SCREEN_SIZE[1] - 14)
 
         if self.interaction_message is not None:
             self._draw_screen_message(
@@ -801,6 +792,17 @@ class RestroomScene:
                 f"In line: {_ordinal(place)}",
                 SCREEN_SIZE[1] - 86,
             )
+
+    def _report_door_contacts(self) -> None:
+        """Say what happened when the player walked into a stall door."""
+        for _, result in self.player.door_contacts:
+            code = result.result_code
+            if code is ResultCode.DOOR_LOCKED:
+                self._show_message("It's locked.")
+            elif code is ResultCode.STALL_UNAVAILABLE:
+                self._show_message("Out of order.")
+            elif code is ResultCode.DOOR_OPENED and result.npc_reaction is not None:
+                self._show_message(result.npc_reaction.message)
 
     def nearby_stall(self) -> Stall | None:
         return self.stall_manager.nearest_stall(self.player.rect.center)

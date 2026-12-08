@@ -3,7 +3,7 @@ from collections.abc import Iterable
 import pygame
 
 from map_data import EXTERIOR_MAP, MapData
-from stall import Stall
+from stall import InteractionResult, Stall
 from stall_manager import StallManager
 
 
@@ -60,6 +60,32 @@ class GameMap:
             ):
                 return True
         return False
+
+    def push_doors(
+        self,
+        rect: pygame.Rect,
+        previous: pygame.Rect,
+        direction: pygame.Vector2,
+    ) -> list[tuple[Stall, InteractionResult]]:
+        """Push every stall door a mover walks into from the aisle side.
+
+        ``rect`` is where the mover tried to go, ``previous`` where it was,
+        ``direction`` its movement. A door is pushed when the mover runs
+        into its panel while heading into the stall (doors open inwards).
+        Returns what each pushed door did.
+        """
+        if self.stall_manager is None:
+            return []
+        results = []
+        for stall in self.stall_manager.stalls.values():
+            inward = pygame.Vector2(stall.inward_direction)
+            if (
+                direction.dot(inward) > 0
+                and stall.door.intersects_rect(rect)
+                and not stall.door.intersects_rect(previous)
+            ):
+                results.append((stall, stall.push_door()))
+        return results
 
     @staticmethod
     def occupied_stall_zone(stall: Stall) -> pygame.Rect | None:

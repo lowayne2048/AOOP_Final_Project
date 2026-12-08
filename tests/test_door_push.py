@@ -1,0 +1,367 @@
+"""Task 05D: doors are pushed open by walking into them, and NPCs only know
+what they can see, so they try closed doors the same way."""
+
+import pygame
+import pytest
+
+from game_map import GameMap
+from map_data import HALLWAY_MAP, MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP
+from map_renderer import MapRenderer
+from npc import MaleNPC, MaleNormalStudent
+from npc_traffic import TripPhase
+from player import Player
+from scenes import GameState, RestroomScene, SceneManager
+from stall import Availability, DoorState, LockState
+from stall_manager import StallManager
+from test_npc_walking import _only_stall_free
+from test_stall_queue import QueueWorld
+
+
+@pytest.fixture(autouse=True)
+def initialize_pygame_font() -> None:
+    pygame.font.init()
+
+
+def _keys(**held) -> dict[int, bool]:
+    keys = {
+        key: False
+        for key in (
+            pygame.K_a,
+            pygame.K_d,
+            pygame.K_w,
+            pygame.K_s,
+            pygame.K_LSHIFT,
+            pygame.K_RSHIFT,
+        )
+    }
+    for name in held:
+        keys[getattr(pygame, f"K_{name}")] = True
+    return keys
+
+
+def _restroom(restroom_id: str = "mens", **kwargs) -> tuple[SceneManager, RestroomScene]:
+    manager = SceneManager(MapRenderer(), **kwargs)
+    manager.start_game("male" if restroom_id == "mens" else "female")
+    door = next(door for door in HALLWAY_MAP.doors if door.destination == restroom_id)
+    manager.enter_restroom(door)
+    manager.urgency.base_urgency = 0
+    return manager, manager.current_scene
+
+
+def _stand(player: Player, point) -> None:
+    player.position.update(point[0] - player.width // 2, point[1] - player.height // 2)
+
+
+def _walk(manager: SceneManager, key: str, seconds: float) -> None:
+    for _ in range(round(seconds * 60)):
+        manager.urgency.base_urgency = 0
+        manager.update(1 / 60, _keys(**{key: True}))
+
+
+def _wait(manager: SceneManager, seconds: float) -> None:
+    for _ in range(round(seconds * 60)):
+        manager.urgency.base_urgency = 0
+        manager.update(1 / 60, _keys())
+
+
+# --- The player pushes doors ----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("restroom_id", "stall_id"),
+    [
+        *(("mens", config.stall_id) for config in MENS_RESTROOM_MAP.stalls),
+        *(("womens", config.stall_id) for config in WOMENS_RESTROOM_MAP.stalls),
+    ],
+)
+def test_walking_into_an_unlocked_door_pushes_it_open_and_lets_the_player_in(
+    restroom_id: str,
+    stall_id: str,
+) -> None:
+    manager, scene = _restroom(restroom_id)
+    stall = scene.stall_manager.get_stall(stall_id)
+    _stand(manager.player, stall.interaction_point)
+
+    _walk(manager, "d", 1.0)
+
+    assert stall.is_inside(manager.player.rect.center)
+    assert scene.interaction_message is None
+
+
+def test_pushing_only_holds_the_player_up_for_a_moment() -> None:
+    manager, scene = _restroom()
+    stall = scene.stall_manager.get_stall("mens-2")
+    _stand(manager.player, stall.interaction_point)
+    frames = 0
+    while not stall.is_inside(manager.player.rect.center):
+        _walk(manager, "d", 1 / 60)
+        frames += 1
+        assert frames < 60
+
+    assert frames < 45  # well under a second from the door point
+
+
+def test_player_can_push_a_closing_door_back_open() -> None:
+    manager, scene = _restroom()
+    stall = scene.stall_manager.get_stall("mens-1")
+    _stand(manager.player, stall.interaction_point)
+    _walk(manager, "d", 0.15)  # door pushed, player in the doorway
+    _wait(manager, 0.3)
+    assert stall.door.is_fully_open
+
+    # Standing still there: the door swings shut until it touches the player
+    # (the player does not hold it open)...
+    _wait(manager, 1.5)
+    assert stall.door_state is DoorState.BLOCKED
+    assert not stall.door.intersects_rect(manager.player.rect)
+
+    # ...and walking into it pushes it open again; no key needed.
+    _walk(manager, "d", 1.2)
+    assert stall.is_inside(manager.player.rect.center)
+
+
+def test_door_is_not_pushed_from_inside_the_stall() -> None:
+    manager, scene = _restroom()
+    stall = scene.stall_manager.get_stall("mens-1")
+    _stand(manager.player, stall.inside_interaction_point)
+
+    _walk(manager, "a", 0.5)
+
+    # It opens inwards: from inside it is pulled (F), not pushed.
+    assert stall.door.is_fully_closed
+    assert stall.is_inside(manager.player.rect.center)
+
+
+def test_pushing_a_locked_door_says_so_and_does_not_give() -> None:
+    manager, scene = _restroom()
+    stall = scene.stall_manager.get_stall("mens-1")
+    stall.lock_door()
+    _stand(manager.player, stall.interaction_point)
+
+    _walk(manager, "d", 0.5)
+
+    assert scene.interaction_message == "It's locked."
+    assert stall.door.is_fully_closed
+    assert manager.player.rect.right <= stall.door_rect[0]
+
+
+def test_pushing_an_out_of_order_door_says_so_and_does_not_give() -> None:
+    manager, scene = _restroom()
+    stall = scene.stall_manager.get_stall("mens-1")
+    stall.set_availability(Availability.OUT_OF_ORDER)
+    _stand(manager.player, stall.interaction_point)
+
+    _walk(manager, "d", 0.5)
+
+    assert scene.interaction_message == "Out of order."
+    assert stall.door.is_fully_closed
+
+
+def test_pushing_an_occupied_unlocked_door_opens_it_on_the_npc_but_keeps_the_player_out() -> None:
+    manager, scene = _restroom()
+    stall = scene.stall_manager.get_stall("mens-1")
+    npc = MaleNormalStudent("npc-in", "Inside")
+    scene.stall_manager.enter_stall(npc, stall)
+    _stand(manager.player, stall.interaction_point)
+
+    _walk(manager, "d", 1.0)
+
+    assert scene.interaction_message == "欸！有人啦！"
+    assert stall.door.angle_deg > 0
+    assert not stall.is_inside(manager.player.rect.center)
+    assert stall.occupant is npc
+
+
+def test_game_map_only_pushes_doors_walked_into_inwards() -> None:
+    stall_manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
+    game_map = GameMap(MENS_RESTROOM_MAP, stall_manager)
+    stall = stall_manager.get_stall("mens-1")
+    door_x, door_y, _, height = stall.door_rect
+    before = pygame.Rect(door_x - 24, door_y + height // 2 - 12, 24, 24)
+    into = before.move(4, 0)
+
+    assert game_map.push_doors(into, before, pygame.Vector2(-1, 0)) == []
+    assert stall.door.is_fully_closed
+
+    [(pushed, result)] = game_map.push_doors(into, before, pygame.Vector2(1, 0))
+    assert pushed is stall
+    assert result.success
+    assert stall.door_state is DoorState.OPENING
+
+
+def test_prompts_no_longer_offer_f_outside(monkeypatch) -> None:
+    manager, scene = _restroom()
+    stall = scene.stall_manager.get_stall("mens-1")
+    shown = []
+    monkeypatch.setattr(
+        scene,
+        "_draw_screen_message",
+        lambda surface, message, bottom, **kwargs: shown.append(message),
+    )
+    screen = pygame.Surface((1280, 720))
+
+    _stand(manager.player, stall.interaction_point)
+    scene.render(screen)
+    _stand(manager.player, manager.current_scene.game_map.data.doors[0].rect_center)
+    scene.render(screen)
+    _stand(manager.player, stall.inside_interaction_point)
+    scene.render(screen)
+
+    assert shown[0] == "E: Knock"
+    assert shown[1] == "E: Exit"
+    assert "F: Open Door" in shown[2]
+    assert not any("Pull" in message for message in shown)
+
+
+# --- NPCs only know what they can see -------------------------------------------
+
+
+def _send_and_wait(world: QueueWorld, phase: TripPhase, limit_s: float = 60):
+    trip = world.send_one()
+    world.run_until(lambda: trip.phase is phase, limit_s)
+    return trip
+
+
+def test_npc_goes_for_a_visibly_empty_stall_before_trying_closed_doors() -> None:
+    world = QueueWorld(seed=1)
+    open_stall = world.stalls.get_stall("mens-3")
+    trip = world.send_one()
+    # Keep its door open (as if just left) until the NPC comes in and looks.
+    while trip.npc.location != "mens":
+        open_stall.door.snap_open()
+        world.tick()
+
+    assert trip.stall is open_stall
+
+
+def test_npc_pushes_a_closed_door_and_backs_off_when_someone_is_inside() -> None:
+    world = QueueWorld(seed=2)
+    _only_stall_free(world, "mens-1")
+    stall = world.stalls.get_stall("mens-1")
+    inside = MaleNPC("inside", "Inside")
+    world.stalls.enter_stall(inside, stall)
+    trip = world.send_one()
+
+    world.run_until(lambda: trip.phase is TripPhase.QUEUED, 60)
+
+    # It did not know: it walked up and tried the door first.
+    assert stall in trip.known_taken
+    assert trip.queue.stall is stall
+    assert stall.occupant is inside
+    assert not stall.door.is_fully_closed  # just pushed open on the occupant
+
+
+def test_npc_finds_a_locked_door_will_not_give() -> None:
+    world = QueueWorld(seed=3)
+    _only_stall_free(world, "mens-2")
+    stall = world.stalls.get_stall("mens-2")
+    world.stalls.enter_stall(MaleNPC("inside", "Inside"), stall)
+    stall.lock_door()
+    trip = world.send_one()
+
+    world.run_until(lambda: trip.phase is TripPhase.QUEUED, 60)
+
+    assert stall in trip.known_taken
+    assert stall.door.is_fully_closed
+    assert stall.lock_state is LockState.LOCKED
+
+
+def test_npc_tries_every_closed_door_before_lining_up() -> None:
+    world = QueueWorld(seed=4)
+    for stall in world.stalls.stalls.values():
+        world.stalls.enter_stall(MaleNPC(f"in-{stall.stall_id}", "Inside"), stall)
+    trip = world.send_one()
+
+    world.run_until(lambda: trip.phase is TripPhase.QUEUED, 90)
+
+    assert trip.known_taken == set(world.stalls.stalls.values())
+
+
+def test_npc_does_not_try_a_stall_with_a_line() -> None:
+    world = QueueWorld(seed=5)
+    _only_stall_free(world, "mens-1")
+    stall = world.stalls.get_stall("mens-1")
+    world.stalls.enter_stall(MaleNPC("inside", "Inside"), stall)
+    world.traffic.queue_for(stall).join(MaleNPC("waiting", "Waiting"))
+    trip = world.send_one()
+
+    world.run_until(lambda: trip.npc.location == "mens", 60)
+
+    # A line means someone is in there: no need to try the door.
+    assert trip.phase is TripPhase.QUEUED
+    assert stall not in trip.known_taken
+    assert stall.door.is_fully_closed
+
+
+def test_npc_pushes_open_the_door_of_a_player_hiding_unlocked() -> None:
+    world = QueueWorld(seed=6)
+    _only_stall_free(world, "mens-1")
+    stall = world.stalls.get_stall("mens-1")
+    world.player_pos = stall.npc_use_point
+    world.run(1)
+    assert stall.door.is_fully_closed
+    trip = world.send_one()
+
+    world.run_until(lambda: trip.phase is TripPhase.QUEUED, 60)
+
+    assert stall in trip.known_taken
+    assert stall.occupant is None
+    assert world.traffic.take_player_notices() == ["有人推開了門！"]
+    assert world.traffic.take_player_notices() == []
+
+
+def test_player_hiding_behind_a_locked_door_is_left_alone() -> None:
+    world = QueueWorld(seed=7)
+    _only_stall_free(world, "mens-1")
+    stall = world.stalls.get_stall("mens-1")
+    world.player_pos = stall.npc_use_point
+    world.run(1)
+    stall.lock_door()
+    trip = world.send_one()
+
+    world.run_until(lambda: trip.phase is TripPhase.QUEUED, 60)
+
+    assert stall.door.is_fully_closed
+    assert world.traffic.take_player_notices() == []
+
+
+def test_npc_still_cannot_get_into_the_players_stall_when_it_opens_the_door() -> None:
+    world = QueueWorld(seed=8)
+    _only_stall_free(world, "mens-1")
+    stall = world.stalls.get_stall("mens-1")
+    world.player_pos = stall.npc_use_point
+    world.run(1)
+    trip = world.send_one()
+
+    world.run(60)
+
+    assert stall.occupant is None
+    assert trip.phase is TripPhase.QUEUED
+
+
+def test_game_tells_the_player_when_an_npc_pushes_their_door() -> None:
+    manager, scene = _restroom(npc_traffic=True, rng_seed=9)
+    traffic = manager.traffic["mens"]
+    for stall in scene.stall_manager.stalls.values():
+        if stall.stall_id != "mens-1":
+            stall.set_availability(Availability.OUT_OF_ORDER)
+    stall = scene.stall_manager.get_stall("mens-1")
+    _stand(manager.player, stall.npc_use_point)
+    _wait(manager, 1)
+    traffic._next_arrival_s = 999
+    trip = traffic._set_off()
+
+    messages = set()
+    frames_after = 0
+    for _ in range(60 * 60):
+        manager.urgency.base_urgency = 0
+        manager.update(1 / 60, _keys())
+        if scene.interaction_message:
+            messages.add(scene.interaction_message)
+        if trip.phase is TripPhase.QUEUED:
+            frames_after += 1
+            if frames_after > 30:
+                break
+
+    assert "有人推開了門！" in messages
+    assert manager.state is GameState.PLAYING

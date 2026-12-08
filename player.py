@@ -25,6 +25,8 @@ class Player:
         self.gender: str | None = None
         self.class_number: int | None = None
         self.classroom: str | None = None
+        # Stall doors pushed during the last move, and what they did.
+        self.door_contacts: list = []
 
     @property
     def rect(self) -> pygame.Rect:
@@ -61,6 +63,7 @@ class Player:
         *,
         speed: float | None = None,
     ) -> None:
+        self.door_contacts = []
         if dt <= 0 or direction.length_squared() == 0:
             return
 
@@ -73,12 +76,25 @@ class Player:
             previous = self.rect
             self.position.x += step.x
             if game_map.blocks(self.rect, previous=previous):
+                self._push(game_map, previous, pygame.Vector2(step.x, 0))
                 self.position.x -= step.x
 
             previous = self.rect
             self.position.y += step.y
             if game_map.blocks(self.rect, previous=previous):
+                self._push(game_map, previous, pygame.Vector2(0, step.y))
                 self.position.y -= step.y
+
+    def _push(
+        self,
+        game_map: GameMap,
+        previous: pygame.Rect,
+        direction: pygame.Vector2,
+    ) -> None:
+        """Bumping into a stall door pushes it (it may or may not give)."""
+        for stall, result in game_map.push_doors(self.rect, previous, direction):
+            if all(stall is not pushed for pushed, _ in self.door_contacts):
+                self.door_contacts.append((stall, result))
 
     def draw(self, surface: pygame.Surface) -> None:
         pygame.draw.rect(surface, self.color, self.rect)

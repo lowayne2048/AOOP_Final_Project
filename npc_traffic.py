@@ -3,7 +3,11 @@
 Each NPC makes one trip: out of a classroom, along the hallway to the
 restroom of its gender, to a free stall (or into the shortest queue for one),
 through the door, a stay inside, out again and back to the classroom. The
-player can stand in the same queues, but never cuts in; NPCs sometimes do. What an NPC does inside, how long it stays
+player can stand in the same queues, but never cuts in; NPCs sometimes do.
+
+NPCs are not all-knowing (05D): they go by what they can see. A closed door
+with nobody lined up could hide anyone, so they try it the way the player
+does, by pushing it; only then do they know. What an NPC does inside, how long it stays
 and whether it locks the door come from the NPC and its behavior; this module
 decides *when* someone sets off, *which* stall they take and moves them along.
 
@@ -147,6 +151,8 @@ class NPCTrip:
         # Set when the NPC left a line because it was its turn: the stall is
         # then its own, and the player (now first in line) must wait.
         self.has_turn = False
+        # Stalls this NPC found taken by trying their doors.
+        self.known_taken: set[Stall] = set()
         self.waypoints: list[Point] = []
         self.lock_pending = False
 
@@ -188,6 +194,8 @@ class RestroomTraffic:
         self._queues = {
             stall: StallQueue(stall) for stall in stall_manager.stalls.values()
         }
+        self._player_position: Point | None = None
+        self._player_notices: list[str] = []
         self._next_arrival_s = self._draw_arrival_interval()
 
     @property
@@ -234,6 +242,7 @@ class RestroomTraffic:
         its line, always at the back (so a player who got there first is
         next). Stepping out of the strip (including into the stall) leaves it.
         """
+        self._player_position = position
         lane_queue = None
         if position is not None:
             lane_queue = next(
@@ -265,6 +274,11 @@ class RestroomTraffic:
         if queue.head is PLAYER:
             return True
         return len(queue) == 0 and stall.is_near_interaction_point(position)
+
+    def take_player_notices(self) -> list[str]:
+        """What NPCs did to the player since last asked (for messages)."""
+        notices, self._player_notices = self._player_notices, []
+        return notices
 
     def trip_of(self, npc: NPC) -> NPCTrip | None:
         return next((trip for trip in self._trips if trip.npc is npc), None)
@@ -345,7 +359,7 @@ class RestroomTraffic:
             self._wait_in_line(trip, dt, is_reserved)
         elif phase is TripPhase.TO_STALL:
             assert trip.stall is not None
-            if not self._still_free(trip.stall, is_reserved):
+            if not self._still_worth_trying(trip, is_reserved):
                 self._head_for_a_stall(trip, is_reserved)
                 return
             if trip.walk(dt):
@@ -390,12 +404,23 @@ class RestroomTraffic:
         return trip
 
     def _head_for_a_stall(self, trip: NPCTrip, is_reserved: StallFilter) -> None:
-        """Go to a free stall, else line up for one, else go back."""
+        """Pick a stall by what can be seen from the aisle.
+
+        A stall seen to be empty (door open, nobody in it) comes first, then
+        one that might be free (door shut, nobody waiting: worth a try).
+        With neither, line up for one known to be taken; with every line
+        full, go back.
+        """
         trip.stall = None
         trip.has_turn = False
-        free = self._free_stalls(is_reserved)
-        if free:
-            stall = self._rng.choice(free)
+        looks = {
+            stall: self._looks(trip, stall, is_reserved)
+            for stall in self._stall_manager.stalls.values()
+        }
+        empty = [stall for stall, look in looks.items() if look == "empty"]
+        unknown = [stall for stall, look in looks.items() if look == "unknown"]
+        if empty or unknown:
+            stall = self._rng.choice(empty or unknown)
             trip.stall = stall
             x, y = stall.interaction_point
             trip.waypoints = [
@@ -406,7 +431,9 @@ class RestroomTraffic:
             trip.phase = TripPhase.TO_STALL
             return
 
-        queue = self._shortest_queue()
+        queue = self._shortest_queue(
+            [stall for stall, look in looks.items() if look == "taken"]
+        )
         if queue is None:
             # Every line is full: give up and go back.
             self._head_for_exit(trip)
@@ -420,11 +447,63 @@ class RestroomTraffic:
         ]
         trip.phase = TripPhase.QUEUED
 
-    def _shortest_queue(self) -> StallQueue | None:
+    def _looks(self, trip: NPCTrip, stall: Stall, is_reserved: StallFilter) -> str:
+        """How a stall looks to this NPC from the aisle.
+
+        "unusable" (out of order, being cleaned), "taken" (someone is lined
+        up, on the way in, seen inside, or the NPC found it so), "empty"
+        (door open, nobody in it) or "unknown" (door shut: could be anyone).
+        """
+        if stall.availability is not Availability.AVAILABLE:
+            return "unusable"
+        claimed = any(
+            other is not trip and other.stall is stall for other in self._trips
+        )
+        if (
+            stall in trip.known_taken
+            or claimed
+            or len(self._queues[stall]) > 0
+            or self._player_seen_holding(stall, is_reserved)
+        ):
+            return "taken"
+        if stall.door.is_fully_closed:
+            return "unknown"
+        return "taken" if stall.occupant is not None else "empty"
+
+    def _player_seen_holding(self, stall: Stall, is_reserved: StallFilter) -> bool:
+        """Whether the player visibly holds the stall (not hidden inside it)."""
+        return is_reserved(stall) and not self._player_hidden_in(stall)
+
+    def _player_hidden_in(self, stall: Stall) -> bool:
+        return (
+            self._player_position is not None
+            and stall.is_inside(self._player_position)
+            and stall.door.is_fully_closed
+        )
+
+    def _still_worth_trying(self, trip: NPCTrip, is_reserved: StallFilter) -> bool:
+        """Whether a stall an NPC is walking to still looks worth it.
+
+        An NPC whose turn it is knows the stall is free and only stops if
+        someone is in it after all. Others change their mind on what they
+        see: a line forming, the player standing at it, it going out of use.
+        """
+        stall = trip.stall
+        assert stall is not None
+        if trip.has_turn:
+            return self._still_free(stall, is_reserved)
+        return (
+            stall.availability is Availability.AVAILABLE
+            and len(self._queues[stall]) == 0
+            and not self._player_seen_holding(stall, is_reserved)
+        )
+
+    def _shortest_queue(self, stalls: list[Stall]) -> StallQueue | None:
         open_queues = [
-            queue
-            for queue in self._queues.values()
-            if queue.stall.availability is Availability.AVAILABLE and not queue.is_full
+            self._queues[stall]
+            for stall in stalls
+            if stall.availability is Availability.AVAILABLE
+            and not self._queues[stall].is_full
         ]
         if not open_queues:
             return None
@@ -466,6 +545,10 @@ class RestroomTraffic:
     def _reach_door(self, trip: NPCTrip, is_reserved: StallFilter) -> None:
         stall = trip.stall
         assert stall is not None
+        if not trip.has_turn and not self._try_door(trip, stall, is_reserved):
+            trip.known_taken.add(stall)
+            self._head_for_a_stall(trip, is_reserved)
+            return
         # From here on the stall is this NPC's, even before it is inside.
         if not self._stall_manager.enter_stall(trip.npc, stall).success:
             self._head_for_a_stall(trip, is_reserved)
@@ -475,6 +558,22 @@ class RestroomTraffic:
             self._head_for_a_stall(trip, is_reserved)
             return
         trip.phase = TripPhase.OPENING_DOOR
+
+    def _try_door(self, trip: NPCTrip, stall: Stall, is_reserved: StallFilter) -> bool:
+        """Push the door of a stall that might be free; True if it is.
+
+        A locked door does not give. An unlocked one swings open on whoever
+        is inside (an NPC reacts; a hidden player is told), and the NPC backs
+        off. Only an empty stall lets the NPC in.
+        """
+        if stall.lock_state is LockState.LOCKED:
+            return False
+        if stall.occupant is None and not is_reserved(stall):
+            return True
+        stall.push_door()
+        if self._player_position is not None and stall.is_inside(self._player_position):
+            self._player_notices.append("有人推開了門！")
+        return False
 
     @staticmethod
     def _door_ready(trip: NPCTrip) -> bool:

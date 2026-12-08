@@ -194,6 +194,11 @@ class Stall:
         return self._toilet_rect
 
     @property
+    def inward_direction(self) -> Point:
+        """The way the door swings open, into the stall."""
+        return self._inward_direction
+
+    @property
     def npc_use_point(self) -> Point | None:
         return self._npc_use_point
 
@@ -227,6 +232,21 @@ class Stall:
             state_changed=True,
             npc_reaction=reaction,
         )
+
+    def push_door(self) -> InteractionResult:
+        """Someone walks into the door from the aisle and pushes it.
+
+        An unlocked door swings open, whoever is inside or not; the
+        occupant, if any, reacts as when the door is pulled. A locked door,
+        or one of a stall out of order, does not move.
+        """
+        if self._availability is Availability.OUT_OF_ORDER:
+            return self._result(
+                ResultCode.STALL_UNAVAILABLE,
+                "隔間故障中。",
+                success=False,
+            )
+        return self.pull_door()
 
     def open_door(self) -> InteractionResult:
         """Open the door as its own user does, going in or out.
