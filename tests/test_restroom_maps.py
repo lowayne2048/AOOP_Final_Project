@@ -112,3 +112,54 @@ def test_stall_interiors_do_not_overlap_and_hold_their_inside_points(map_data) -
     for index, interior in enumerate(interiors):
         assert interior.collidepoint(map_data.stalls[index].inside_interaction_point)
         assert interior.collidelist(interiors[:index] + interiors[index + 1:]) == -1
+
+
+# --- Task 04D-1.3: stalls are only reachable through their doors ----------
+
+
+def _reachable_player_positions(game_map: GameMap, start: tuple[int, int]) -> set:
+    """Flood-fill every top-left position a player can stand on, 4 px grid."""
+    size = Player().width
+    step = 4
+    seen = {start}
+    frontier = [start]
+    while frontier:
+        x, y = frontier.pop()
+        for dx, dy in ((step, 0), (-step, 0), (0, step), (0, -step)):
+            nxt = (x + dx, y + dy)
+            if nxt in seen:
+                continue
+            if game_map.blocks(pygame.Rect(nxt[0], nxt[1], size, size)):
+                continue
+            seen.add(nxt)
+            frontier.append(nxt)
+    return seen
+
+
+@pytest.mark.parametrize("map_data", [MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP])
+def test_closed_stalls_cannot_be_entered_from_anywhere_in_the_restroom(map_data) -> None:
+    # Doors closed (stall manager present, nothing opened).
+    game_map = GameMap(map_data, StallManager.from_map_data(map_data))
+    size = Player().width
+
+    reachable = _reachable_player_positions(game_map, map_data.spawn)
+
+    assert len(reachable) > 1000
+    for config in map_data.stalls:
+        interior = pygame.Rect(config.interior_rect)
+        entered = [
+            position
+            for position in reachable
+            if interior.collidepoint(position[0] + size // 2, position[1] + size // 2)
+        ]
+        assert entered == [], f"{config.stall_id} reachable without its door"
+
+
+@pytest.mark.parametrize("map_data", [MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP])
+def test_last_stall_is_closed_off_down_to_the_outer_wall(map_data) -> None:
+    game_map = GameMap(map_data)
+    last = map_data.stalls[-1]
+    _, top, _, height = last.interior_rect
+    below_last_stall = pygame.Rect(470, top + height + 1, 24, 24)
+
+    assert game_map.blocks(below_last_stall)

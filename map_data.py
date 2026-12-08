@@ -60,6 +60,7 @@ STALL_WALL_THICKNESS = 14
 STALL_RIGHT_X = 726
 STALL_DOOR_WIDTH = 64
 STALL_INSIDE_INTERACTION_OFFSET = 24
+RESTROOM_BOTTOM_WALL_Y = 526
 
 EXTERIOR_MAP = MapData(
     name="Exploration",
@@ -91,8 +92,8 @@ def _restroom_walls(stall_count: int) -> tuple[RectData, ...]:
         (60, 60, 680, 14),
         (60, 60, 14, 480),
         (726, 60, 14, 480),
-        (60, 526, 280, 14),
-        (460, 526, 280, 14),
+        (60, RESTROOM_BOTTOM_WALL_Y, 280, 14),
+        (460, RESTROOM_BOTTOM_WALL_Y, 280, 14),
     ]
 
     start_y = 75
@@ -115,6 +116,18 @@ def _restroom_walls(stall_count: int) -> tuple[RectData, ...]:
         )
         if index < stall_count - 1:
             walls.append((STALL_WALL_X, bottom, STALL_RIGHT_X - STALL_WALL_X, 12))
+        else:
+            # Close the last stall: fill from its bottom down to the outer
+            # wall, so the doorway is the only way in and no dead-end pocket
+            # is left under the stall row.
+            walls.append(
+                (
+                    STALL_WALL_X,
+                    bottom,
+                    STALL_RIGHT_X - STALL_WALL_X,
+                    RESTROOM_BOTTOM_WALL_Y - bottom,
+                )
+            )
 
     return tuple(walls)
 
