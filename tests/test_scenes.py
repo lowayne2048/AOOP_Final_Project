@@ -130,17 +130,22 @@ def test_restroom_transition_preserves_player_identity_and_return_position(
     manager = create_scene_manager()
     manager.start_game(gender)
     assert manager.player is not None
-    hallway_position = manager.player.position.copy()
+    door = HALLWAY_MAP.doors[0]
 
-    manager.enter_restroom(HALLWAY_MAP.doors[0])
+    manager.enter_restroom(door)
 
     assert isinstance(manager.current_scene, RestroomScene)
     assert manager.player.gender == gender
     assert manager.player.class_number == class_number
+    # 06B: E no longer leaves; the player walks out through the exit.
     manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_e}))
+    assert isinstance(manager.current_scene, RestroomScene)
+    manager.return_to_hallway()
 
     assert isinstance(manager.current_scene, HallwayScene)
-    assert manager.player.position == hallway_position
+    # Back in the hallway the player stands just right of the men's door.
+    assert manager.player.rect.left == door.rect[0] + door.rect[2] + 24
+    assert not manager.player.rect.colliderect(door.rect)
     assert manager.player.gender == gender
     assert manager.player.class_number == class_number
 
@@ -232,7 +237,8 @@ def test_pause_freezes_player_and_urgency_and_blocks_interaction() -> None:
     manager.start_game("female")
     assert manager.player is not None
     assert manager.urgency is not None
-    manager.player.position.update(100, 526)
+    # Away from the restroom doors, which 06B enters on touch.
+    manager.player.position.update(400, 526)
     position = manager.player.position.copy()
     urgency = manager.urgency
 

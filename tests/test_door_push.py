@@ -208,8 +208,9 @@ def test_prompts_no_longer_offer_f_outside(monkeypatch) -> None:
     scene.render(screen)
 
     assert shown[0] == "E: Knock"
-    assert shown[1] == "E: Exit"
-    assert "F: Open Door" in shown[2]
+    # 06B: the exit is walked through, so standing at it shows no prompt.
+    assert len(shown) == 2
+    assert "F: Open Door" in shown[1]
     assert not any("Pull" in message for message in shown)
 
 

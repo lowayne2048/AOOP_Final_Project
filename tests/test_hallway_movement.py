@@ -116,23 +116,32 @@ def test_walking_across_counts_towards_urgency() -> None:
     assert manager.urgency.temporary_urgency > 0
 
 
-def test_restroom_door_needs_the_player_near_it_and_return_keeps_the_spot() -> None:
+def test_restroom_door_needs_the_player_to_touch_it_and_return_stands_outside() -> None:
     manager = _game()
     scene = manager.current_scene
     door = next(door for door in HALLWAY_MAP.doors if door.destination == "mens")
     door_x, door_y = door.rect_center
 
+    # Below the door on the floor: not touching it, so nothing happens.
     manager.player.position.update(door_x - 12, HALLWAY_FLOOR_BOTTOM - 24)
-    assert scene.nearby_door() is None
+    manager.update(1 / 60, _keys())
+    assert manager.current_scene is scene
+    assert scene.touched_door() is None
 
     manager.player.position.update(door_x - 12, door_y - 12)
-    assert scene.nearby_door() is door
-    spot = manager.player.position.copy()
-    scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_e}))
+    assert scene.touched_door() is door
+    manager.update(1 / 60, _keys())
+    # 06B-1: touching the door starts the fade; the scene changes halfway.
+    assert manager.in_transition
+    for _ in range(31):
+        manager.update(1 / 60, _keys())
     assert isinstance(manager.current_scene, RestroomScene)
 
     manager.return_to_hallway()
-    assert manager.player.position == spot
+    rect = manager.player.rect
+    assert rect.left == door.rect[0] + door.rect[2] + 24
+    assert rect.centery == door_y
+    assert not rect.colliderect(door.rect)
 
 
 def test_hallway_draws_whoever_is_lower_on_the_floor_in_front() -> None:

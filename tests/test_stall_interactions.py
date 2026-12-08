@@ -385,7 +385,7 @@ def test_renderer_draws_behavior_clues_from_occupant() -> None:
     assert npc.visible_clues == (EventCode.SMOKE,)
 
 
-def test_restroom_exit_takes_priority_and_does_not_reset_stall_manager() -> None:
+def test_walking_out_of_the_restroom_does_not_reset_stall_manager() -> None:
     manager = _create_manager()
     manager.start_game("male")
     scene = _enter_restroom(manager, "mens")
@@ -393,7 +393,17 @@ def test_restroom_exit_takes_priority_and_does_not_reset_stall_manager() -> None
     stall_manager.get_stall("mens-1").set_availability(Availability.CLEANING)
     _position_at_interaction_point(manager.player, (400, 498))
 
+    # 06B: E by the exit does not leave any more.
     scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_e}))
+    assert manager.current_scene is scene
+
+    # Walking into the exit fades out and back into the hallway.
+    keys = {**_keys(), pygame.K_LSHIFT: False, pygame.K_RSHIFT: False}
+    keys[pygame.K_s] = True
+    for _ in range(60):
+        manager.update(1 / 60, keys)
+        if manager.current_scene is manager.hallway_scene:
+            break
     assert manager.current_scene is manager.hallway_scene
 
     scene = _enter_restroom(manager, "mens")

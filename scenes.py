@@ -35,6 +35,7 @@ from npc_traffic import HALLWAY, RestroomTraffic
 from player import Player
 from stall import Availability, DoorState, LockState, ResultCode, Stall
 from stall_manager import StallManager
+from transition import FadeTransition, Transition
 from urgency import Activity, UrgencySystem
 
 
@@ -86,6 +87,8 @@ class SceneManager:
         self.player: Player | None = None
         self.hallway_scene: HallwayScene | None = None
         self.return_position: pygame.Vector2 | None = None
+        # A scene change in progress; the player cannot act meanwhile.
+        self.transition: Transition | None = None
         self.current_scene: StartScene | HallwayScene | RestroomScene = StartScene(self)
 
     def handle_event(
@@ -159,6 +162,8 @@ class SceneManager:
                     self.change_character()
             return
 
+        if self.in_transition:
+            return
         self.current_scene.handle_event(event, logical_mouse_position)
 
     def update(
@@ -188,6 +193,10 @@ class SceneManager:
         if self.attempt is not None and dt > 0:
             self.attempt.elapsed_s += dt
         previous_position = self.player.position.copy()
+        if self.transition is not None:
+            self.transition.update(dt)
+            if self.transition.done:
+                self.transition = None
         self.current_scene.update(dt, pressed_keys)
         distance = self.player.position.distance_to(previous_position)
         actual_speed = distance / dt if dt > 0 else 0.0
@@ -199,6 +208,8 @@ class SceneManager:
 
     def render(self, surface: pygame.Surface) -> None:
         self.current_scene.render(surface)
+        if self.transition is not None:
+            self.transition.draw(surface)
         if self.urgency is not None:
             self.hud.draw(surface, self.urgency)
         if self.state is GameState.PAUSED:
@@ -255,6 +266,7 @@ class SceneManager:
         self.hallway_scene = HallwayScene(self, player, self.renderer)
         self.current_scene = self.hallway_scene
         self.return_position = None
+        self.transition = None
         if self.npc_traffic:
             self._start_npc_traffic()
         self.failure_reason = None
@@ -319,6 +331,7 @@ class SceneManager:
         self.player = None
         self.hallway_scene = None
         self.return_position = None
+        self.transition = None
         self.urgency = None
         self.mouse_position = (-1, -1)
         self.current_scene = StartScene(self)
@@ -343,10 +356,24 @@ class SceneManager:
             return Activity.WALKING
         return Activity.RUNNING
 
+    @property
+    def in_transition(self) -> bool:
+        return self.transition is not None
+
+    def walk_into_restroom(self, door: Door) -> None:
+        """The player walked into a hallway restroom door."""
+        if self.transition is None:
+            self.transition = FadeTransition(lambda: self.enter_restroom(door))
+
+    def walk_out_of_restroom(self) -> None:
+        """The player walked into the restroom exit."""
+        if self.transition is None:
+            self.transition = FadeTransition(self.return_to_hallway)
+
     def enter_restroom(self, door: Door) -> None:
         if self.player is None or self.hallway_scene is None:
             return
-        self.return_position = self.player.position.copy()
+        self.return_position = hallway_arrival_point(door, self.player.rect.size)
         try:
             restroom_map = self.RESTROOM_MAPS[door.destination]
         except KeyError:
@@ -481,6 +508,24 @@ def _ordinal(number: int) -> str:
     return f"{number}{suffix}"
 
 
+# Gap between a restroom door and the player arriving back in the hallway,
+# so the door does not send them straight back in.
+HALLWAY_ARRIVAL_GAP = 24
+
+
+def hallway_arrival_point(door: Door, size: tuple[int, int]) -> tuple[int, int]:
+    """Where the player stands on leaving a restroom: just outside its
+    hallway door, on the side facing the rest of the hallway."""
+    width, height = size
+    door_rect = pygame.Rect(door.rect)
+    if door_rect.centerx < HALLWAY_MAP.walkable_bounds[2] // 2:
+        x = door_rect.right + HALLWAY_ARRIVAL_GAP
+    else:
+        x = door_rect.left - HALLWAY_ARRIVAL_GAP - width
+    y = door_rect.centery - height // 2
+    return (x, y)
+
+
 def update_stall_doors(
     game_map: GameMap,
     dt: float,
@@ -586,15 +631,24 @@ class HallwayScene:
         event: pygame.event.Event,
         logical_mouse_position: tuple[int, int] | None = None,
     ) -> None:
-        if event.type == pygame.KEYDOWN and event.key == pygame.K_e:
-            door = self.nearby_door()
-            if door is not None:
-                self.manager.enter_restroom(door)
+        return
 
     def update(self, dt: float, pressed_keys: Sequence[bool]) -> None:
-        running = bool(pressed_keys[pygame.K_LSHIFT] or pressed_keys[pygame.K_RSHIFT])
-        self.player.update(dt, pressed_keys, self.game_map, running=running)
+        if not self.manager.in_transition:
+            running = bool(pressed_keys[pygame.K_LSHIFT] or pressed_keys[pygame.K_RSHIFT])
+            self.player.update(dt, pressed_keys, self.game_map, running=running)
         self.camera.follow(self.player.rect.centerx, dt)
+        if self.manager.in_transition:
+            return
+        door = self.touched_door()
+        if door is not None:
+            self.manager.walk_into_restroom(door)
+
+    def touched_door(self) -> Door | None:
+        for door in self.game_map.data.doors:
+            if self.player.rect.colliderect(door.rect):
+                return door
+        return None
 
     def render(self, surface: pygame.Surface) -> None:
         self.renderer.draw_hallway(surface, self.game_map, self.camera.x)
@@ -604,9 +658,6 @@ class HallwayScene:
                 self._draw_player(surface, offset)
             else:
                 self.renderer.draw_npc(surface, person.rect.move(offset, 0), person.gender)
-        door = self.nearby_door()
-        if door is not None:
-            self._draw_prompt(surface, f"E: Enter {door.label}")
 
     def draw_order(self) -> list:
         """Everyone in the hallway, farthest first: whoever stands lower on
@@ -622,20 +673,6 @@ class HallwayScene:
                 f"Class {self.player.class_number}", True, (25, 30, 35)
             )
             surface.blit(text, text.get_rect(midbottom=(rect.centerx, rect.top - 4)))
-
-    def nearby_door(self) -> Door | None:
-        center = pygame.Vector2(self.player.rect.center)
-        for door in self.game_map.data.doors:
-            if center.distance_to(door.rect_center) <= 78:
-                return door
-        return None
-
-    def _draw_prompt(self, surface: pygame.Surface, prompt: str) -> None:
-        text = self.renderer.font.render(prompt, True, (30, 30, 30))
-        box = text.get_rect(midbottom=(SCREEN_SIZE[0] // 2, SCREEN_SIZE[1] - 18)).inflate(24, 14)
-        pygame.draw.rect(surface, (245, 245, 235), box, border_radius=6)
-        pygame.draw.rect(surface, (65, 68, 74), box, 2, border_radius=6)
-        surface.blit(text, text.get_rect(center=box.center))
 
 
 class RestroomScene:
@@ -671,9 +708,6 @@ class RestroomScene:
             return
 
         if event.key == pygame.K_e:
-            if self.nearby_exit():
-                self.manager.return_to_hallway()
-                return
             own_stall = self.current_stall()
             if own_stall is not None:
                 # Inside a stall E means the toilet, never knocking.
@@ -717,8 +751,11 @@ class RestroomScene:
     def update(self, dt: float, pressed_keys: Sequence[bool]) -> None:
         if self.manager.state is not GameState.PLAYING:
             return
-        self.player.update(dt, pressed_keys, self.game_map)
-        self._report_door_contacts()
+        if not self.manager.in_transition:
+            self.player.update(dt, pressed_keys, self.game_map)
+            if self._touches_exit():
+                self.manager.walk_out_of_restroom()
+            self._report_door_contacts()
         for message in self.manager.take_player_notices(self.stall_manager.restroom_id):
             self._show_message(message)
         elapsed = max(0.0, dt)
@@ -771,8 +808,6 @@ class RestroomScene:
                 "  |  ".join(parts),
                 SCREEN_SIZE[1] - 14,
             )
-        elif self.nearby_exit():
-            self._draw_screen_message(surface, "E: Exit", SCREEN_SIZE[1] - 14)
         elif stall is not None:
             self._draw_screen_message(surface, "E: Knock", SCREEN_SIZE[1] - 14)
 
@@ -846,10 +881,9 @@ class RestroomScene:
         if message is not None:
             self._show_message(message)
 
-    def nearby_exit(self) -> bool:
-        center = pygame.Vector2(self.player.rect.center)
+    def _touches_exit(self) -> bool:
         return any(
-            center.distance_to(door.rect_center) <= 58
+            self.player.rect.colliderect(door.rect)
             for door in self.game_map.data.doors
         )
 

@@ -106,8 +106,8 @@ EXTERIOR_MAP = MapData(
     ),
     fixtures=(),
     doors=(
-        Door((440, 276, 60, 14), "mens", (388, 486), "Men's restroom"),
-        Door((610, 276, 60, 14), "womens", (388, 486), "Women's restroom"),
+        Door((440, 276, 60, 14), "mens", (388, 464), "Men's restroom"),
+        Door((610, 276, 60, 14), "womens", (388, 464), "Women's restroom"),
     ),
     spawn=(100, 300),
 )
@@ -231,7 +231,8 @@ MENS_RESTROOM_MAP = MapData(
         Fixture("sink", (235, 445, 55, 32), "Sink"),
     ),
     doors=(Door((340, 512, 120, 28), "exterior", (458, 286), "Exit"),),
-    spawn=(388, 486),
+    # The player appears here, a little above the exit (24 px clear of it).
+    spawn=(388, 464),
     stalls=_stall_configs("mens", 3),
     gender=Gender.MALE,
 )
@@ -248,7 +249,8 @@ WOMENS_RESTROOM_MAP = MapData(
         Fixture("sink", (235, 390, 55, 32), "Sink"),
     ),
     doors=(Door((340, 512, 120, 28), "exterior", (628, 286), "Exit"),),
-    spawn=(388, 486),
+    # The player appears here, a little above the exit (24 px clear of it).
+    spawn=(388, 464),
     stalls=_stall_configs("womens", 4),
     gender=Gender.FEMALE,
 )
