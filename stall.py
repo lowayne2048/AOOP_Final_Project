@@ -64,6 +64,7 @@ class ResultCode(Enum):
     STALL_OCCUPIED = auto()
     STALL_IN_USE = auto()
     STALL_NOT_MANAGED = auto()
+    WRONG_RESTROOM = auto()
     NPC_ALREADY_IN_STALL = auto()
     OCCUPANT_REQUIRED = auto()
     OCCUPANT_MISMATCH = auto()

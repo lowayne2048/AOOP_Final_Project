@@ -3,7 +3,7 @@ from math import cos, radians, sin
 import pytest
 
 from map_data import MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP
-from npc import NormalStudent
+from npc import MaleNormalStudent
 from stall import DoorState, LockState, ResultCode
 from stall_door import (
     DEFAULT_STALL_DOOR_SETTINGS,
@@ -217,7 +217,7 @@ def test_locked_door_rejects_open_and_auto_close_does_not_lock() -> None:
 
 
 def test_occupied_open_request_notifies_npc_once_for_the_animation() -> None:
-    class CountingStudent(NormalStudent):
+    class CountingStudent(MaleNormalStudent):
         def __init__(self) -> None:
             super().__init__("npc-door-count", "Counting student")
             self.open_count = 0

@@ -30,7 +30,7 @@ from map_data import (
     classroom_spawn,
 )
 from map_renderer import MapRenderer
-from npc import DelinquentStudent, LonerStudent, NormalStudent
+from npc import MaleDelinquentStudent, MaleNormalStudent
 from npc_traffic import RestroomTraffic
 from player import Player
 from stall import Availability, DoorState, LockState, ResultCode, Stall
@@ -413,12 +413,12 @@ class SceneManager:
     def _seed_debug_stalls(stall_manager: StallManager) -> None:
         if stall_manager.restroom_id == "mens":
             locked_stall = stall_manager.get_stall("mens-2")
-            locked_npc = NormalStudent("debug-mens-locked", "Locked occupant")
+            locked_npc = MaleNormalStudent("debug-mens-locked", "Locked occupant")
             stall_manager.enter_stall(locked_npc, locked_stall)
             locked_stall.lock_door()
 
             open_stall = stall_manager.get_stall("mens-3")
-            smoking_npc = DelinquentStudent(
+            smoking_npc = MaleDelinquentStudent(
                 "debug-mens-smoking",
                 "Smoking occupant",
                 behavior=SmokingBehavior(),

@@ -4,6 +4,7 @@ from collections.abc import Iterable, Mapping
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
+from gender import Gender
 from map_data import MapData, Point, StallConfig
 from stall import InteractionResult, ResultCode, Stall
 
@@ -12,8 +13,16 @@ if TYPE_CHECKING:
 
 
 class StallManager:
-    def __init__(self, restroom_id: str, configs: Iterable[StallConfig]) -> None:
+    def __init__(
+        self,
+        restroom_id: str,
+        configs: Iterable[StallConfig],
+        *,
+        gender: Gender | None = None,
+    ) -> None:
         self._restroom_id = restroom_id
+        # Only NPCs of this gender may enter; None places no restriction.
+        self._gender = gender
         self._stalls: dict[str, Stall] = {}
         for config in configs:
             if config.restroom_id != restroom_id:
@@ -31,6 +40,10 @@ class StallManager:
         return self._restroom_id
 
     @property
+    def gender(self) -> Gender | None:
+        return self._gender
+
+    @property
     def stalls(self) -> Mapping[str, Stall]:
         return self._stall_view
 
@@ -41,7 +54,7 @@ class StallManager:
         restroom_ids = {config.restroom_id for config in map_data.stalls}
         if len(restroom_ids) != 1:
             raise ValueError("A restroom map must contain stalls for exactly one restroom")
-        return cls(restroom_ids.pop(), map_data.stalls)
+        return cls(restroom_ids.pop(), map_data.stalls, gender=map_data.gender)
 
     def get_stall(self, stall_id: str) -> Stall:
         try:
@@ -55,6 +68,13 @@ class StallManager:
                 False,
                 ResultCode.STALL_NOT_MANAGED,
                 "此隔間不屬於目前的廁所。",
+                False,
+            )
+        if npc is not None and self._gender is not None and npc.gender != self._gender:
+            return InteractionResult(
+                False,
+                ResultCode.WRONG_RESTROOM,
+                "這間廁所不是給這個性別使用的。",
                 False,
             )
         return stall.set_occupant(npc)

@@ -4,6 +4,8 @@ from collections.abc import Iterable
 from random import Random
 from typing import TYPE_CHECKING
 
+from typing import ClassVar
+
 from behavior import (
     BehaviorContext,
     EatingBehavior,
@@ -11,6 +13,7 @@ from behavior import (
     NormalUseBehavior,
     SmokingBehavior,
 )
+from gender import Gender
 from stall import NPCReaction, NPCReactionCode
 
 if TYPE_CHECKING:
@@ -18,6 +21,10 @@ if TYPE_CHECKING:
 
 
 class NPC:
+    """Base of every NPC. Not created directly: an NPC always has a gender,
+    so build a MaleNPC / FemaleNPC or one of their personality subclasses."""
+
+    GENDER: ClassVar[Gender | None] = None
     DEFAULT_TRAITS: frozenset[str] = frozenset()
     PERSONALITY_REACTIONS: dict[str, NPCReaction] = {}
     KNOCK_PATIENCE_COST = 5.0
@@ -37,6 +44,10 @@ class NPC:
         behavior_context: BehaviorContext | None = None,
         traits: Iterable[str] = (),
     ) -> None:
+        if self.GENDER is None:
+            raise TypeError(
+                f"{type(self).__name__} has no gender; use a MaleNPC or FemaleNPC subclass"
+            )
         if not npc_id:
             raise ValueError("npc_id must not be empty")
         if patience < 0:
@@ -66,6 +77,11 @@ class NPC:
     @property
     def name(self) -> str:
         return self._name
+
+    @property
+    def gender(self) -> Gender:
+        assert self.GENDER is not None
+        return self.GENDER
 
     @property
     def patience(self) -> float:
@@ -171,11 +187,28 @@ class NPC:
         self._current_stall = stall
 
 
-class NormalStudent(NPC):
+class MaleNPC(NPC):
+    """A male student with no particular personality."""
+
+    GENDER = Gender.MALE
+
+
+class FemaleNPC(NPC):
+    """A female student with no particular personality."""
+
+    GENDER = Gender.FEMALE
+
+
+# Personalities. These are mixins holding only what a personality changes;
+# each concrete student below combines one with MaleNPC or FemaleNPC, so the
+# numbers live in one place and a gender-specific class can still override.
+
+
+class NormalPersonality:
     pass
 
 
-class DelinquentStudent(NPC):
+class DelinquentPersonality:
     DEFAULT_TRAITS = frozenset({"smoker"})
     SPECIAL_BEHAVIORS = ((SmokingBehavior, 0.5),)
     LOCK_CHANCE = 0.5
@@ -185,7 +218,7 @@ class DelinquentStudent(NPC):
     }
 
 
-class LonerStudent(NPC):
+class LonerPersonality:
     DEFAULT_TRAITS = frozenset({"eats_in_restroom"})
     SPECIAL_BEHAVIORS = ((EatingBehavior, 0.4),)
     LOCK_CHANCE = 0.95
@@ -193,3 +226,27 @@ class LonerStudent(NPC):
         "knock": NPCReaction(NPCReactionCode.ACKNOWLEDGED, "嗯。"),
         "door_opened": NPCReaction(NPCReactionCode.DISTURBED, "請先敲門。"),
     }
+
+
+class MaleNormalStudent(NormalPersonality, MaleNPC):
+    pass
+
+
+class MaleDelinquentStudent(DelinquentPersonality, MaleNPC):
+    pass
+
+
+class MaleLonerStudent(LonerPersonality, MaleNPC):
+    pass
+
+
+class FemaleNormalStudent(NormalPersonality, FemaleNPC):
+    pass
+
+
+class FemaleDelinquentStudent(DelinquentPersonality, FemaleNPC):
+    pass
+
+
+class FemaleLonerStudent(LonerPersonality, FemaleNPC):
+    pass

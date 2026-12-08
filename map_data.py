@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from typing import Literal
 
+from gender import Gender
+
 
 RectData = tuple[int, int, int, int]
 Point = tuple[int, int]
@@ -51,6 +53,8 @@ class MapData:
     doors: tuple[Door, ...]
     spawn: Point
     stalls: tuple[StallConfig, ...] = ()
+    # Who may use this restroom's stalls; None for maps that are not restrooms.
+    gender: Gender | None = None
 
 
 SCREEN_SIZE = (1280, 720)
@@ -207,6 +211,7 @@ MENS_RESTROOM_MAP = MapData(
     doors=(Door((340, 512, 120, 28), "exterior", (458, 286), "Exit"),),
     spawn=(388, 486),
     stalls=_stall_configs("mens", 3),
+    gender=Gender.MALE,
 )
 
 WOMENS_RESTROOM_MAP = MapData(
@@ -223,6 +228,7 @@ WOMENS_RESTROOM_MAP = MapData(
     doors=(Door((340, 512, 120, 28), "exterior", (628, 286), "Exit"),),
     spawn=(388, 486),
     stalls=_stall_configs("womens", 4),
+    gender=Gender.FEMALE,
 )
 
 MAPS = {

@@ -8,15 +8,15 @@ from behavior import (
     SmokingBehavior,
 )
 from map_data import MENS_RESTROOM_MAP
-from npc import DelinquentStudent, LonerStudent, NormalStudent, NPC
+from npc import MaleDelinquentStudent, MaleLonerStudent, MaleNormalStudent, NPC
 from stall import EventCode, NPCReaction, NPCReactionCode
 from stall_manager import StallManager
 
 
 def test_npc_types_have_identity_traits_and_current_behavior() -> None:
-    normal = NormalStudent("npc-normal", "Normal")
-    delinquent = DelinquentStudent("npc-delinquent", "Delinquent")
-    loner = LonerStudent("npc-loner", "Loner")
+    normal = MaleNormalStudent("npc-normal", "Normal")
+    delinquent = MaleDelinquentStudent("npc-delinquent", "Delinquent")
+    loner = MaleLonerStudent("npc-loner", "Loner")
 
     assert normal.npc_id == "npc-normal"
     assert normal.name == "Normal"
@@ -28,18 +28,18 @@ def test_npc_types_have_identity_traits_and_current_behavior() -> None:
 
 
 def test_npc_behaviors_produce_different_knock_and_door_reactions() -> None:
-    normal = NormalStudent(
+    normal = MaleNormalStudent(
         "npc-normal",
         "Normal",
         behavior=NormalUseBehavior(),
     )
-    delinquent = DelinquentStudent(
+    delinquent = MaleDelinquentStudent(
         "npc-delinquent",
         "Delinquent",
         behavior=SmokingBehavior(),
         behavior_context={"smoking_allowed": True},
     )
-    loner = LonerStudent(
+    loner = MaleLonerStudent(
         "npc-loner",
         "Loner",
         behavior=EatingBehavior(),
@@ -64,8 +64,8 @@ def test_npc_behaviors_produce_different_knock_and_door_reactions() -> None:
 
 
 def test_special_behavior_requires_npc_traits_and_context() -> None:
-    delinquent = DelinquentStudent("npc-delinquent", "Delinquent")
-    loner = LonerStudent("npc-loner", "Loner")
+    delinquent = MaleDelinquentStudent("npc-delinquent", "Delinquent")
+    loner = MaleLonerStudent("npc-loner", "Loner")
     smoking = SmokingBehavior()
     eating = EatingBehavior()
 
@@ -86,13 +86,13 @@ def test_special_behavior_requires_npc_traits_and_context() -> None:
 
 def test_same_normal_behavior_keeps_npc_personality_differences() -> None:
     students = (
-        NormalStudent("npc-normal", "Normal", behavior=NormalUseBehavior()),
-        DelinquentStudent(
+        MaleNormalStudent("npc-normal", "Normal", behavior=NormalUseBehavior()),
+        MaleDelinquentStudent(
             "npc-delinquent",
             "Delinquent",
             behavior=NormalUseBehavior(),
         ),
-        LonerStudent("npc-loner", "Loner", behavior=NormalUseBehavior()),
+        MaleLonerStudent("npc-loner", "Loner", behavior=NormalUseBehavior()),
     )
 
     knock_reactions = [student.on_knock() for student in students]
@@ -104,13 +104,13 @@ def test_same_normal_behavior_keeps_npc_personality_differences() -> None:
 
 def test_constructor_rejects_special_behavior_without_start_context() -> None:
     with pytest.raises(ValueError, match="cannot start"):
-        DelinquentStudent(
+        MaleDelinquentStudent(
             "npc-delinquent",
             "Delinquent",
             behavior=SmokingBehavior(),
         )
 
-    npc = DelinquentStudent(
+    npc = MaleDelinquentStudent(
         "npc-delinquent",
         "Delinquent",
         behavior=SmokingBehavior(),
@@ -122,7 +122,7 @@ def test_constructor_rejects_special_behavior_without_start_context() -> None:
 def test_stall_knocks_reduce_patience_without_ending_occupancy() -> None:
     manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
     stall = next(iter(manager.stalls.values()))
-    npc = NormalStudent("npc-patient", "Patient", patience=7)
+    npc = MaleNormalStudent("npc-patient", "Patient", patience=7)
     manager.enter_stall(npc, stall)
 
     stall.knock()
@@ -173,7 +173,7 @@ class RecordingBehavior(NPCBehavior):
 
 
 def test_behavior_lifecycle_hooks_and_current_behavior_switch() -> None:
-    npc = NormalStudent("npc-lifecycle", "Lifecycle")
+    npc = MaleNormalStudent("npc-lifecycle", "Lifecycle")
     behavior = RecordingBehavior()
 
     assert npc.change_behavior(behavior, {"allowed": False}) is False
@@ -202,7 +202,7 @@ def test_behavior_lifecycle_hooks_and_current_behavior_switch() -> None:
 def test_constructor_validates_and_starts_injected_behavior() -> None:
     rejected_behavior = RecordingBehavior()
     with pytest.raises(ValueError, match="cannot start"):
-        NormalStudent(
+        MaleNormalStudent(
             "npc-rejected",
             "Rejected",
             behavior=rejected_behavior,
@@ -211,7 +211,7 @@ def test_constructor_validates_and_starts_injected_behavior() -> None:
     assert rejected_behavior.calls == ["can_start"]
 
     accepted_behavior = RecordingBehavior()
-    npc = NormalStudent(
+    npc = MaleNormalStudent(
         "npc-accepted",
         "Accepted",
         behavior=accepted_behavior,

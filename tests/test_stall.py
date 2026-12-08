@@ -4,7 +4,7 @@ import pytest
 
 from behavior import EatingBehavior, SmokingBehavior
 from map_data import MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP
-from npc import DelinquentStudent, LonerStudent, NPC
+from npc import MaleDelinquentStudent, MaleLonerStudent, MaleNPC
 from stall import (
     Availability,
     DoorState,
@@ -31,7 +31,7 @@ def test_restroom_stall_counts_and_ids_are_unique(map_data, expected_count) -> N
 def test_occupancy_and_lock_state_are_independent() -> None:
     manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
     first, second = list(manager.stalls.values())[:2]
-    occupant = NPC("npc-first", "First occupant")
+    occupant = MaleNPC("npc-first", "First occupant")
 
     first.set_occupant(occupant)
     assert first.occupant is occupant
@@ -67,7 +67,7 @@ def test_unlocked_closed_door_can_be_pulled() -> None:
 def test_occupied_unlocked_door_can_be_pulled_without_clearing_occupant() -> None:
     manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
     stall = next(iter(manager.stalls.values()))
-    occupant = NPC("npc-door", "Door occupant")
+    occupant = MaleNPC("npc-door", "Door occupant")
     manager.enter_stall(occupant, stall)
 
     result = stall.pull_door()
@@ -167,8 +167,8 @@ def test_duplicate_stall_ids_are_rejected() -> None:
 
 def test_occupied_stall_cannot_overwrite_its_npc() -> None:
     stall = next(iter(StallManager.from_map_data(MENS_RESTROOM_MAP).stalls.values()))
-    original = NPC("npc-original", "Original")
-    replacement = NPC("npc-replacement", "Replacement")
+    original = MaleNPC("npc-original", "Original")
+    replacement = MaleNPC("npc-replacement", "Replacement")
     stall.set_occupant(original)
 
     result = stall.set_occupant(replacement)
@@ -193,7 +193,7 @@ def test_none_cannot_be_assigned_as_an_occupant() -> None:
 def test_npc_cannot_enter_two_stalls_at_once() -> None:
     manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
     first, second = list(manager.stalls.values())[:2]
-    npc = NPC("npc-one-stall", "One-stall NPC")
+    npc = MaleNPC("npc-one-stall", "One-stall NPC")
 
     assert manager.enter_stall(npc, first).success
     result = manager.enter_stall(npc, second)
@@ -208,7 +208,7 @@ def test_npc_cannot_enter_two_stalls_at_once() -> None:
 def test_manager_entry_keeps_npc_and_stall_relationships_consistent() -> None:
     manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
     stall = next(iter(manager.stalls.values()))
-    npc = NPC("npc-managed", "Managed NPC")
+    npc = MaleNPC("npc-managed", "Managed NPC")
 
     result = manager.enter_stall(npc, stall)
 
@@ -227,7 +227,7 @@ def test_unavailable_stalls_reject_npc_entry_without_mutating_either_side(
 ) -> None:
     manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
     stall = next(iter(manager.stalls.values()))
-    npc = NPC("npc-rejected", "Rejected")
+    npc = MaleNPC("npc-rejected", "Rejected")
     stall.set_availability(availability)
 
     result = manager.enter_stall(npc, stall)
@@ -241,7 +241,7 @@ def test_unavailable_stalls_reject_npc_entry_without_mutating_either_side(
 def test_locked_door_does_not_prevent_occupancy() -> None:
     manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
     stall = next(iter(manager.stalls.values()))
-    npc = NPC("npc-locked", "Locked-door occupant")
+    npc = MaleNPC("npc-locked", "Locked-door occupant")
     stall.lock_door()
 
     result = manager.enter_stall(npc, stall)
@@ -255,7 +255,7 @@ def test_locked_door_does_not_prevent_occupancy() -> None:
 def test_manager_leave_clears_both_sides_of_the_relationship() -> None:
     manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
     stall = next(iter(manager.stalls.values()))
-    npc = NPC("npc-leaving", "Leaving NPC")
+    npc = MaleNPC("npc-leaving", "Leaving NPC")
     manager.enter_stall(npc, stall)
 
     result = manager.leave_stall(npc, stall)
@@ -269,8 +269,8 @@ def test_manager_leave_clears_both_sides_of_the_relationship() -> None:
 def test_failed_entry_does_not_leave_relationships_inconsistent() -> None:
     manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
     first, second = list(manager.stalls.values())[:2]
-    existing_npc = NPC("npc-existing", "Existing")
-    rejected_npc = NPC("npc-rejected", "Rejected")
+    existing_npc = MaleNPC("npc-existing", "Existing")
+    rejected_npc = MaleNPC("npc-rejected", "Rejected")
     manager.enter_stall(existing_npc, first)
 
     result = manager.enter_stall(rejected_npc, first)
@@ -286,13 +286,13 @@ def test_failed_entry_does_not_leave_relationships_inconsistent() -> None:
 def test_npc_behaviors_produce_distinct_knock_reactions_and_event_codes() -> None:
     manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
     first, second = list(manager.stalls.values())[:2]
-    delinquent = DelinquentStudent(
+    delinquent = MaleDelinquentStudent(
         "npc-delinquent",
         "Delinquent",
         behavior=SmokingBehavior(),
         behavior_context={"smoking_allowed": True},
     )
-    loner = LonerStudent(
+    loner = MaleLonerStudent(
         "npc-loner",
         "Loner",
         behavior=EatingBehavior(),
@@ -318,7 +318,7 @@ def test_npc_behaviors_produce_distinct_knock_reactions_and_event_codes() -> Non
 def test_opening_occupied_unlocked_stall_notifies_npc_and_keeps_occupant() -> None:
     manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
     stall = next(iter(manager.stalls.values()))
-    npc = DelinquentStudent(
+    npc = MaleDelinquentStudent(
         "npc-smoking",
         "Smoking NPC",
         behavior=SmokingBehavior(),

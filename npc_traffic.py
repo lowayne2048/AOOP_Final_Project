@@ -14,7 +14,16 @@ from itertools import count
 from random import Random
 from types import MappingProxyType
 
-from npc import NPC, DelinquentStudent, LonerStudent, NormalStudent
+from gender import Gender
+from npc import (
+    NPC,
+    FemaleDelinquentStudent,
+    FemaleLonerStudent,
+    FemaleNormalStudent,
+    MaleDelinquentStudent,
+    MaleLonerStudent,
+    MaleNormalStudent,
+)
 from stall import Availability, DoorState, LockState, Stall
 from stall_manager import StallManager
 
@@ -25,6 +34,23 @@ def _default_behavior_context() -> Mapping[str, object]:
     return MappingProxyType({"smoking_allowed": True, "eating_allowed": True})
 
 
+def _default_npc_types() -> Mapping[Gender, tuple[tuple[type[NPC], float], ...]]:
+    return MappingProxyType(
+        {
+            Gender.MALE: (
+                (MaleNormalStudent, 0.7),
+                (MaleDelinquentStudent, 0.2),
+                (MaleLonerStudent, 0.1),
+            ),
+            Gender.FEMALE: (
+                (FemaleNormalStudent, 0.7),
+                (FemaleDelinquentStudent, 0.2),
+                (FemaleLonerStudent, 0.1),
+            ),
+        }
+    )
+
+
 @dataclass(frozen=True)
 class TrafficSettings:
     # Seconds between one NPC arriving and the next one trying to.
@@ -33,10 +59,9 @@ class TrafficSettings:
     initial_occupancy: tuple[float, float] = (0.5, 0.7)
     # For NPCs already inside at the start: share of their stay still left.
     initial_remaining_share: tuple[float, float] = (0.1, 1.0)
-    npc_types: tuple[tuple[type[NPC], float], ...] = (
-        (NormalStudent, 0.7),
-        (DelinquentStudent, 0.2),
-        (LonerStudent, 0.1),
+    # Which NPCs arrive, by the gender of the restroom, with their weights.
+    npc_types: Mapping[Gender, tuple[tuple[type[NPC], float], ...]] = field(
+        default_factory=_default_npc_types,
     )
     behavior_context: Mapping[str, object] = field(
         default_factory=_default_behavior_context,
@@ -49,8 +74,14 @@ class TrafficSettings:
                 raise ValueError(f"{name} must be an ordered, non-negative range")
         if self.initial_occupancy[1] > 1 or self.initial_remaining_share[1] > 1:
             raise ValueError("shares must not exceed 1")
-        if not self.npc_types or any(weight <= 0 for _, weight in self.npc_types):
-            raise ValueError("npc_types needs at least one positive weight")
+        for gender, types in self.npc_types.items():
+            if not types or any(weight <= 0 for _, weight in types):
+                raise ValueError(f"npc_types[{gender}] needs at least one positive weight")
+            for npc_type, _ in types:
+                if npc_type.GENDER is not gender:
+                    raise ValueError(
+                        f"{npc_type.__name__} cannot be listed under {gender} npc_types"
+                    )
 
 
 DEFAULT_TRAFFIC_SETTINGS = TrafficSettings()
@@ -65,7 +96,13 @@ class RestroomTraffic:
         rng: Random,
         settings: TrafficSettings = DEFAULT_TRAFFIC_SETTINGS,
     ) -> None:
+        gender = stall_manager.gender
+        if gender is None or gender not in settings.npc_types:
+            raise ValueError(
+                f"Restroom {stall_manager.restroom_id!r} needs a gender with npc_types"
+            )
         self._stall_manager = stall_manager
+        self._npc_types = settings.npc_types[gender]
         self._rng = rng
         self._settings = settings
         self._ids = count(1)
@@ -165,8 +202,8 @@ class RestroomTraffic:
         stall.pull_door()
 
     def _pick_npc_type(self) -> type[NPC]:
-        types = [npc_type for npc_type, _ in self._settings.npc_types]
-        weights = [weight for _, weight in self._settings.npc_types]
+        types = [npc_type for npc_type, _ in self._npc_types]
+        weights = [weight for _, weight in self._npc_types]
         return self._rng.choices(types, weights)[0]
 
     def _draw_arrival_interval(self) -> float:

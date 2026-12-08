@@ -8,7 +8,7 @@ import pytest
 from behavior import EatingBehavior, NormalUseBehavior, SmokingBehavior
 from map_data import HALLWAY_MAP, MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP
 from map_renderer import MapRenderer
-from npc import DelinquentStudent, LonerStudent, NormalStudent
+from npc import MaleDelinquentStudent, MaleLonerStudent, MaleNormalStudent
 from npc_traffic import RestroomTraffic, TrafficSettings
 from game_session import FailureReason
 from scenes import GameState, RestroomScene, SceneManager
@@ -77,7 +77,7 @@ def _assert_consistent(stall_manager: StallManager) -> None:
     ],
 )
 def test_behavior_decides_how_long_the_npc_stays(behavior, low, high) -> None:
-    npc = NormalStudent("npc", "Someone")
+    npc = MaleNormalStudent("npc", "Someone")
     rng = Random(7)
 
     durations = [behavior.get_duration(npc, rng) for _ in range(200)]
@@ -86,14 +86,14 @@ def test_behavior_decides_how_long_the_npc_stays(behavior, low, high) -> None:
 
 
 def test_normal_student_only_ever_uses_the_toilet() -> None:
-    npc = NormalStudent("npc", "Someone")
+    npc = MaleNormalStudent("npc", "Someone")
 
     assert isinstance(npc.choose_behavior(ALLOWED, FixedRandom(0.0)), NormalUseBehavior)
 
 
 @pytest.mark.parametrize(
     ("npc_type", "special"),
-    [(DelinquentStudent, SmokingBehavior), (LonerStudent, EatingBehavior)],
+    [(MaleDelinquentStudent, SmokingBehavior), (MaleLonerStudent, EatingBehavior)],
 )
 def test_special_behavior_comes_from_the_npc_and_context(npc_type, special) -> None:
     npc = npc_type("npc", "Someone")
@@ -106,7 +106,7 @@ def test_special_behavior_comes_from_the_npc_and_context(npc_type, special) -> N
 
 @pytest.mark.parametrize(
     ("npc_type", "chance"),
-    [(NormalStudent, 0.8), (DelinquentStudent, 0.5), (LonerStudent, 0.95)],
+    [(MaleNormalStudent, 0.8), (MaleDelinquentStudent, 0.5), (MaleLonerStudent, 0.95)],
 )
 def test_lock_chance_depends_on_the_npc_type(npc_type, chance) -> None:
     npc = npc_type("npc", "Someone")
@@ -116,7 +116,7 @@ def test_lock_chance_depends_on_the_npc_type(npc_type, chance) -> None:
 
 
 def test_use_timer_counts_down_with_behavior_updates() -> None:
-    npc = NormalStudent("npc", "Someone")
+    npc = MaleNormalStudent("npc", "Someone")
     assert npc.remaining_use_s is None
     assert not npc.is_done_using
 

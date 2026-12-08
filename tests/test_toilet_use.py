@@ -7,7 +7,7 @@ from game_session import FailureReason
 from hud import GameOverAction
 from map_data import HALLWAY_MAP, MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP
 from map_renderer import MapRenderer
-from npc import NormalStudent
+from npc import MaleNormalStudent
 from scenes import GameState, RestroomScene, SceneManager
 from stall import Availability, LockState, ResultCode
 from stall_manager import StallManager
@@ -124,7 +124,7 @@ def test_use_requires_an_available_stall(availability: Availability) -> None:
 
 def test_use_requires_no_one_else_inside() -> None:
     stall, by_toilet = _ready_stall()
-    stall.set_occupant(NormalStudent("npc-in", "Already here"))
+    stall.set_occupant(MaleNormalStudent("npc-in", "Already here"))
     stall.lock_door()
 
     result = stall.check_player_use(by_toilet)

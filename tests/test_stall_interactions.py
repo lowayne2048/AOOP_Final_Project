@@ -10,7 +10,7 @@ from map_data import (
     WOMENS_RESTROOM_MAP,
 )
 from map_renderer import MapRenderer
-from npc import DelinquentStudent, NormalStudent
+from npc import FemaleNormalStudent, MaleDelinquentStudent, MaleNormalStudent
 from player import Player
 from scenes import GameState, RestroomScene, SceneManager
 from stall import Availability, DoorState, EventCode, LockState
@@ -118,8 +118,8 @@ def test_e_knocks_only_the_nearest_stall() -> None:
     manager = _create_manager()
     manager.start_game("female")
     scene = _enter_restroom(manager, "womens")
-    npc1 = NormalStudent("npc-w1", "First")
-    npc2 = NormalStudent("npc-w2", "Second")
+    npc1 = FemaleNormalStudent("npc-w1", "First")
+    npc2 = FemaleNormalStudent("npc-w2", "Second")
     first = scene.stall_manager.get_stall("womens-1")
     second = scene.stall_manager.get_stall("womens-2")
     scene.stall_manager.enter_stall(npc1, first)
@@ -222,7 +222,7 @@ def test_occupied_door_notifies_npc_then_closes_without_clearing_occupant() -> N
     manager.start_game("male")
     scene = _enter_restroom(manager, "mens")
     stall = scene.stall_manager.get_stall("mens-1")
-    npc = DelinquentStudent(
+    npc = MaleDelinquentStudent(
         "npc-smoker",
         "Smoker",
         behavior=SmokingBehavior(),
@@ -253,7 +253,7 @@ def test_occupied_door_close_waits_until_player_clears_doorway() -> None:
     manager.start_game("male")
     scene = _enter_restroom(manager, "mens")
     stall = scene.stall_manager.get_stall("mens-1")
-    npc = NormalStudent("npc-doorway", "Occupant")
+    npc = MaleNormalStudent("npc-doorway", "Occupant")
     scene.stall_manager.enter_stall(npc, stall)
     _position_at_interaction_point(manager.player, stall.interaction_point)
     scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_f}))
@@ -350,7 +350,7 @@ def test_status_markers_are_visible_and_driven_by_stall_model(
 def test_renderer_draws_behavior_clues_from_occupant() -> None:
     stall_manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
     stall = stall_manager.get_stall("mens-1")
-    npc = DelinquentStudent(
+    npc = MaleDelinquentStudent(
         "npc-smoke",
         "Smoker",
         behavior=SmokingBehavior(),
@@ -449,7 +449,7 @@ def test_pause_and_game_over_block_restroom_interactions_and_freeze_messages() -
     manager.start_game("male")
     scene = _enter_restroom(manager, "mens")
     stall = scene.stall_manager.get_stall("mens-1")
-    npc = NormalStudent("npc-state", "State")
+    npc = MaleNormalStudent("npc-state", "State")
     scene.stall_manager.enter_stall(npc, stall)
     _position_at_interaction_point(manager.player, stall.interaction_point)
     manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_f}))
