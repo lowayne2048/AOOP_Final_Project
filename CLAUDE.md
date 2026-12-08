@@ -1,0 +1,54 @@
+# CLAUDE.md
+
+AOOP 期末專題《等廁所模擬器》（Toilet Waiting Simulator）。Python 3.12、Pygame 2.6.1、pytest，開發環境 WSL。
+Repository：lowayne2048/AOOP_Final_Project，分支 main。
+
+新對話開始時先讀 `NOTES.md`（進度、待辦、已知問題）。`docs/AI_PROJECT_RULES.md` 是同一套規則的完整說明（含遊戲設計原則），與本檔保持一致。規則變更時兩者一起更新。
+
+## 回覆方式
+
+- 繁體中文，專業、直接、精簡，不用 emoji。
+- 使用者熟悉遊戲構想，Git／WSL／程式細節需要時再具體說明。
+
+## 工作流程（必須遵守）
+
+1. 每個階段：先提出具體計畫 → 使用者確認 → 實作 → 跑完整 pytest → 回報。
+2. 回報內容：改動檔案、測試結果、手動驗證步驟、`git status`、未解決問題。
+3. 使用者手動測試，回覆沒問題後，由 Claude 選擇性 `git add`（只加該階段的檔案，不用 `git add .`）、commit、push origin main，不必再問。
+4. 使用者確認前不 commit、不 push。先看 `git status`／`git log`，使用者可能已自行提交。
+5. 禁止 `git reset --hard`、`git restore` 等會覆蓋修改的指令。
+6. 不為了讓測試通過而刪測試。若規格改變導致測試要改，回報中逐一列出修改／移除的測試。
+7. 只做當前階段；發現其他 bug 先回報，不順手修。
+8. Commit 訊息用 conventional 格式（`feat:`、`fix:`、`refactor:`、`docs:`、`test:`），結尾加：
+   `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`
+9. 階段編號：如 `06C-2`，數字是 commit 邊界，`.1` 等小數是該階段的補丁。
+
+## 指令
+
+- 測試：`.venv/bin/python -m pytest -q`（系統沒有 `python` 指令；全套約 30 秒）
+- 執行：`.venv/bin/python main.py`
+
+## 架構
+
+| 檔案 | 內容 |
+|---|---|
+| `main.py`、`game.py` | 進入點、視窗、主迴圈 |
+| `scenes.py` | `SceneManager`（場景、過場、每局狀態、NPC 更新、`bodies()`）、`HallwayScene`、`RestroomScene` |
+| `transition.py` | `Transition` 基底（中點呼叫 `on_switch`）、`FadeTransition`（0.5 秒）。過場中玩家輸入被擋，其餘照常運作 |
+| `map_data.py` | 所有座標常數：走廊、教室門、廁所、隔間、NPC 走道與排隊位置 |
+| `game_map.py`、`map_renderer.py`、`camera.py` | 地圖碰撞、繪圖、走廊鏡頭 |
+| `player.py` | 玩家移動、推門、被 NPC 擋（`obstacles`） |
+| `collision.py` | `Bodies`：每幀建一次的角色碰撞快照（`blocker`、`ahead`、`path_clear`、`is_free`、`velocity_of`） |
+| `npc.py`、`gender.py`、`behavior.py` | NPC → MaleNPC/FemaleNPC → 個性（Normal、Delinquent、Loner）；隔間內行為（一般、抽菸、吃東西）；台詞 |
+| `npc_traffic.py` | `NPCTrip`（走路、前瞻繞行、讓路、穿過保險）、`RestroomTraffic`（出發、選隔間、推門、排隊、使用、離開） |
+| `stall.py`、`stall_door.py`、`stall_manager.py`、`stall_queue.py` | 隔間狀態、旋轉門物理、隔間管理、每間 FIFO 隊伍 |
+| `urgency.py`、`hud.py`、`game_session.py` | 便意、介面、角色與每局紀錄 |
+| `tests/` | pytest，約 440 個測試 |
+
+## 實作慣例與陷阱
+
+- 亂數有種子，測試依賴抽取順序。改 NPC 生成或行程時不可改變 RNG 抽取順序（例如教室門口被擋時，NPC 在教室裡等，location 為 None，而不是延後抽籤）。
+- 碰撞的脫困規則：已重疊的角色可以往遠離方向移動，不會被鎖死。
+- NPC 的穿過保險（卡 1.5 秒）永遠不穿過玩家；排隊移動與走廊排隊時關閉。
+- 測試中若要讓 NPC 被擋住，讓擋路者站在 NPC 的目標點上，或用 `may_detour=False`，否則 NPC 會繞過去。
+- 走廊與廁所的座標、走道、排隊位置集中在 `map_data.py`，不要在其他檔案寫死數字。
