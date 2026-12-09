@@ -124,6 +124,20 @@ def test_bodies_report_who_is_in_the_way() -> None:
     assert bodies.blocker(mover, previous.move(8, 0), previous, ignore_npcs=True) is PLAYER
 
 
+def test_someone_a_body_width_to_the_side_is_not_in_the_way() -> None:
+    # 07B-3a.1: walking up the up aisle past the head of a line, exactly a
+    # body's width to the side. The heading is a hair off straight up
+    # (rounding), which must not make the head of the line count as ahead.
+    head = _npc("mens", (380, 412))
+    here = pygame.Vector2(404, 426.3734336166749)
+    walker = _npc("mens", tuple(here))
+    to_target = pygame.Vector2(404, 303) - here
+    heading = to_target / to_target.length()
+    assert heading.y != -1.0  # the rounding this is about
+
+    assert _bodies([head, walker]).ahead(walker, heading, 72) is None
+
+
 def test_bodies_let_someone_already_overlapping_step_away() -> None:
     mover = _npc("mens", (400, 300))
     other = _npc("mens", (410, 300))

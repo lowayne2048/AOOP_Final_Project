@@ -41,7 +41,10 @@ from map_data import (
     RESTROOM_NPC_LANE_HALF_WIDTH,
     RESTROOM_NPC_UP_X,
     STALL_QUEUE_APPROACH_OFFSET,
+    STALL_QUEUE_FRONT_X,
     STALL_QUEUE_SPACING,
+    STALL_WALL_THICKNESS,
+    STALL_WALL_X,
     Point,
     classroom_door_x,
     classroom_doors_x,
@@ -74,6 +77,14 @@ LINE_GAP_HOLD_S = 3.0
 # in (the doors are wide).
 DOOR_RETHINK_AFTER_S = 0.5
 CLASSROOM_DOOR_REACH = NPC.SIZE + 2
+# 07B-3a.1: held up this long in front of a stall door (no way past there),
+# an NPC goes round that stall's line: across it at the first free place,
+# at most this many places behind a full line. Before PASS_THROUGH_AFTER_S,
+# so it goes round before it would push through anyone.
+ROW_DETOUR_AFTER_S = 1.0
+# Pixels stepped back off the one in the way before going round.
+ROW_STEP_BACK = 2
+ROW_CROSSING_TRIES = 3
 
 
 @dataclass
@@ -345,6 +356,7 @@ class RestroomTraffic:
             self.pass_throughs += walker.pass_throughs - before
             self._ask_player_to_step_aside(trip)
             self._get_past_a_line(trip)
+            self._get_past_a_blocked_row(trip)
         self._close_gaps(dt)
 
         self._elapsed_s += dt
@@ -406,6 +418,81 @@ class RestroomTraffic:
                 self._through_a_gap(trip, line, walker.blocked_by, my_side, to_side)
         elif not self._through_a_gap(trip, line, walker.blocked_by, my_side, to_side):
             self._round_the_tail(trip, line, my_side, to_side)
+
+    def _get_past_a_blocked_row(self, trip: NPCTrip) -> None:
+        """Held up for a while by someone standing in front of a stall door
+        (07B-3a.1): no way past there, so go round behind that stall's line
+        instead, the same way as round the tail of a line.
+
+        Only for getting past that row (going up or down the aisles), and
+        only along a way clear of walls, fixtures and people; otherwise wait.
+        """
+        walker = trip.walker
+        bodies = self._bodies
+        blocker = walker.blocked_by
+        if (
+            bodies is None
+            or blocker is None
+            or walker.blocked_s < ROW_DETOUR_AFTER_S
+            or walker.detour
+            or not walker.waypoints
+            or trip.npc.location != self.restroom_id
+            or trip.phase not in (TripPhase.QUEUED, TripPhase.TO_STALL, TripPhase.TO_EXIT)
+            or bodies.velocity_of(blocker).length_squared() >= 1
+            or self._line_standing_in(blocker) is not None
+        ):
+            return
+        line = self._row_blocked_by(blocker)
+        if line is None:
+            return
+        npc = trip.npc
+        _, line_y = line.stall.interaction_point
+        here = pygame.Vector2(npc.position)
+        goal_y = walker.waypoints[-1][1]
+        if abs(goal_y - line_y) < NPC.SIZE:
+            # Going to that row itself (its door, say): nothing to get past.
+            return
+        to_side = 1 if goal_y > line_y else -1
+        if (here.y - line_y) * to_side >= NPC.SIZE / 2:
+            # Already past the row.
+            return
+        my_side = -to_side
+        # Off to the side from where it stands when that is clear of the row
+        # already (a step back first, off whoever it is up against),
+        # otherwise from just this side of the row.
+        beside_y = line_y + my_side * STALL_QUEUE_APPROACH_OFFSET
+        if (here.y - line_y) * my_side >= STALL_QUEUE_APPROACH_OFFSET:
+            beside_y = here.y + my_side * ROW_STEP_BACK
+        # Across at the first place along the line from its head that nobody
+        # stands in (a place someone in it is not at, or behind its last
+        # one), as far as a few places behind the line.
+        far_y = line_y + to_side * STALL_QUEUE_APPROACH_OFFSET
+        places = line.capacity + ROW_CROSSING_TRIES
+        for place in range(places):
+            x = STALL_QUEUE_FRONT_X - place * STALL_QUEUE_SPACING
+            route = _without_repeats([(here.x, beside_y), (x, beside_y), (x, far_y)])
+            if bodies.path_clear(npc, [here, *map(pygame.Vector2, route)]):
+                walker.detour = route
+                return
+
+    def _row_blocked_by(self, blocker: object) -> StallQueue | None:
+        """The stall line whose door front ``blocker`` stands in: level with
+        the line, between its head and the stall door."""
+        if blocker is PLAYER:
+            if self._bodies is None:
+                return None
+            rect = self._bodies.player_rect_at(self.restroom_id)
+            if rect is None:
+                return None
+            x, y = rect.center
+        else:
+            assert isinstance(blocker, NPC)
+            x, y = blocker.position
+        for line in self._queues.values():
+            head_x, line_y = line.spot(0)
+            if abs(y - line_y) < NPC.SIZE and head_x + NPC.SIZE / 2 <= x < STALL_WALL_X:
+                return line
+        return None
 
     def _line_standing_in(self, npc: object) -> StallQueue | None:
         """The line ``npc`` stands in: at its place, or stepping into it
@@ -817,11 +904,20 @@ class RestroomTraffic:
         stall = queue.stall
         index = queue.position_of(trip.npc)
         assert index is not None
-        if (
+        its_turn = (
             index == 0
             and stall not in set(self._claimed())
             and self._still_free(stall, is_reserved)
-        ):
+        )
+        if its_turn and self._player_at_door_front(queue):
+            # 07B-3a.1: the player (just out of the stall, say) still stands
+            # between the line and the door: wait in line until they move,
+            # asking them once.
+            self._wait_for_player(trip, dt)
+            its_turn = False
+        else:
+            trip.waiting_for_player_s = 0.0
+        if its_turn:
             # Its turn (even if it is still on its way to the line): leave
             # the line and go to the door.
             queue.remove(trip.npc)
@@ -851,6 +947,26 @@ class RestroomTraffic:
             may_pass_through=False,
             may_detour=False,
         )
+
+    def _player_at_door_front(self, queue: StallQueue) -> bool:
+        """Whether the player stands on the way from the head of ``queue``
+        to its stall door: anywhere from that place to the doorway."""
+        if self._bodies is None:
+            return False
+        player = self._bodies.player_rect_at(self.restroom_id)
+        if player is None:
+            return False
+        head_x, line_y = queue.spot(0)
+        left = round(head_x) - NPC.SIZE // 2
+        right = STALL_WALL_X + STALL_WALL_THICKNESS
+        front = pygame.Rect(left, round(line_y) - NPC.SIZE // 2, right - left, NPC.SIZE)
+        return front.colliderect(player)
+
+    def _wait_for_player(self, trip: NPCTrip, dt: float) -> None:
+        before = trip.waiting_for_player_s
+        trip.waiting_for_player_s += dt
+        if before < EXCUSE_AFTER_S <= trip.waiting_for_player_s:
+            self._player_notices.append(trip.npc.EXCUSE_LINE)
 
     def _reach_door(self, trip: NPCTrip, is_reserved: StallFilter) -> None:
         stall = trip.stall

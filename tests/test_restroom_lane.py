@@ -27,7 +27,12 @@ from npc import MaleNormalStudent
 from player import Player
 from npc_trip import NPCTrip, TripPhase
 from npc_walker import held_up_by_player
-from restroom_traffic import HALLWAY, LINE_PASS_AFTER_S, RestroomTraffic
+from restroom_traffic import (
+    HALLWAY,
+    LINE_PASS_AFTER_S,
+    ROW_DETOUR_AFTER_S,
+    RestroomTraffic,
+)
 from traffic_settings import TrafficSettings
 from scenes import SceneManager, update_stall_doors
 from stall import Availability
@@ -556,6 +561,196 @@ def test_line_with_a_wall_behind_it_does_not_step_back() -> None:
 
     assert queue.gap_before is None
     assert crosser.walker.detour == []
+
+
+# --- 07B-3a.1: the player at a stall door, and rows with both aisles blocked --
+
+
+def _head_of_free_stall_line(traffic: RestroomTraffic, stall_id: str) -> NPCTrip:
+    """An NPC at the head of a stall's line, the stall just come free."""
+    queue = traffic.queue_for(traffic.stall_manager.get_stall(stall_id))
+    head = _new_trip(traffic, queue.spot(0), TripPhase.QUEUED)
+    queue.join(head.npc)
+    head.queue = queue
+    return head
+
+
+def test_head_of_the_line_waits_for_the_player_to_leave_the_door() -> None:
+    # The player just came out of the stall and stands at its door.
+    traffic = _traffic()
+    head = _head_of_free_stall_line(traffic, "mens-2")
+    stall = head.queue.stall
+    spot = head.queue.spot(0)
+    player = _player_at(stall.interaction_point)
+
+    _tick(traffic, 2.0, player)
+
+    assert head.phase is TripPhase.QUEUED
+    assert head.npc.position.distance_to(spot) < 1
+    assert traffic.take_player_notices() == [head.npc.EXCUSE_LINE]
+
+    player.position.update(300 - 12, 500 - 12)
+    _run_until(traffic, lambda: head.phase is TripPhase.USING, 10, player)
+    assert stall.occupant is head.npc
+
+
+def test_head_of_the_line_waits_while_the_player_stands_in_the_doorway() -> None:
+    traffic = _traffic()
+    head = _head_of_free_stall_line(traffic, "mens-2")
+    _, line_y = head.queue.stall.interaction_point
+    # Half out of the stall, in the doorway.
+    player = _player_at((458, line_y))
+
+    _tick(traffic, 0.5, player)
+
+    assert head.phase is TripPhase.QUEUED
+
+
+def _standing_in_the_up_aisle(traffic: RestroomTraffic, line_y: float) -> NPCTrip:
+    """An NPC stopped in the up aisle level with a line: on its way across
+    to the door, where the player stands (as the head of the line does)."""
+    standing = _new_trip(traffic, (RESTROOM_NPC_UP_X, line_y), TripPhase.TO_EXIT)
+    standing.waypoints = [(RESTROOM_NPC_DOWN_X, line_y)]
+    return standing
+
+
+def _blocked_row(traffic: RestroomTraffic, stall_id: str, in_line: int):
+    """Both aisles blocked in front of a stall: the player at its door, an
+    NPC in the up aisle beside them; ``in_line`` NPCs in its line."""
+    queue, _ = _line_of(traffic, stall_id, in_line)
+    _, line_y = queue.stall.interaction_point
+    player = _player_at((RESTROOM_NPC_DOWN_X, line_y))
+    standing = _standing_in_the_up_aisle(traffic, line_y)
+    return queue, line_y, player, standing
+
+
+def test_npc_going_up_goes_round_behind_a_line_whose_aisles_are_blocked() -> None:
+    traffic = _traffic()
+    queue, line_y, player, standing = _blocked_row(traffic, "mens-2", 2)
+    # Right behind the one stopped in the up aisle (no room to step round).
+    climber = _new_trip(
+        traffic, (RESTROOM_NPC_UP_X, line_y + NPC_SIZE), TripPhase.TO_STALL
+    )
+    door = traffic.stall_manager.get_stall("mens-1").interaction_point
+    climber.stall = traffic.stall_manager.get_stall("mens-1")
+    climber.waypoints = [(RESTROOM_NPC_UP_X, door[1]), door]
+
+    _run_until(traffic, lambda: climber.npc.position.y < line_y - NPC_SIZE, 10, player)
+
+    # Behind the line, not through it.
+    assert traffic.pass_throughs == 0
+    _run_until(traffic, lambda: climber.phase is TripPhase.USING, 10, player)
+    assert standing.npc.position == pygame.Vector2(RESTROOM_NPC_UP_X, line_y)
+
+
+def test_npc_going_out_goes_round_behind_a_line_whose_aisles_are_blocked() -> None:
+    traffic = _traffic()
+    queue, line_y, player, _ = _blocked_row(traffic, "mens-2", 2)
+    leaving = _new_trip(traffic, (RESTROOM_NPC_DOWN_X, line_y - 80), TripPhase.TO_EXIT)
+    leaving.waypoints = [RESTROOM_NPC_EXIT]
+
+    _run_until(traffic, lambda: leaving.npc.location != traffic.restroom_id, 10, player)
+
+    assert traffic.pass_throughs == 0
+
+
+def test_npcs_go_round_the_player_standing_between_the_aisles() -> None:
+    # The player stands between the two aisles, a little below the last
+    # men's line: in both aisles' way, and in the way of the usual spot to
+    # step aside to below the line. Held up for a moment, the NPCs going up
+    # and coming down go round behind the line.
+    traffic = _traffic()
+    queue, _ = _line_of(traffic, "mens-3", 2)
+    _, line_y = queue.stall.interaction_point
+    player = _player_at((419, line_y + 20))
+    climber = _new_trip(traffic, (RESTROOM_NPC_UP_X, line_y + 48), TripPhase.TO_STALL)
+    climber.stall = traffic.stall_manager.get_stall("mens-1")
+    door = climber.stall.interaction_point
+    climber.waypoints = [(RESTROOM_NPC_UP_X, door[1]), door]
+    leaving = _new_trip(traffic, (RESTROOM_NPC_DOWN_X, line_y - 60), TripPhase.TO_EXIT)
+    leaving.waypoints = [RESTROOM_NPC_EXIT]
+
+    _run_until(
+        traffic,
+        lambda: climber.phase is TripPhase.USING
+        and leaving.npc.location != traffic.restroom_id,
+        10,
+        player,
+    )
+
+    assert traffic.pass_throughs == 0
+
+
+def test_npc_crosses_a_blocked_row_where_the_player_left_a_place_in_line() -> None:
+    # The player stands between the aisles just below the last men's line,
+    # which counts them in it (second); the line is full, and behind it are
+    # the sinks. Their own place in the line is free: across there.
+    traffic = _traffic()
+    queue, _ = _line_of(traffic, "mens-3", 1)
+    _, line_y = queue.stall.interaction_point
+    queue.join(PLAYER)
+    for index in (2, 3):
+        behind = _new_trip(traffic, queue.spot(index), TripPhase.QUEUED)
+        queue.join(behind.npc)
+        behind.queue = queue
+    assert queue.is_full
+    player = _player_at((419, line_y + 20))
+    climber = _new_trip(traffic, (RESTROOM_NPC_UP_X, line_y + 44), TripPhase.TO_EXIT)
+    climber.waypoints = [(RESTROOM_NPC_UP_X, line_y - 120)]
+
+    _run_until(traffic, lambda: climber.npc.position.y < line_y - NPC_SIZE, 10, player)
+
+    assert traffic.pass_throughs == 0
+
+
+def test_way_round_a_blocked_row_goes_behind_its_last_one() -> None:
+    traffic = _traffic()
+    queue, line_y, player, standing = _blocked_row(traffic, "mens-2", 2)
+    climber = _new_trip(
+        traffic, (RESTROOM_NPC_UP_X, line_y + NPC_SIZE), TripPhase.TO_EXIT
+    )
+    climber.waypoints = [(RESTROOM_NPC_UP_X, line_y - 80)]
+    climber.walker.blocked_by = standing.npc
+    climber.walker.blocked_s = ROW_DETOUR_AFTER_S
+    traffic._bodies = _bodies(traffic, player)
+
+    traffic._get_past_a_blocked_row(climber)
+
+    behind_x = queue.spot(1)[0] - STALL_QUEUE_SPACING
+    assert climber.walker.detour == [
+        (RESTROOM_NPC_UP_X, line_y + STALL_QUEUE_APPROACH_OFFSET),
+        (behind_x, line_y + STALL_QUEUE_APPROACH_OFFSET),
+        (behind_x, line_y - STALL_QUEUE_APPROACH_OFFSET),
+    ]
+
+
+def test_npc_waits_when_the_way_behind_a_blocked_row_is_taken() -> None:
+    # The women's last line, full, ends at the sinks: no way behind it.
+    traffic = _traffic("womens")
+    _, line_y, player, standing = _blocked_row(traffic, "womens-4", STALL_QUEUE_CAPACITY)
+    climber = _new_trip(
+        traffic, (RESTROOM_NPC_UP_X, line_y + NPC_SIZE), TripPhase.TO_EXIT
+    )
+    climber.waypoints = [(RESTROOM_NPC_UP_X, line_y - 80)]
+    climber.walker.blocked_by = standing.npc
+    climber.walker.blocked_s = ROW_DETOUR_AFTER_S
+    traffic._bodies = _bodies(traffic, player)
+
+    traffic._get_past_a_blocked_row(climber)
+
+    assert climber.walker.detour == []
+
+
+def test_npc_going_to_the_blocked_door_itself_does_not_go_round() -> None:
+    traffic = _traffic()
+    _, line_y, player, standing = _blocked_row(traffic, "mens-2", 0)
+    standing.walker.blocked_by = PLAYER
+    standing.walker.blocked_s = ROW_DETOUR_AFTER_S
+    traffic._bodies = _bodies(traffic, player)
+
+    traffic._get_past_a_blocked_row(standing)
+
+    assert standing.walker.detour == []
 
 
 def test_line_with_the_player_in_it_is_gone_round_instead() -> None:

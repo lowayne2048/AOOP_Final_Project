@@ -82,6 +82,9 @@ class NPCTrip:
         # Stalls this NPC found taken by trying their doors.
         self.known_taken: set[Stall] = set()
         self.lock_pending = False
+        # 07B-3a.1: how long the head of a line has waited for the player
+        # to clear the way to the stall door.
+        self.waiting_for_player_s = 0.0
 
     @property
     def phase(self) -> TripPhase:

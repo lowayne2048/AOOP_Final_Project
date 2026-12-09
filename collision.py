@@ -29,6 +29,8 @@ Blocker = Union["NPC", _PlayerMarker]
 
 # Points along a way round are checked this far apart.
 _PATH_STEP = 6
+# Pixels of rounding allowed when telling whether someone is to the side.
+_LATERAL_SLACK = 0.01
 
 
 class Bodies:
@@ -132,7 +134,9 @@ class Bodies:
             if along <= 0 or along > reach:
                 continue
             lateral = offset.dot(right)
-            if abs(lateral) >= size or rect.colliderect(other_rect):
+            # A body's width to the side is out of the way, give or take
+            # the rounding in ``heading`` (07B-3a.1).
+            if abs(lateral) >= size - _LATERAL_SLACK or rect.colliderect(other_rect):
                 continue
             if nearest is None or along < nearest[1]:
                 nearest = (who, along, lateral)
