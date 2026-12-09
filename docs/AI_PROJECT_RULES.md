@@ -28,7 +28,7 @@
 ## 4. 工作流程
 
 1. 由 Claude 實作程式碼。每個階段先提出具體計畫，經使用者確認後才實作。
-2. 實作後執行完整 pytest（`.venv/bin/python -m pytest -q`），回報改動檔案、測試結果、手動驗證步驟、`git status`、未解決問題。
+2. 實作後執行完整 pytest（`.venv/bin/python -m pytest -q -n auto --dist worksteal`，平行執行），回報改動檔案、測試結果、手動驗證步驟、`git status`、未解決問題。
 3. 使用者手動測試；回覆沒問題後，由 Claude 提交並 Push，不必再次詢問。使用者確認前不 Commit、不 Push。
 4. 只做當前階段；發現其他問題先回報，不順手修改。
 5. 階段提交後更新 `NOTES.md`（階段紀錄、已知問題）。

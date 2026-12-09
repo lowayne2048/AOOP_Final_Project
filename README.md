@@ -30,7 +30,7 @@ source .venv/bin/activate
 ### 2. Install dependencies
 
 ```bash
-python -m pip install pygame pytest
+python -m pip install pygame pytest pytest-xdist
 ```
 
 ### 3. Run the game
@@ -42,8 +42,10 @@ python main.py
 ### 4. Run the tests
 
 ```bash
-python -m pytest
+python -m pytest -n auto --dist worksteal
 ```
+
+`-n auto` 用 pytest-xdist 平行執行（全套約 30～45 秒，串行約 2 分鐘）；只跑少數測試時可省略。
 
 ## How to Play
 

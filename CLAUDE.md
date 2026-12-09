@@ -26,7 +26,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 
 ## 指令
 
-- 測試：`.venv/bin/python -m pytest -q`（系統沒有 `python` 指令；全套約 110 秒）
+- 測試：`.venv/bin/python -m pytest -q -n auto --dist worksteal`（平行執行，約 30～45 秒；串行約 115 秒。系統沒有 `python` 指令。只跑單一檔案或少數測試時不必加 `-n`）
 - 執行：`.venv/bin/python main.py`
 
 ## 架構
