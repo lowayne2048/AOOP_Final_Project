@@ -53,7 +53,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 | `traffic_settings.py` | `TrafficSettings`、各樓層設定、男廁尖峰、`traffic_settings(restroom_id)` |
 | `stall.py`、`stall_door.py`、`stall_manager.py`、`stall_queue.py` | 隔間狀態、旋轉門物理、隔間管理、每間 FIFO 隊伍 |
 | `urgency.py`、`hud.py`、`game_session.py` | 便意、介面、角色與每局紀錄 |
-| `tests/` | pytest，約 580 個測試 |
+| `tests/` | pytest，約 610 個測試 |
 
 ## 實作慣例與陷阱
 
@@ -62,6 +62,9 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 - NPC 的穿過保險（被 NPC 擋住且 1.5 秒沒有離目標更近，計時用 `stuck_s`，07B-2）永遠不穿過玩家；排隊移動與走廊排隊時關閉；擋路者本身（或它前面那串人）被玩家擋住、或 0.5 秒內被玩家擋過時也不啟動，只等（`held_up_by_player`，07A-2.1／07C-1.1）。
 - NPC 繞完路會先回到原路線（`_rejoin`），路線點只在沿「目前這段」走過了才丟掉（`_passed`）；接近較慢的 NPC 會減速（`_pace`，`SLOW_DOWN_*`），繞路與穿過時不減速（07B-2）。
 - 隊伍（07B-3a）：加入隊伍時，下方入口有人站著就改從上方那一排走（`_approach_row`）；排隊者先沿旁邊那一排走到自己位置再踏進去。被站在隊伍裡的人擋住 0.3 秒：只是擦邊就先退開；橫越 2 人以下的隊伍就繞隊尾；更長的隊伍用 `StallQueue.open_gap` 讓擋路者和後面的人各退一個身位（不移動玩家；隊尾後面是牆時不開），通過後或 3 秒後關閉（`_get_past_a_line`、`_close_gaps`）。07B-3a.1：玩家站在隊首到隔間門之間時隊首不上前（`_player_at_door_front`）；在隔間門前那一排被站著的人擋 1 秒，從該排第一個空位或隊尾後方繞過（`_get_past_a_blocked_row`）。
+- 廁所內預判（07B-3a.2）：`NPCWalker.still_s`／`SceneManager.player_still_s` 記站著多久（`Bodies.still_s_of`）。廁所內停在站著的人前方 `HOLD_GAP`（旁邊貼著的人不算）；前方的人站滿 `SETTLED_S` 就提前開始繞隊伍／繞整排（`_in_the_way`）。繞行結束（`trip.way_round_end`）後依當下位置重新規劃（`_replan_after_way_round`）；走道左側要出去的直接走向寬出口（`_exit_route`、`RESTROOM_EXIT_SPAN`）。沿繞行路線走時不累計 `stuck_s`。
+- NPC 非全知（07D-2）：門關著的隔間裡有人看不到（`_hidden_inside`），要推門才知道；走向隔間途中依 `_looks` 看到的情況重新判斷。
+- 隔間門（07D-1）：推門方向依面板目前角度（`StallDoor.opening_direction`），半開的門可從斜面推開。
 - 測試中若要讓 NPC 被擋住，讓擋路者站在 NPC 的目標點上，或用 `may_detour=False`，否則 NPC 會繞過去。
 - NPC 行程（07B-1）：狀態只用 `trip.enter(phase)` 改變（不在 `TRANSITIONS` 內會丟 `InvalidTransition`），新增狀態要同時改 `TRANSITIONS`、`RestroomTraffic._steps` 與狀態圖。移動狀態（`blocked_by`、`blocked_s`、`passing_through`、`pass_throughs`、`velocity` 等）在 `trip.walker`；`trip.waypoints`、`trip.walk`、`trip.walk_to` 轉給 walker。`Bodies` 只看 walker（`walker_of`）。測試要從中途狀態開始時直接設 `trip._phase`。
 - 走廊與廁所的座標、走道、排隊位置集中在 `map_data.py`，不要在其他檔案寫死數字。
