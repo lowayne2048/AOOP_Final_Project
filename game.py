@@ -3,6 +3,7 @@ import pygame
 from debug_tools import FRAME_S, DebugTools
 from map_data import SCREEN_SIZE
 from map_renderer import MapRenderer
+from scenarios import Scenario
 from scenes import SceneManager
 
 
@@ -14,6 +15,7 @@ class Game:
         debug: bool = False,
         seed: int | None = None,
         speed: int = 1,
+        scenario: Scenario | None = None,
     ) -> None:
         pygame.init()
         self.screen = pygame.display.set_mode(SCREEN_SIZE, pygame.RESIZABLE)
@@ -21,14 +23,24 @@ class Game:
         self.clock = pygame.time.Clock()
         self.logical_surface = pygame.Surface(SCREEN_SIZE)
         self.renderer = MapRenderer()
+        # 07T-2b: a scenario brings its own seed unless one is given.
+        if scenario is not None and seed is None:
+            seed = scenario.seed
         self.scene_manager = SceneManager(
             self.renderer,
             debug_stalls=debug_stalls,
             npc_traffic=True,
             rng_seed=seed,
+            scenario=scenario,
         )
         # 07T-2a: developer tools, only when asked for.
         self.debug = DebugTools(seed=seed, speed=speed) if debug else None
+        if scenario is not None:
+            # Straight into it, urgency frozen (key 6 turns it back on).
+            self.scene_manager.urgency_frozen = True
+            if self.debug is not None:
+                self.debug.freeze_urgency = True
+            self.scene_manager.start_game(scenario.gender)
         self.running = True
 
     def run(self) -> None:

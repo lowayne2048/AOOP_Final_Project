@@ -166,6 +166,8 @@ class RestroomTraffic:
         # Seconds since the bell (the traffic starts with the attempt).
         self._elapsed_s = 0.0
         self._next_arrival_s = self._draw_arrival_interval()
+        # 07T-2b: a scenario can stop new NPCs from setting off.
+        self._arrivals_stopped = False
         # Who else is around (Task 06C-1); None while nobody collides.
         self._bodies: Bodies | None = None
         # Times an NPC had to pass through other NPCs (a jam), for checks.
@@ -311,20 +313,81 @@ class RestroomTraffic:
         low, high = self._settings.initial_occupancy
         target = round(len(free) * self._rng.uniform(low, high))
         for stall in self._rng.sample(free, target):
-            trip = self._new_trip()
-            trip.npc.place(self.restroom_id, stall.npc_use_point)
-            trip.stall = stall
-            result = self._stall_manager.enter_stall(trip.npc, stall)
-            if not result.success:
-                raise RuntimeError(
-                    f"NPC could not enter free stall {stall.stall_id}: {result.message}"
-                )
-            self._begin_use(trip)
+            trip = self._occupy(stall)
             share_low, share_high = self._settings.initial_remaining_share
             trip.npc.begin_stall_use(
                 trip.npc.remaining_use_s * self._rng.uniform(share_low, share_high)
             )
             self._try_lock(trip)
+
+    def _occupy(self, stall: Stall) -> NPCTrip:
+        """A new NPC already inside ``stall``, using it."""
+        trip = self._new_trip()
+        trip.npc.place(self.restroom_id, stall.npc_use_point)
+        trip.stall = stall
+        result = self._stall_manager.enter_stall(trip.npc, stall)
+        if not result.success:
+            raise RuntimeError(
+                f"NPC could not enter free stall {stall.stall_id}: {result.message}"
+            )
+        self._begin_use(trip)
+        return trip
+
+    # --- Set-ups for scenarios (07T-2b) ---------------------------------------
+    # Only scenarios call these: the game itself never does, so its random
+    # numbers are drawn as before.
+
+    @property
+    def arrivals_stopped(self) -> bool:
+        return self._arrivals_stopped
+
+    def stop_arrivals(self) -> None:
+        """No more NPCs set off for this restroom."""
+        self._arrivals_stopped = True
+
+    def place_in_stall(self, stall: Stall, stay_s: float) -> NPCTrip:
+        """A new NPC inside ``stall``, coming out after ``stay_s`` seconds."""
+        trip = self._occupy(stall)
+        trip.npc.begin_stall_use(stay_s)
+        self._try_lock(trip)
+        return trip
+
+    def place_in_line(self, stall: Stall, count: int) -> list[NPCTrip]:
+        """``count`` new NPCs standing in line for ``stall``, behind whoever
+        is in it already."""
+        queue = self._queues[stall]
+        trips = []
+        for _ in range(count):
+            trip = self._new_trip()
+            index = queue.join(trip.npc)
+            trip.queue = queue
+            trip.npc.place(self.restroom_id, queue.spot(index))
+            trip.enter(TripPhase.QUEUED)
+            trips.append(trip)
+        return trips
+
+    def send_out_from(self, point: Point, class_number: int | None = None) -> NPCTrip:
+        """A new NPC at ``point`` in the restroom, on its way out and back
+        to its classroom (``class_number``, or one drawn as usual)."""
+        trip = self._new_trip()
+        if class_number is not None:
+            trip.class_number = class_number
+        trip.npc.place(self.restroom_id, point)
+        self._head_for_exit(trip)
+        return trip
+
+    def send_in(self) -> NPCTrip | None:
+        """A new NPC at this restroom's door in the hallway, about to walk
+        in; None while someone stands there (try again later)."""
+        lane_y = _hallway_lane(CLASSROOM_CENTERS[0][1], self._door_x)
+        point = (self._door_x, _restroom_door_spot(lane_y, coming_out=False))
+        if self._bodies is not None and not self._bodies.is_free(
+            self._hallway, _body_at(point)
+        ):
+            return None
+        trip = self._new_trip()
+        trip.npc.place(self._hallway, point)
+        return trip
 
     def update(
         self,
@@ -360,6 +423,8 @@ class RestroomTraffic:
         self._close_gaps(dt)
 
         self._elapsed_s += dt
+        if self._arrivals_stopped:
+            return
         self._next_arrival_s -= dt
         if self._next_arrival_s <= 0:
             self._set_off()

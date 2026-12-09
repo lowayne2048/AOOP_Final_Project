@@ -248,6 +248,8 @@ class DebugTools:
             "urgency FROZEN" if self.freeze_urgency else "urgency running",
             "1 overlay 2 pause 3 step 4/5 speed 6 urgency",
         ]
+        if manager.scenario is not None:
+            lines.insert(0, f"scenario: {manager.scenario.name}")
         width = max(self._font.size(line)[0] for line in lines) + 12
         # Bottom left: the urgency bar is top left, the floor top right.
         height = 18 * len(lines) + 8

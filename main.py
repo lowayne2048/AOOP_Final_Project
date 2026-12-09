@@ -1,4 +1,4 @@
-"""Start the game. ``--help`` lists the developer options (07T-2a)."""
+"""Start the game. ``--help`` lists the developer options (07T-2a, 07T-2b)."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import argparse
 from collections.abc import Sequence
 
 from debug_tools import SPEEDS
+from scenarios import SCENARIOS, SCENARIOS_BY_NAME
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -25,16 +26,44 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default=1,
         help="starting speed; anything but 1 turns on --debug",
     )
+    parser.add_argument(
+        "--scenario",
+        choices=sorted(SCENARIOS_BY_NAME),
+        default=None,
+        metavar="NAME",
+        help="start in a fixed scenario (turns on --debug); see --list-scenarios",
+    )
+    parser.add_argument(
+        "--list-scenarios",
+        action="store_true",
+        help="list the scenarios and exit",
+    )
     args = parser.parse_args(argv)
-    args.debug = args.debug or args.speed != 1
+    args.debug = args.debug or args.speed != 1 or args.scenario is not None
     return args
 
 
+def list_scenarios() -> str:
+    """Every scenario's name and what it shows, one block each."""
+    blocks = []
+    for scenario in SCENARIOS:
+        known = f"  [known issue: {scenario.known_issue}]" if scenario.known_issue else ""
+        blocks.append(f"{scenario.name}{known}\n    {scenario.description}")
+    return "\n".join(blocks)
+
+
 def main(argv: Sequence[str] | None = None) -> None:
+    args = parse_args(argv)
+    if args.list_scenarios:
+        print(list_scenarios())
+        return
+
     from game import Game
 
-    args = parse_args(argv)
-    Game(debug=args.debug, seed=args.seed, speed=args.speed).run()
+    scenario = SCENARIOS_BY_NAME[args.scenario] if args.scenario else None
+    Game(
+        debug=args.debug, seed=args.seed, speed=args.speed, scenario=scenario
+    ).run()
 
 
 if __name__ == "__main__":

@@ -139,6 +139,8 @@ python -m pytest -n auto --dist worksteal
 python main.py --debug              # 開啟開發工具
 python main.py --seed 3             # 固定亂數種子：每次的 NPC 都一樣（正常遊玩）
 python main.py --seed 3 --speed 4   # 從 4 倍速開始（會自動開啟開發工具）
+python main.py --list-scenarios     # 列出固定情境（07T-2b）
+python main.py --scenario between-aisles --speed 2   # 從固定情境開始（會自動開啟開發工具）
 python main.py --help               # 列出所有選項
 ```
 
@@ -153,6 +155,12 @@ python main.py --help               # 列出所有選項
 | 6 | 凍結便意（不會失敗） |
 
 除錯顯示：每個 NPC 頭上的編號與狀態（`QUE` 排隊、`STL` 走向隔間、`EXT` 走向出口等），藍線是路線、橘線是繞路、紅線連到擋住它的人並標出卡住秒數，紅框表示正在穿過別人；廁所裡另有上下行走道（灰線）、隊伍位置（綠點）與隊伍讓出的空隙（橘圈）。左下角顯示時間、速度、種子、目前重疊數與累計穿過次數。
+
+### NPC 固定情境（07T-2b）
+
+`scenarios.py` 裡每個情境指定玩家位置（2F 的廁所或走廊）、種子、要不要背景人流，以及預放的 NPC（隔間裡有人、隊伍幾人、要出去的人、要進來的人、要回教室的人）。用 `--scenario 名稱` 開始時會直接出現在該位置、便意凍結（數字鍵 6 可解除），玩家仍可自由移動；按 R 重試會重新擺設。除錯顯示最上面一行是情境名稱。`--seed` 可覆蓋情境的種子。
+
+`tests/test_scenarios.py` 會把每個情境在沒有視窗、玩家不動的情況下跑完，檢查重疊、穿過、有沒有人被擋超過 5 秒、要走的人有沒有走到。標了已知問題（NOTES.md 的待辦編號）的情境預期會失敗；問題修好時測試會提醒拿掉標記。
 
 ### 隔間固定情境
 
@@ -171,6 +179,7 @@ python main.py --help               # 列出所有選項
 |---|---|
 | `main.py`、`game.py` | 程式進入點（啟動選項）、視窗與主迴圈 |
 | `debug_tools.py` | 開發工具：時間控制、除錯顯示 |
+| `scenarios.py` | NPC 固定情境（開發工具與自動檢查用） |
 | `scenes.py` | 場景管理（開始、走廊、廁所）與遊戲狀態 |
 | `map_data.py`、`game_map.py`、`map_renderer.py`、`camera.py` | 地圖資料、碰撞、繪圖、走廊鏡頭 |
 | `player.py`、`urgency.py`、`hud.py`、`game_session.py` | 玩家移動與推門、便意系統、介面、角色與每局紀錄 |

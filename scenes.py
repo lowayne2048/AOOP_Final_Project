@@ -40,6 +40,7 @@ from map_data import (
 from map_renderer import MapRenderer
 from npc import NPC, MaleDelinquentStudent, MaleNormalStudent
 from restroom_traffic import RestroomTraffic
+from scenarios import Scenario, ScenarioRun
 from traffic_settings import traffic_settings
 from player import Player
 from stall import Availability, DoorState, LockState, ResultCode, Stall
@@ -75,11 +76,16 @@ class SceneManager:
         debug_stalls: bool = False,
         npc_traffic: bool = False,
         rng_seed: int | None = None,
+        scenario: Scenario | None = None,
     ) -> None:
         self.renderer = renderer
         self.debug_stalls = debug_stalls
+        # 07T-2b: a scenario to set up at the start of every attempt (it
+        # brings its own NPCs, so the traffic runs).
+        self.scenario = scenario
+        self.scenario_run: ScenarioRun | None = None
         # Debug scenarios stay fixed, so random NPC traffic is off with them.
-        self.npc_traffic = npc_traffic and not debug_stalls
+        self.npc_traffic = (npc_traffic or scenario is not None) and not debug_stalls
         self.rng = Random(rng_seed)
         self.stall_managers: dict[str, StallManager] = {}
         self.traffic: dict[str, RestroomTraffic] = {}
@@ -213,6 +219,8 @@ class SceneManager:
 
         if self.attempt is not None and dt > 0:
             self.attempt.elapsed_s += dt
+            if self.scenario_run is not None:
+                self.scenario_run.update(self.attempt.elapsed_s)
         self._cool_down_bumps(dt)
         previous_position = self.player.position.copy()
         climbing = isinstance(self.transition, StairTransition)
@@ -307,11 +315,17 @@ class SceneManager:
         self._bumping = set()
         self._bump_cooldowns = {}
         if self.npc_traffic:
-            self._start_npc_traffic()
+            self._start_npc_traffic(
+                populate=self.scenario is None or self.scenario.background
+            )
         self.failure_reason = None
         self.game_over_remaining = 0.0
         self.mouse_position = (-1, -1)
         self.state = GameState.PLAYING
+        self.scenario_run = None
+        if self.scenario is not None:
+            self.scenario_run = ScenarioRun(self.scenario, self)
+            self.scenario_run.set_up()
 
     def start_game(self, gender: str) -> None:
         self.start_new_character(gender)
@@ -430,6 +444,16 @@ class SceneManager:
         self.hallway_scene.camera.center_on(self.player.rect.centerx)
         self.current_scene = self.hallway_scene
 
+    def enter_restroom_directly(self, room_id: str) -> None:
+        """Into a restroom on the player's floor at once, as if through its
+        hallway door, with no transition (07T-2b: scenarios)."""
+        assert self.hallway_scene is not None
+        door = next(
+            door for door in self.hallway_scene.game_map.data.doors
+            if door.destination == room_id
+        )
+        self.enter_restroom(door)
+
     def enter_restroom(self, door: Door) -> None:
         if self.player is None or self.hallway_scene is None:
             return
@@ -467,22 +491,27 @@ class SceneManager:
         self.stall_managers[restroom_id] = stall_manager
         return stall_manager
 
-    def _start_npc_traffic(self) -> None:
+    def _start_npc_traffic(self, *, populate: bool = True) -> None:
         # The player's floor first, so its NPCs draw the same random numbers
         # as when it was the only floor.
         floors = (HOME_FLOOR, *(floor for floor in FLOORS if floor != HOME_FLOOR))
         for floor in floors:
             for kind in RESTROOM_KINDS:
-                self._start_traffic_for(self.RESTROOM_MAPS[restroom_id(kind, floor)])
+                self._start_traffic_for(
+                    self.RESTROOM_MAPS[restroom_id(kind, floor)], populate=populate
+                )
 
-    def _start_traffic_for(self, restroom_map: MapData) -> None:
+    def _start_traffic_for(self, restroom_map: MapData, *, populate: bool = True) -> None:
+        """The NPC traffic of one restroom; ``populate`` False (07T-2b, a
+        scenario without background traffic) leaves its stalls empty."""
         stall_manager = self._stall_manager_for(restroom_map)
         traffic = RestroomTraffic(
             stall_manager,
             Random(self.rng.randrange(2**32)),
             traffic_settings(stall_manager.restroom_id),
         )
-        traffic.populate_initial()
+        if populate:
+            traffic.populate_initial()
         self.traffic[stall_manager.restroom_id] = traffic
 
     def _update_restrooms(self, dt: float) -> None:
