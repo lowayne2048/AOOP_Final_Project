@@ -11,7 +11,7 @@ from map_data import (
     classroom_spawn,
 )
 from map_renderer import MapRenderer
-from npc_traffic import HALLWAY
+from restroom_traffic import HALLWAY
 from player import Player
 from scenes import HallwayScene, RestroomScene, SceneManager
 

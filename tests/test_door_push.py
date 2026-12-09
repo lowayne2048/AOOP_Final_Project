@@ -8,7 +8,7 @@ from game_map import GameMap
 from map_data import HALLWAY_MAP, MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP
 from map_renderer import MapRenderer
 from npc import MaleNPC, MaleNormalStudent
-from npc_traffic import TripPhase
+from npc_trip import TripPhase
 from player import Player
 from scenes import GameState, RestroomScene, SceneManager
 from stall import Availability, DoorState, LockState

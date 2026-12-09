@@ -9,7 +9,9 @@ from behavior import EatingBehavior, NormalUseBehavior, SmokingBehavior
 from map_data import HALLWAY_MAP, MENS_RESTROOM_MAP, RESTROOM_MAPS, WOMENS_RESTROOM_MAP
 from map_renderer import MapRenderer
 from npc import MaleDelinquentStudent, MaleLonerStudent, MaleNormalStudent
-from npc_traffic import HALLWAY, RestroomTraffic, TrafficSettings, TripPhase, traffic_settings
+from npc_trip import TripPhase
+from restroom_traffic import HALLWAY, RestroomTraffic
+from traffic_settings import TrafficSettings, traffic_settings
 from game_map import GameMap
 from game_session import FailureReason
 from scenes import GameState, RestroomScene, SceneManager, update_stall_doors

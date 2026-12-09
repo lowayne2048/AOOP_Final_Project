@@ -18,7 +18,9 @@ from map_data import (
     hallway_restroom_door_x,
 )
 from map_renderer import MapRenderer
-from npc_traffic import HALLWAY, RestroomTraffic, TrafficSettings, TripPhase
+from npc_trip import TripPhase
+from restroom_traffic import HALLWAY, RestroomTraffic
+from traffic_settings import TrafficSettings
 from scenes import GameState, RestroomScene, SceneManager, update_stall_doors
 from stall import Availability, DoorState, LockState
 from stall_manager import StallManager

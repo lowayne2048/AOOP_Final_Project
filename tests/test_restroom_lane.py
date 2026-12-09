@@ -24,14 +24,10 @@ from map_data import (
 from map_renderer import MapRenderer
 from npc import MaleNormalStudent
 from player import Player
-from npc_traffic import (
-    HALLWAY,
-    held_up_by_player,
-    NPCTrip,
-    RestroomTraffic,
-    TrafficSettings,
-    TripPhase,
-)
+from npc_trip import NPCTrip, TripPhase
+from npc_walker import held_up_by_player
+from restroom_traffic import HALLWAY, RestroomTraffic
+from traffic_settings import TrafficSettings
 from scenes import SceneManager, update_stall_doors
 from stall import Availability
 from stall_manager import StallManager
@@ -57,7 +53,7 @@ def _traffic(restroom_id: str = "mens", seed: int = 2) -> RestroomTraffic:
 
 
 def _bodies(traffic: RestroomTraffic, player=None) -> Bodies:
-    trips = {trip.npc: trip for trip in traffic.trips}
+    walkers = {trip.npc: trip.walker for trip in traffic.trips}
     game_map = _GAME_MAPS.get(id(traffic))
     # Keyed by id(): a new traffic can reuse a dead one's id, so check the
     # cached map is really this traffic's (07C-1.1).
@@ -65,10 +61,10 @@ def _bodies(traffic: RestroomTraffic, player=None) -> Bodies:
         game_map = GameMap(MAPS[traffic.restroom_id], traffic.stall_manager)
         _GAME_MAPS[id(traffic)] = game_map
     return Bodies(
-        trips.keys(),
+        walkers.keys(),
         traffic.restroom_id if player is not None else None,
         (lambda: player.rect) if player is not None else None,
-        trips.get,
+        walkers.get,
         {traffic.restroom_id: game_map},
     )
 
@@ -92,7 +88,7 @@ def _tick(traffic: RestroomTraffic, seconds: float = 1 / 60, player=None) -> Non
 def _new_trip(traffic: RestroomTraffic, point, phase: TripPhase) -> NPCTrip:
     trip = traffic._set_off()
     trip.npc.place(traffic.restroom_id, point)
-    trip.phase = phase
+    trip._phase = phase  # set up mid-trip: skip the steps before it
     trip.waypoints = []
     return trip
 
@@ -223,7 +219,7 @@ def test_npc_joining_a_line_walks_under_it_not_through_it() -> None:
         traffic.update(1 / 60, lambda stall: True, _bodies(traffic))
         assert _overlaps([trip.npc for trip in traffic.trips]) == []
     assert newcomer.npc.position == pygame.Vector2(queue.spot(2))
-    assert newcomer.pass_throughs == 0
+    assert newcomer.walker.pass_throughs == 0
 
 
 # --- Two lanes: in and out at the same time ----------------------------------
@@ -236,12 +232,12 @@ def test_going_in_and_coming_out_pass_each_other_without_waiting() -> None:
     coming = _new_trip(traffic, RESTROOM_NPC_ENTRY, TripPhase.TO_RESTROOM)
     coming.stall = traffic.stall_manager.get_stall("mens-1")
     coming.waypoints = traffic._route_to_door(coming, coming.stall)
-    coming.phase = TripPhase.TO_STALL
+    coming.enter(TripPhase.TO_STALL)
 
     _run_until(traffic, lambda: leaving.phase is TripPhase.TO_CLASSROOM, 5)
     assert coming.npc.position.y < 300
-    assert leaving.blocked_s == 0
-    assert coming.pass_throughs == leaving.pass_throughs == 0
+    assert leaving.walker.blocked_s == 0
+    assert coming.walker.pass_throughs == leaving.walker.pass_throughs == 0
 
 
 def test_head_of_a_line_waits_to_cross_while_someone_comes_down() -> None:
@@ -260,7 +256,7 @@ def test_head_of_a_line_waits_to_cross_while_someone_comes_down() -> None:
     assert head.npc.position == pygame.Vector2(queue.spot(0))
 
     _run_until(traffic, lambda: head.phase is not TripPhase.TO_STALL, 10)
-    assert head.pass_throughs == leaving.pass_throughs == 0
+    assert head.walker.pass_throughs == leaving.walker.pass_throughs == 0
 
 
 def test_moving_up_a_line_never_passes_through_anyone() -> None:
@@ -276,7 +272,7 @@ def test_moving_up_a_line_never_passes_through_anyone() -> None:
             (380, 300), 1 / 60, bodies, may_pass_through=False, may_detour=False
         )
 
-    assert not trip.passing_through
+    assert not trip.walker.passing_through
     assert not npc.rect.colliderect(ahead.rect)
 
 
@@ -291,7 +287,7 @@ def test_npc_coming_down_goes_round_the_player_at_a_stall_door() -> None:
     traffic._head_for_exit(leaving)
 
     _run_until(traffic, lambda: leaving.phase is TripPhase.TO_CLASSROOM, 6, player)
-    assert leaving.pass_throughs == 0
+    assert leaving.walker.pass_throughs == 0
 
 
 def test_npc_going_up_goes_round_the_player_in_the_up_lane() -> None:
@@ -300,10 +296,10 @@ def test_npc_going_up_goes_round_the_player_in_the_up_lane() -> None:
     coming = _new_trip(traffic, RESTROOM_NPC_ENTRY, TripPhase.TO_RESTROOM)
     coming.stall = traffic.stall_manager.get_stall("mens-1")
     coming.waypoints = traffic._route_to_door(coming, coming.stall)
-    coming.phase = TripPhase.TO_STALL
+    coming.enter(TripPhase.TO_STALL)
 
     _run_until(traffic, lambda: coming.phase is not TripPhase.TO_STALL, 6, player)
-    assert coming.pass_throughs == 0
+    assert coming.walker.pass_throughs == 0
 
 
 def test_npc_that_cannot_get_round_the_player_waits_and_asks() -> None:
@@ -329,12 +325,12 @@ def test_npc_held_up_at_its_classroom_door_goes_in() -> None:
     trip = traffic._set_off()
     door = (classroom_door_x(trip.class_number, hallway_restroom_door_x("mens")), HALLWAY_NPC_DOOR_Y)
     trip.npc.place(HALLWAY, (door[0], door[1] + 20))
-    trip.phase = TripPhase.TO_CLASSROOM
+    trip._phase = TripPhase.TO_CLASSROOM  # set up mid-trip
     trip.waypoints = [door]
     standing = MaleNormalStudent("door", "Door", walk_speed=150)
     standing.place(HALLWAY, door)
-    trips = {trip.npc: trip}
-    bodies = Bodies([trip.npc, standing], trip_of=trips.get)
+    walkers = {trip.npc: trip.walker}
+    bodies = Bodies([trip.npc, standing], walker_of=walkers.get)
 
     for _ in range(30):
         traffic.update(1 / 60, bodies=bodies)
@@ -409,10 +405,10 @@ def test_busy_restrooms_keep_moving_and_nobody_overlaps(seed, where) -> None:
                 # Nobody is stuck on other NPCs for long, except behind
                 # someone the player holds up (07A-2.1): they wait too.
                 if (
-                    trip.blocked_by is not None
-                    and not held_up_by_player(trip.blocked_by, bodies)
+                    trip.walker.blocked_by is not None
+                    and not held_up_by_player(trip.walker.blocked_by, bodies)
                 ):
-                    assert trip.blocked_s < 5, (trip.phase, trip.npc.position)
+                    assert trip.walker.blocked_s < 5, (trip.phase, trip.npc.position)
 
     assert len(finished) >= 6
     assert overlapping_frames <= 30

@@ -39,7 +39,8 @@ from map_data import (
 )
 from map_renderer import MapRenderer
 from npc import NPC, MaleDelinquentStudent, MaleNormalStudent
-from npc_traffic import RestroomTraffic, traffic_settings
+from restroom_traffic import RestroomTraffic
+from traffic_settings import traffic_settings
 from player import Player
 from stall import Availability, DoorState, LockState, ResultCode, Stall
 from stall_manager import StallManager
@@ -580,8 +581,10 @@ class SceneManager:
 
     def bodies(self) -> Bodies:
         player = self.player
-        trips = {
-            trip.npc: trip for traffic in self.traffic.values() for trip in traffic.trips
+        walkers = {
+            trip.npc: trip.walker
+            for traffic in self.traffic.values()
+            for trip in traffic.trips
         }
         maps: dict[str, GameMap] = {}
         for hallway in self.hallway_scenes.values():
@@ -589,10 +592,10 @@ class SceneManager:
         for restroom_id in self.traffic:
             maps[restroom_id] = self._restroom_game_map(restroom_id)
         return Bodies(
-            trips.keys(),
+            walkers.keys(),
             self.player_location(),
             (lambda: player.rect) if player is not None else None,
-            trips.get,
+            walkers.get,
             maps,
         )
 

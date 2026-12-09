@@ -39,12 +39,15 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 | `map_data.py` | 所有座標常數：走廊、教室門、廁所、隔間、樓梯、NPC 走道與排隊位置；樓層與位置 ID（`hallway_id`、`restroom_id`、`floor_of`） |
 | `game_map.py`、`map_renderer.py`、`camera.py` | 地圖碰撞、繪圖、走廊鏡頭 |
 | `player.py` | 玩家移動、推門、被 NPC 擋（`obstacles`） |
-| `collision.py` | `Bodies`：每幀建一次的角色碰撞快照（`blocker`、`ahead`、`path_clear`、`is_free`、`velocity_of`） |
+| `collision.py` | `Bodies`：每幀建一次的角色碰撞快照（`blocker`、`ahead`、`path_clear`、`is_free`、`velocity_of`、`walker_of`） |
 | `npc.py`、`gender.py`、`behavior.py` | NPC → MaleNPC/FemaleNPC → 個性（Normal、Delinquent、Loner）；隔間內行為（一般、抽菸、吃東西）；台詞 |
-| `npc_traffic.py` | `NPCTrip`（走路、前瞻繞行、讓路、穿過保險）、`RestroomTraffic`（出發、選隔間、推門、排隊、使用、離開） |
+| `npc_walker.py` | `NPCWalker`：NPC 移動（走路線、前瞻繞行、讓路、穿過保險、`held_up_by_player`） |
+| `npc_trip.py` | `TripPhase`、`TRANSITIONS`、`NPCTrip`（行程狀態機，`trip.walker` 負責移動）；狀態圖 `docs/diagrams/npc_trip_states.md` |
+| `restroom_traffic.py` | `RestroomTraffic`：出發、選隔間、推門、排隊、使用、離開；每個狀態一個 `_step_*`（`_steps` 對照表） |
+| `traffic_settings.py` | `TrafficSettings`、各樓層設定、男廁尖峰、`traffic_settings(restroom_id)` |
 | `stall.py`、`stall_door.py`、`stall_manager.py`、`stall_queue.py` | 隔間狀態、旋轉門物理、隔間管理、每間 FIFO 隊伍 |
 | `urgency.py`、`hud.py`、`game_session.py` | 便意、介面、角色與每局紀錄 |
-| `tests/` | pytest，約 475 個測試 |
+| `tests/` | pytest，約 495 個測試 |
 
 ## 實作慣例與陷阱
 
@@ -52,9 +55,10 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 - 碰撞的脫困規則：已重疊的角色可以往遠離方向移動，不會被鎖死。
 - NPC 的穿過保險（被 NPC 卡 1.5 秒，計時用 `jammed_s`）永遠不穿過玩家；排隊移動與走廊排隊時關閉；擋路者本身（或它前面那串人）被玩家擋住、或 0.5 秒內被玩家擋過時也不啟動，只等（`held_up_by_player`，07A-2.1／07C-1.1）。
 - 測試中若要讓 NPC 被擋住，讓擋路者站在 NPC 的目標點上，或用 `may_detour=False`，否則 NPC 會繞過去。
+- NPC 行程（07B-1）：狀態只用 `trip.enter(phase)` 改變（不在 `TRANSITIONS` 內會丟 `InvalidTransition`），新增狀態要同時改 `TRANSITIONS`、`RestroomTraffic._steps` 與狀態圖。移動狀態（`blocked_by`、`blocked_s`、`passing_through`、`pass_throughs`、`velocity` 等）在 `trip.walker`；`trip.waypoints`、`trip.walk`、`trip.walk_to` 轉給 walker。`Bodies` 只看 walker（`walker_of`）。測試要從中途狀態開始時直接設 `trip._phase`。
 - 走廊與廁所的座標、走道、排隊位置集中在 `map_data.py`，不要在其他檔案寫死數字。
 - 樓層（07A）：1F～3F，玩家在 2F（`HOME_FLOOR`）出發。2F 沿用無後綴 ID（`"hallway"`、`"mens"`、`"womens"`），其他樓層加後綴（`"mens-3F"`、`"hallway-1F"`）。位置 ID 一律用 `map_data` 的函式產生，不要手寫字串。
 - `_start_npc_traffic` 先建立 2F 的交通，其他樓層在後，以保持 2F 的 RNG 抽取順序。
 - 教室有前後門（07C-1）：`classroom_doors_x(n)` 回傳（前門, 後門），`classroom_door_x(n, toward_x)` 回傳離目的地較近的那扇；玩家從後門出發。
 - 玩家撞到 NPC（07C-3）：`Player.bumped` 記下這次移動撞到的 obstacles 索引，`SceneManager.player_bumped` 處理新的接觸（每個 NPC 冷卻 1.5 秒）：NPC 說 `BUMP_LINE`、暫時性便意 +`bump_walking_penalty`／`bump_running_penalty`（`UrgencySettings`）、玩家踉蹌 `BUMP_STAGGER_S`。
-- 各樓層、男女廁的 NPC 設定由 `npc_traffic.traffic_settings(restroom_id)` 決定（`FLOOR_TRAFFIC_SETTINGS`、男廁尖峰 `MENS_ARRIVAL_CURVE`、下課長度 `BREAK_LENGTH_S`）。
+- 各樓層、男女廁的 NPC 設定由 `traffic_settings.traffic_settings(restroom_id)` 決定（`FLOOR_TRAFFIC_SETTINGS`、男廁尖峰 `MENS_ARRIVAL_CURVE`、下課長度 `BREAK_LENGTH_S`）。

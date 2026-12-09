@@ -23,7 +23,8 @@ from npc import (
     MaleNormalStudent,
     NormalPersonality,
 )
-from npc_traffic import RestroomTraffic, TrafficSettings
+from restroom_traffic import RestroomTraffic
+from traffic_settings import TrafficSettings
 from scenes import SceneManager
 from stall import ResultCode
 from stall_manager import StallManager

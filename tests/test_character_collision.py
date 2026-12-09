@@ -27,17 +27,15 @@ from npc import (
     MaleLonerStudent,
     MaleNormalStudent,
 )
-from npc_traffic import (
+from npc_trip import NPCTrip, TripPhase
+from npc_walker import (
     EXCUSE_AFTER_S,
-    HALLWAY,
     PASS_THROUGH_AFTER_S,
     PLAYER_HOLD_MEMORY_S,
-    NPCTrip,
-    RestroomTraffic,
-    TrafficSettings,
-    TripPhase,
     held_up_by_player,
 )
+from restroom_traffic import HALLWAY, RestroomTraffic
+from traffic_settings import TrafficSettings
 from player import Player
 from scenes import RestroomScene, SceneManager
 from stall_manager import StallManager
@@ -208,14 +206,14 @@ def test_npc_waits_behind_someone_in_a_restroom() -> None:
 
     assert not npc.rect.colliderect(ahead.rect)
     assert npc.rect.top - ahead.rect.bottom <= 3
-    assert trip.blocked_by is ahead
-    assert trip.blocked_s > 0
+    assert trip.walker.blocked_by is ahead
+    assert trip.walker.blocked_s > 0
     assert trip.waypoints == [(400, 100)]
 
     ahead.place("mens", (300, 300))
     trip.walk(1 / 60, bodies, may_detour=False)
-    assert trip.blocked_by is None
-    assert trip.blocked_s == 0
+    assert trip.walker.blocked_by is None
+    assert trip.walker.blocked_s == 0
 
 
 def test_npc_stuck_behind_npcs_passes_through_after_a_while() -> None:
@@ -226,17 +224,17 @@ def test_npc_stuck_behind_npcs_passes_through_after_a_while() -> None:
     bodies = _bodies([ahead, npc])
 
     frames = 0
-    while not trip.passing_through:
+    while not trip.walker.passing_through:
         trip.walk(1 / 60, bodies)
         frames += 1
         # A few frames to walk up to it, then the wait.
         assert frames <= round(PASS_THROUGH_AFTER_S * 60) + 10
-    assert trip.pass_throughs == 1
+    assert trip.walker.pass_throughs == 1
 
     while npc.position.y > 200:
         trip.walk(1 / 60, bodies)
     # Clear of the other NPC again: back to normal.
-    assert not trip.passing_through
+    assert not trip.walker.passing_through
 
 
 def test_npc_behind_someone_the_player_holds_up_waits_instead_of_passing() -> None:
@@ -247,18 +245,18 @@ def test_npc_behind_someone_the_player_holds_up_waits_instead_of_passing() -> No
     npc = _npc("mens", (400, 340))
     ahead_trip = _trip(ahead, [(400, 100)])
     trip = _trip(npc, [(400, 300), (400, 160)])
-    trips = {ahead: ahead_trip, npc: trip}
-    bodies = Bodies([ahead, npc], "mens", lambda: player.rect, trips.get)
+    walkers = {ahead: ahead_trip.walker, npc: trip.walker}
+    bodies = Bodies([ahead, npc], "mens", lambda: player.rect, walkers.get)
 
     for _ in range(round(3 * PASS_THROUGH_AFTER_S * 60)):
         ahead_trip.walk(1 / 60, bodies, may_detour=False)
         trip.walk(1 / 60, bodies, may_detour=False)
         assert not _overlapping([ahead, npc])
 
-    assert ahead_trip.blocked_by is PLAYER
-    assert trip.blocked_by is ahead
-    assert trip.blocked_s > PASS_THROUGH_AFTER_S
-    assert trip.pass_throughs == 0
+    assert ahead_trip.walker.blocked_by is PLAYER
+    assert trip.walker.blocked_by is ahead
+    assert trip.walker.blocked_s > PASS_THROUGH_AFTER_S
+    assert trip.walker.pass_throughs == 0
     assert held_up_by_player(ahead, bodies)
 
     # The player steps aside: both go on.
@@ -277,15 +275,15 @@ def test_npc_the_player_stopped_a_moment_ago_still_counts_as_held_up() -> None:
     behind = _npc("mens", (400, 340))
     ahead_trip = _trip(ahead, [(400, 100)])
     behind_trip = _trip(behind, [(400, 100)])
-    trips = {ahead: ahead_trip, behind: behind_trip}
-    bodies = Bodies([ahead, behind], None, None, trips.get)
-    ahead_trip.blocked_by = behind
-    behind_trip.blocked_by = ahead
+    walkers = {ahead: ahead_trip.walker, behind: behind_trip.walker}
+    bodies = Bodies([ahead, behind], None, None, walkers.get)
+    ahead_trip.walker.blocked_by = behind
+    behind_trip.walker.blocked_by = ahead
 
-    ahead_trip.since_player_s = PLAYER_HOLD_MEMORY_S / 2
+    ahead_trip.walker.since_player_s = PLAYER_HOLD_MEMORY_S / 2
     assert held_up_by_player(ahead, bodies)
 
-    ahead_trip.since_player_s = PLAYER_HOLD_MEMORY_S * 2
+    ahead_trip.walker.since_player_s = PLAYER_HOLD_MEMORY_S * 2
     # Stuck on each other alone: a jam of NPCs, not the player's doing.
     assert not held_up_by_player(ahead, bodies)
 
@@ -296,15 +294,15 @@ def test_npc_behind_an_npc_jam_still_passes_through() -> None:
     ahead = _npc("mens", (400, 300))
     stuck_on = _npc("mens", (400, 260))
     ahead_trip = _trip(ahead, [(400, 100)])
-    trips = {ahead: ahead_trip}
-    bodies = Bodies([ahead, stuck_on], None, None, trips.get)
+    walkers = {ahead: ahead_trip.walker}
+    bodies = Bodies([ahead, stuck_on], None, None, walkers.get)
     for _ in range(round(2 * PASS_THROUGH_AFTER_S * 60)):
         ahead_trip.walk(1 / 60, bodies, may_detour=False)
-        if ahead_trip.passing_through:
+        if ahead_trip.walker.passing_through:
             break
 
-    assert ahead_trip.blocked_by is stuck_on
-    assert ahead_trip.passing_through
+    assert ahead_trip.walker.blocked_by is stuck_on
+    assert ahead_trip.walker.passing_through
     assert not held_up_by_player(ahead, bodies)
 
 
@@ -318,8 +316,8 @@ def test_npc_never_passes_through_the_player() -> None:
     for _ in range(round(10 * 60)):
         trip.walk(1 / 60, bodies)
 
-    assert not trip.passing_through
-    assert trip.blocked_by is PLAYER
+    assert not trip.walker.passing_through
+    assert trip.walker.blocked_by is PLAYER
     assert not npc.rect.colliderect(player.rect)
 
 
@@ -338,7 +336,7 @@ def test_hallway_npc_steps_around_someone_standing_in_its_lane() -> None:
 
     assert trip.waypoints == []
     assert npc.position == pygame.Vector2(800, HALLWAY_NPC_WESTBOUND_Y)
-    assert trip.pass_throughs == 0
+    assert trip.walker.pass_throughs == 0
 
 
 def test_hallway_npc_steps_around_the_player() -> None:
@@ -382,7 +380,7 @@ def test_hallway_npcs_use_one_lane_each_way() -> None:
 
     trip.npc.place("mens", RESTROOM_NPC_EXIT)
     trip.waypoints = []
-    trip.phase = TripPhase.TO_EXIT
+    trip.enter(TripPhase.TO_EXIT)
     traffic.update(1 / 60)
 
     door_x = hallway_restroom_door_x("mens")
@@ -472,7 +470,7 @@ def test_npc_coming_out_waits_while_the_hallway_door_spot_is_taken() -> None:
     trip = traffic._set_off()
     trip.npc.place("mens", RESTROOM_NPC_EXIT)
     trip.waypoints = []
-    trip.phase = TripPhase.TO_EXIT
+    trip.enter(TripPhase.TO_EXIT)
     spot = (hallway_restroom_door_x("mens"), HALLWAY_NPC_RESTROOM_LOWER_Y)
     player = _player_at(spot)
     bodies = _bodies(traffic.npcs, player, HALLWAY)
@@ -514,7 +512,7 @@ def test_npc_kept_waiting_by_the_player_asks_once(cls, line) -> None:
     trip = NPCTrip(npc, 1)
     traffic._trips.append(trip)
     npc.place("mens", (400, 340))
-    trip.phase = TripPhase.TO_EXIT
+    trip.enter(TripPhase.TO_EXIT)
     # 06C-3: the player stands right where it is going: no way round.
     trip.waypoints = [(400, 300), (400, 100)]
     player = _player_at((400, 300))
@@ -540,7 +538,7 @@ def test_excuse_is_shown_in_the_restroom() -> None:
     traffic = manager.traffic["mens"]
     trip = traffic._set_off()
     trip.npc.place("mens", (400, 300))
-    trip.phase = TripPhase.TO_EXIT
+    trip.enter(TripPhase.TO_EXIT)
     # 06C-3: the player stands right where it is going: no way round.
     trip.waypoints = [(400, 260), (400, 100)]
     manager.player.position.update(400 - 12, 260 - 12)
@@ -565,7 +563,7 @@ def test_hallway_excuse_is_not_saved_for_later() -> None:
     for _ in range(3 * 60):
         traffic.update(1 / 60, bodies=bodies)
 
-    assert trip.blocked_by is PLAYER
+    assert trip.walker.blocked_by is PLAYER
     assert traffic.take_player_notices() == []
 
 
@@ -590,7 +588,7 @@ def test_busy_hallway_has_nobody_on_top_of_anyone() -> None:
 
 
 def _hall_bodies(npcs, trips, player=None) -> Bodies:
-    by_npc = {trip.npc: trip for trip in trips}
+    by_npc = {trip.npc: trip.walker for trip in trips}
     return Bodies(
         npcs,
         HALLWAY if player is not None else None,
@@ -605,7 +603,7 @@ def _velocity_tracked_walk(trips, bodies, frames: int, check) -> None:
         for trip in trips:
             before = pygame.Vector2(trip.npc.position)
             trip.walk(1 / 60, bodies)
-            trip.velocity = (trip.npc.position - before) * 60
+            trip.walker.velocity = (trip.npc.position - before) * 60
         check()
 
 
@@ -620,7 +618,7 @@ def test_npc_starts_going_round_before_it_reaches_someone() -> None:
 
     # Two body lengths away it is already off its line, never having touched.
     assert npc.position.y != HALLWAY_NPC_WESTBOUND_Y
-    assert trip.blocked_s == 0
+    assert trip.walker.blocked_s == 0
 
 
 def test_two_npcs_meeting_head_on_both_keep_right() -> None:
@@ -644,7 +642,7 @@ def test_two_npcs_meeting_head_on_both_keep_right() -> None:
     assert lowest["west"] < y
     assert lowest["east"] > y
     assert west_trip.waypoints == [] and east_trip.waypoints == []
-    assert west_trip.pass_throughs == east_trip.pass_throughs == 0
+    assert west_trip.walker.pass_throughs == east_trip.walker.pass_throughs == 0
 
 
 def test_head_on_at_the_edge_of_the_floor_still_gets_past() -> None:
@@ -668,7 +666,7 @@ def test_head_on_at_the_edge_of_the_floor_still_gets_past() -> None:
     _velocity_tracked_walk(trips, bodies, 6 * 60, check)
 
     assert west_trip.waypoints == [] and east_trip.waypoints == []
-    assert west_trip.pass_throughs == east_trip.pass_throughs == 0
+    assert west_trip.walker.pass_throughs == east_trip.walker.pass_throughs == 0
 
 
 def test_npc_goes_round_on_the_side_with_room() -> None:

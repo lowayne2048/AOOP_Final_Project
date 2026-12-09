@@ -23,7 +23,7 @@ from npc import (
     MaleNPC,
     MaleNormalStudent,
 )
-from npc_traffic import TripPhase
+from npc_trip import TripPhase
 from scenes import RestroomScene, SceneManager, _ordinal
 from stall import Availability
 from stall_manager import StallManager
@@ -543,7 +543,7 @@ def test_game_puts_the_player_in_line_and_shows_the_place() -> None:
 
 
 def test_default_traffic_is_busier_and_starts_nearly_empty() -> None:
-    from npc_traffic import TrafficSettings
+    from traffic_settings import TrafficSettings
 
     settings = TrafficSettings()
     assert settings.arrival_interval_s == (5.0, 12.0)
@@ -608,7 +608,7 @@ def test_npc_sharing_the_players_stall_is_always_drawn(monkeypatch) -> None:
     trip.npc.place("mens", stall.npc_use_point)
     trip.stall = stall
     scene.stall_manager.enter_stall(trip.npc, stall)
-    trip.phase = TripPhase.USING
+    trip.enter(TripPhase.USING)
     assert stall.door.is_fully_closed
     assert trip.npc not in manager.visible_npcs("mens")
     x, y = stall.inside_interaction_point

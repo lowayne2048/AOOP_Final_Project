@@ -29,12 +29,12 @@ from map_data import (
 )
 from behavior import EatingBehavior, SmokingBehavior
 from map_renderer import MapRenderer
-from npc_traffic import (
+from npc_trip import TripPhase
+from restroom_traffic import RestroomTraffic
+from traffic_settings import (
     BREAK_LENGTH_S,
     DEFAULT_TRAFFIC_SETTINGS,
     MENS_ARRIVAL_CURVE,
-    RestroomTraffic,
-    TripPhase,
     traffic_settings,
 )
 from stall_manager import StallManager

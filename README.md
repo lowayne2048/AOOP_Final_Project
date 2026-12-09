@@ -150,7 +150,9 @@ python -m pytest
 | `player.py`、`urgency.py`、`hud.py`、`game_session.py` | 玩家移動與推門、便意系統、介面、角色與每局紀錄 |
 | `stall.py`、`stall_door.py`、`stall_manager.py`、`stall_queue.py` | 隔間狀態、會旋轉的門、隔間管理、排隊 |
 | `npc.py`、`behavior.py`、`gender.py` | NPC 類別（性別 → 個性）與在隔間內的行為（一般、抽菸、吃東西） |
-| `npc_traffic.py` | NPC 的完整行程：出發、選隔間、推門、排隊、使用、離開 |
+| `npc_trip.py`、`restroom_traffic.py` | NPC 行程狀態機（狀態圖見 `docs/diagrams/npc_trip_states.md`）；出發、選隔間、推門、排隊、使用、離開 |
+| `npc_walker.py`、`collision.py` | NPC 走路、繞過別人、讓路；角色碰撞 |
+| `traffic_settings.py` | 各樓層、男女廁的 NPC 人流設定 |
 | `tests/` | pytest 測試 |
 | `assets/fonts/` | 中文訊息字型 Noto Sans TC 及其授權（SIL Open Font License，見 `assets/fonts/OFL.txt`） |
 

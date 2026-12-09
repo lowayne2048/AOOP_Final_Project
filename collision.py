@@ -23,6 +23,7 @@ from stall_queue import PLAYER, _PlayerMarker
 if TYPE_CHECKING:
     from game_map import GameMap
     from npc import NPC
+    from npc_walker import NPCWalker
 
 Blocker = Union["NPC", _PlayerMarker]
 
@@ -36,30 +37,30 @@ class Bodies:
         npcs: Iterable[NPC],
         player_location: str | None = None,
         player_rect: Callable[[], pygame.Rect] | None = None,
-        trip_of: Callable[[NPC], object | None] | None = None,
+        walker_of: Callable[[NPC], NPCWalker | None] | None = None,
         maps: Mapping[str, GameMap] | None = None,
     ) -> None:
         self._npcs = list(npcs)
         self._player_location = player_location
         self._player_rect = player_rect
-        self._trip_of = trip_of
+        self._walker_of = walker_of
         self._maps = dict(maps or {})
 
     def include(self, npc: NPC) -> None:
         if npc not in self._npcs:
             self._npcs.append(npc)
 
-    def trip_of(self, npc: NPC) -> object | None:
-        """The trip an NPC is on, if known (to see where it is heading)."""
-        return None if self._trip_of is None else self._trip_of(npc)
+    def walker_of(self, npc: NPC) -> NPCWalker | None:
+        """How an NPC is walking, if known (where it is heading, whether it
+        is stuck and on whom)."""
+        return None if self._walker_of is None else self._walker_of(npc)
 
     def velocity_of(self, blocker: Blocker) -> pygame.Vector2:
         """How fast someone is moving (px/s); the player counts as still."""
         if blocker is PLAYER:
             return pygame.Vector2()
-        trip = self.trip_of(blocker)
-        velocity = getattr(trip, "velocity", None)
-        return pygame.Vector2(velocity) if velocity is not None else pygame.Vector2()
+        walker = self.walker_of(blocker)
+        return pygame.Vector2(walker.velocity) if walker is not None else pygame.Vector2()
 
     def player_rect_at(self, location: str | None) -> pygame.Rect | None:
         if (
