@@ -71,16 +71,17 @@ class GameMap:
 
         ``rect`` is where the mover tried to go, ``previous`` where it was,
         ``direction`` its movement. A door is pushed when the mover runs
-        into its panel while heading into the stall (doors open inwards).
+        into its panel the way it opens (doors open inwards; 07D-1: a door
+        ajar slants, so walking along the aisle into its face pushes it too).
         Returns what each pushed door did.
         """
         if self.stall_manager is None:
             return []
         results = []
         for stall in self.stall_manager.stalls.values():
-            inward = pygame.Vector2(stall.inward_direction)
+            opening = pygame.Vector2(stall.door.opening_direction())
             if (
-                direction.dot(inward) > 0
+                direction.dot(opening) > 0
                 and stall.door.intersects_rect(rect)
                 and not stall.door.intersects_rect(previous)
             ):

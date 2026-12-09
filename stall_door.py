@@ -229,6 +229,20 @@ class StallDoor:
         )
         return near_a, far_a, far_b, near_b
 
+    def opening_direction(self) -> tuple[float, float]:
+        """Which way the panel moves as the door opens further (07D-1): a
+        unit vector square to the panel at its current angle. Shut, it points
+        into the stall; ajar, it turns with the panel, so a slanting door is
+        also pushed open by walking into its face along the aisle."""
+        signed_angle = radians(self._rotation_sign * (self._angle_deg + 90.0))
+        cos_angle = cos(signed_angle)
+        sin_angle = sin(signed_angle)
+        axis_x, axis_y = self._closed_axis
+        return (
+            (axis_x * cos_angle - axis_y * sin_angle) / self._length,
+            (axis_x * sin_angle + axis_y * cos_angle) / self._length,
+        )
+
     @property
     def _closed_axis(self) -> tuple[float, float]:
         return self._closed_axis_vector

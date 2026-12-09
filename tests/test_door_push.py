@@ -120,6 +120,51 @@ def test_player_can_push_a_closing_door_back_open() -> None:
     assert stall.is_inside(manager.player.rect.center)
 
 
+def _door_resting_on_the_player():
+    """The player in mens-1's doorway, its door swung shut onto them."""
+    manager, scene = _restroom()
+    stall = scene.stall_manager.get_stall("mens-1")
+    _stand(manager.player, stall.interaction_point)
+    _walk(manager, "d", 0.15)
+    _wait(manager, 1.8)
+    assert stall.door_state is DoorState.BLOCKED
+    assert 0 < stall.door.angle_deg < 90
+    return manager, stall
+
+
+def test_player_can_push_a_door_ajar_open_walking_up_into_its_face() -> None:
+    # 07D-1: the door slants, its face turned towards the aisle below it.
+    manager, stall = _door_resting_on_the_player()
+
+    _walk(manager, "w", 0.3)
+
+    assert stall.door.is_fully_open
+
+
+def test_walking_down_away_from_a_door_ajar_does_not_push_it() -> None:
+    manager, stall = _door_resting_on_the_player()
+    angle = stall.door.angle_deg
+
+    _walk(manager, "s", 0.3)
+
+    assert stall.door.angle_deg < angle
+
+
+def test_door_opens_square_to_its_panel() -> None:
+    stall = StallManager.from_map_data(MENS_RESTROOM_MAP).get_stall("mens-1")
+    door = stall.door
+
+    assert door.opening_direction() == pytest.approx(stall.inward_direction)
+    door.snap_open()
+    # Wide open it lies across the stall: pushed on along the stall wall.
+    _, far_a, far_b, _ = door.corners
+    far_end = (pygame.Vector2(far_a) + pygame.Vector2(far_b)) / 2
+    assert pygame.Vector2(door.opening_direction()).dot(
+        far_end - pygame.Vector2(door.hinge)
+    ) == pytest.approx(0, abs=1e-6)
+    assert door.opening_direction() == pytest.approx((0, -1), abs=0.02)
+
+
 def test_door_is_not_pushed_from_inside_the_stall() -> None:
     manager, scene = _restroom()
     stall = scene.stall_manager.get_stall("mens-1")
@@ -187,6 +232,20 @@ def test_game_map_only_pushes_doors_walked_into_inwards() -> None:
     assert pushed is stall
     assert result.success
     assert stall.door_state is DoorState.OPENING
+
+
+def test_game_map_does_not_push_a_shut_door_walked_along() -> None:
+    stall_manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
+    game_map = GameMap(MENS_RESTROOM_MAP, stall_manager)
+    stall = stall_manager.get_stall("mens-1")
+    door_x, door_y, _, height = stall.door_rect
+    # Overlapping the panel's edge, walking up or down along it.
+    before = pygame.Rect(door_x - 20, door_y + height + 2, 24, 24)
+    into = before.move(0, -4)
+    assert stall.door.intersects_rect(into)
+
+    assert game_map.push_doors(into, before, pygame.Vector2(0, -1)) == []
+    assert stall.door.is_fully_closed
 
 
 def test_prompts_no_longer_offer_f_outside(monkeypatch) -> None:
