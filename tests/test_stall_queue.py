@@ -649,3 +649,67 @@ def test_message_font_can_draw_chinese() -> None:
     widths = {font.size(character)[0] for character in "有人催什麼"}
     assert font.size("有人，等一下！")[0] > font.size("No")[0]
     assert all(width > 10 for width in widths)
+
+
+# --- 07B-3a: a gap for someone to cross the line --------------------------------
+
+
+def test_line_opens_a_gap_by_stepping_back_and_keeps_its_order() -> None:
+    queue = _queue("mens-2")
+    members = [_npc(f"n{i}") for i in range(3)]
+    for member in members:
+        queue.join(member)
+    before = [queue.spot(i) for i in range(3)]
+
+    queue.open_gap(members[1])
+
+    assert queue.members == tuple(members)
+    assert queue.spot(0) == before[0]
+    assert queue.spot(1) == (before[1][0] - STALL_QUEUE_SPACING, before[1][1])
+    assert queue.spot(2) == (before[2][0] - STALL_QUEUE_SPACING, before[2][1])
+    assert queue.gap_point() == before[1]
+
+    queue.close_gap()
+    assert [queue.spot(i) for i in range(3)] == before
+    assert queue.gap_point() is None
+
+
+def test_full_line_can_still_step_back() -> None:
+    queue = _queue("mens-2")
+    members = [_npc(f"n{i}") for i in range(STALL_QUEUE_CAPACITY)]
+    for member in members:
+        queue.join(member)
+    queue.open_gap(members[0])
+
+    last = queue.spot(STALL_QUEUE_CAPACITY - 1)
+    assert last[0] == STALL_QUEUE_FRONT_X - STALL_QUEUE_CAPACITY * STALL_QUEUE_SPACING
+    # The strip that counts as the line does not move.
+    assert queue.lane_contains((STALL_QUEUE_FRONT_X, last[1]))
+
+
+def test_gap_closes_when_the_one_it_is_for_leaves_the_line() -> None:
+    queue = _queue()
+    first, second = _npc("a"), _npc("b")
+    queue.join(first)
+    queue.join(second)
+    queue.open_gap(second)
+
+    queue.remove(second)
+
+    assert queue.gap_before is None
+
+
+def test_player_is_never_asked_to_step_back() -> None:
+    queue = _queue()
+    first, second = _npc("a"), _npc("b")
+    queue.join(first)
+    queue.join(PLAYER)
+    queue.join(second)
+
+    assert not queue.can_open_gap(first)
+    assert queue.can_open_gap(second)
+    with pytest.raises(ValueError):
+        queue.open_gap(first)
+    queue.open_gap(second)
+    # One gap at a time.
+    assert not queue.can_open_gap(second)

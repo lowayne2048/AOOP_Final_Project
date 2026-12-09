@@ -17,6 +17,7 @@ from map_data import (
     RESTROOM_NPC_UP_X,
     STALL_QUEUE_APPROACH_OFFSET,
     STALL_QUEUE_CAPACITY,
+    STALL_QUEUE_SPACING,
     classroom_door_x,
     hallway_restroom_door_x,
     HALLWAY_NPC_DOOR_Y,
@@ -26,11 +27,12 @@ from npc import MaleNormalStudent
 from player import Player
 from npc_trip import NPCTrip, TripPhase
 from npc_walker import held_up_by_player
-from restroom_traffic import HALLWAY, RestroomTraffic
+from restroom_traffic import HALLWAY, LINE_PASS_AFTER_S, RestroomTraffic
 from traffic_settings import TrafficSettings
 from scenes import SceneManager, update_stall_doors
 from stall import Availability
 from stall_manager import StallManager
+from stall_queue import PLAYER
 
 
 @pytest.fixture(autouse=True)
@@ -368,6 +370,9 @@ def _keys() -> dict[int, bool]:
         # and stay stuck that way.
         (0, ("mens", (RESTROOM_NPC_UP_X, 300))),
         (2, ("hallway", (1700, 540))),
+        # 07B-3a: the player stands where the way below the last line
+        # leaves the up lane; NPCs join that line from above instead.
+        (0, ("mens", (RESTROOM_NPC_UP_X, 450))),
     ],
 )
 def test_busy_restrooms_keep_moving_and_nobody_overlaps(seed, where) -> None:
@@ -406,3 +411,177 @@ def test_busy_restrooms_keep_moving_and_nobody_overlaps(seed, where) -> None:
     assert len(finished) >= 6
     assert overlapping_frames <= 30
     assert sum(traffic.pass_throughs for traffic in manager.traffic.values()) <= 2
+
+
+# --- 07B-3a: joining a line from either side, and getting past one ---------
+
+
+def _occupied(traffic: RestroomTraffic, stall_id: str):
+    """A stall someone is in (nobody in line gets a turn), and its line."""
+    stall = traffic.stall_manager.get_stall(stall_id)
+    traffic.stall_manager.enter_stall(
+        MaleNormalStudent(f"in-{stall_id}", "In", walk_speed=150), stall
+    )
+    return stall, traffic.queue_for(stall)
+
+
+def _line_of(traffic: RestroomTraffic, stall_id: str, count: int):
+    """``count`` NPCs standing in line for an occupied stall."""
+    _, queue = _occupied(traffic, stall_id)
+    trips = []
+    for index in range(count):
+        trip = _new_trip(traffic, (0, 0), TripPhase.QUEUED)
+        queue.join(trip.npc)
+        trip.queue = queue
+        trip.npc.place(traffic.restroom_id, queue.spot(index))
+        trips.append(trip)
+    return queue, trips
+
+
+def _held_up_by(traffic: RestroomTraffic, member, to_y: float, x=None):
+    """Someone just below ``member`` (a line member), held up by it on the
+    way across the line to ``to_y``."""
+    x = member.npc.position.x if x is None else x
+    crosser = _new_trip(
+        traffic, (x, member.npc.position.y + NPC_SIZE), TripPhase.TO_EXIT
+    )
+    crosser.waypoints = [(x, to_y)]
+    crosser.walker.blocked_by = member.npc
+    crosser.walker.blocked_s = LINE_PASS_AFTER_S
+    traffic._bodies = _bodies(traffic)
+    return crosser
+
+
+NPC_SIZE = 24
+
+
+def test_npc_joins_a_line_from_above_when_someone_stands_below_it() -> None:
+    traffic = _traffic()
+    for stall_id in ("mens-1", "mens-2"):
+        # Longer lines elsewhere, so the newcomer picks mens-3.
+        _line_of(traffic, stall_id, 1)
+    stall, queue = _occupied(traffic, "mens-3")
+    _, line_y = stall.interaction_point
+    # The player stands where the way below the line leaves the up lane.
+    player = _player_at((RESTROOM_NPC_UP_X, line_y + STALL_QUEUE_APPROACH_OFFSET))
+    newcomer = _new_trip(traffic, RESTROOM_NPC_ENTRY, TripPhase.TO_RESTROOM)
+    traffic._bodies = _bodies(traffic, player)
+
+    traffic._head_for_a_stall(newcomer, lambda stall: True)
+
+    assert newcomer.queue is queue
+    assert newcomer.waypoints[-1] == (queue.spot(0)[0], line_y - STALL_QUEUE_APPROACH_OFFSET)
+    _run_until(
+        traffic,
+        lambda: newcomer.npc.position.distance_to(queue.spot(0)) < 1,
+        10,
+        player,
+    )
+    assert traffic.pass_throughs == 0
+
+
+def test_npc_crossing_a_short_line_goes_round_its_tail() -> None:
+    traffic = _traffic()
+    queue, members = _line_of(traffic, "mens-2", 2)
+    _, line_y = queue.stall.interaction_point
+    crosser = _held_up_by(traffic, members[1], line_y - 80)
+
+    traffic._get_past_a_line(crosser)
+
+    tail_x = queue.spot(1)[0] - STALL_QUEUE_SPACING
+    x = members[1].npc.position.x
+    assert crosser.walker.detour == [
+        (x, line_y + STALL_QUEUE_APPROACH_OFFSET),
+        (tail_x, line_y + STALL_QUEUE_APPROACH_OFFSET),
+        (tail_x, line_y - STALL_QUEUE_APPROACH_OFFSET),
+    ]
+    assert queue.gap_before is None
+
+
+def test_npc_crossing_a_long_line_is_let_through_a_gap() -> None:
+    traffic = _traffic()
+    queue, members = _line_of(traffic, "mens-2", 3)
+    _, line_y = queue.stall.interaction_point
+    spots = [queue.spot(i) for i in range(3)]
+    crosser = _held_up_by(traffic, members[1], line_y - 80)
+
+    traffic._get_past_a_line(crosser)
+
+    assert queue.gap_before is members[1].npc
+    gap_x = spots[1][0]
+    assert crosser.walker.detour == [
+        (gap_x, line_y + STALL_QUEUE_APPROACH_OFFSET),
+        (gap_x, line_y - STALL_QUEUE_APPROACH_OFFSET),
+    ]
+
+
+def test_long_line_steps_back_lets_someone_through_and_closes_up() -> None:
+    traffic = _traffic()
+    queue, members = _line_of(traffic, "mens-2", 3)
+    _, line_y = queue.stall.interaction_point
+    spots = [queue.spot(i) for i in range(3)]
+    # The player stands between the lanes in front of the line: no way
+    # round that end (nor, from here, round the tail).
+    player = _player_at(((RESTROOM_NPC_UP_X + RESTROOM_NPC_DOWN_X) // 2, line_y))
+    x = spots[1][0] + 6
+    crosser = _new_trip(traffic, (x, line_y + 60), TripPhase.TO_EXIT)
+    crosser.waypoints = [(x, line_y - 80)]
+
+    _run_until(traffic, lambda: queue.gap_before is not None, 5, player)
+    _run_until(traffic, lambda: crosser.npc.position.y < line_y - NPC_SIZE, 10, player)
+    _run_until(traffic, lambda: queue.gap_before is None, 5, player)
+    _run_until(
+        traffic,
+        lambda: all(
+            trip.npc.position.distance_to(spot) < 1
+            for trip, spot in zip(members, spots)
+        ),
+        5,
+        player,
+    )
+
+    assert queue.members == tuple(trip.npc for trip in members)
+    assert traffic.pass_throughs == 0
+
+
+def test_line_with_a_wall_behind_it_does_not_step_back() -> None:
+    # The women's last line ends at the sinks: no room to step back, and no
+    # way round its tail either; the crosser is left to the usual ways out.
+    traffic = _traffic("womens")
+    queue, members = _line_of(traffic, "womens-4", STALL_QUEUE_CAPACITY)
+    _, line_y = queue.stall.interaction_point
+    crosser = _held_up_by(traffic, members[1], line_y - 80)
+
+    traffic._get_past_a_line(crosser)
+
+    assert queue.gap_before is None
+    assert crosser.walker.detour == []
+
+
+def test_line_with_the_player_in_it_is_gone_round_instead() -> None:
+    traffic = _traffic()
+    queue, members = _line_of(traffic, "mens-2", 3)
+    queue.join(PLAYER)
+    _, line_y = queue.stall.interaction_point
+    crosser = _held_up_by(traffic, members[0], line_y - 80)
+
+    traffic._get_past_a_line(crosser)
+
+    assert queue.gap_before is None
+    tail_x = queue.spot(3)[0] - STALL_QUEUE_SPACING
+    assert crosser.walker.detour[-1] == (tail_x, line_y - STALL_QUEUE_APPROACH_OFFSET)
+
+
+def test_npc_only_brushing_a_line_steps_off_it() -> None:
+    traffic = _traffic()
+    queue, members = _line_of(traffic, "mens-2", 3)
+    _, line_y = queue.stall.interaction_point
+    # Going along below the line, not across it.
+    crosser = _held_up_by(traffic, members[1], line_y + 60)
+    crosser.waypoints = [(200, line_y + 10)]
+
+    traffic._get_past_a_line(crosser)
+
+    x = members[1].npc.position.x
+    assert crosser.walker.detour == [(x, line_y + STALL_QUEUE_APPROACH_OFFSET)]
+    assert queue.gap_before is None
