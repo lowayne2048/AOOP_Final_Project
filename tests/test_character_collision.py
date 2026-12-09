@@ -27,11 +27,15 @@ from npc import (
     MaleLonerStudent,
     MaleNormalStudent,
 )
+from npc import NPC
 from npc_trip import NPCTrip, TripPhase
 from npc_walker import (
     EXCUSE_AFTER_S,
     PASS_THROUGH_AFTER_S,
     PLAYER_HOLD_MEMORY_S,
+    SLOW_DOWN_GAP,
+    SLOW_DOWN_MIN_SHARE,
+    SLOW_DOWN_STOP_GAP,
     held_up_by_player,
 )
 from restroom_traffic import HALLWAY, RestroomTraffic
@@ -227,8 +231,8 @@ def test_npc_stuck_behind_npcs_passes_through_after_a_while() -> None:
     while not trip.walker.passing_through:
         trip.walk(1 / 60, bodies)
         frames += 1
-        # A few frames to walk up to it, then the wait.
-        assert frames <= round(PASS_THROUGH_AFTER_S * 60) + 10
+        # Walking up to it (07B-2: slowing down on the way), then the wait.
+        assert frames <= round(PASS_THROUGH_AFTER_S * 60) + 30
     assert trip.walker.pass_throughs == 1
 
     while npc.position.y > 200:
@@ -687,3 +691,124 @@ def test_npc_goes_round_on_the_side_with_room() -> None:
 
     assert highest == y
     assert trip.waypoints == []
+
+
+# --- 07B-2: back onto the route, and stuck means no progress ----------------
+
+
+def test_npc_going_round_someone_returns_to_its_route_before_the_corner() -> None:
+    # Going up a lane to a corner (then left): forced round the left side of
+    # someone in the lane, it used to drop the corner and cut across
+    # towards the next point (through whoever stands there, such as a line
+    # for a stall). Now it gets back into the lane and turns at the corner.
+    standing = _npc("mens", (404, 440))
+    right_side = _npc("mens", (440, 440))
+    npc = _npc("mens", (404, 500))
+    trip = _trip(npc, [(404, 303), (380, 303)])
+    bodies = _bodies([standing, right_side, npc])
+
+    went_left = False
+    at_corner = False
+    for _ in range(4 * 60):
+        trip.walk(1 / 60, bodies)
+        went_left = went_left or npc.position.x < 390
+        at_corner = at_corner or npc.position.distance_to((404, 303)) < 1
+        assert not npc.rect.colliderect(standing.rect)
+        assert not npc.rect.colliderect(right_side.rect)
+
+    assert went_left
+    assert at_corner
+    assert trip.waypoints == []
+
+
+def test_npc_still_getting_no_nearer_passes_through_after_a_new_blocker() -> None:
+    # 07B-2: being stopped by someone else does not restart the count; only
+    # getting nearer the goal does (it used to, so an NPC going round and
+    # round in a crowd never got out).
+    npc = _npc("mens", (400, 400))
+    first = _npc("mens", (400, 400 - NPC.SIZE))
+    second = _npc("mens", (600, 600))
+    trip = _trip(npc, [(400, 100)])
+    bodies = _bodies([npc, first, second])
+
+    for _ in range(60):
+        trip.walk(1 / 60, bodies, may_detour=False)
+    assert trip.walker.blocked_by is first
+    # Someone else steps in as the first one leaves, a few pixels further on.
+    first.place("mens", (600, 300))
+    second.place("mens", (400, npc.position.y - NPC.SIZE - 4))
+    for _ in range(round((PASS_THROUGH_AFTER_S - 1 + 0.2) * 60)):
+        trip.walk(1 / 60, bodies, may_detour=False)
+        if trip.walker.passing_through:
+            break
+
+    assert trip.walker.pass_throughs == 1
+
+
+def test_npc_catching_up_with_a_slower_one_follows_without_bumping() -> None:
+    # 07B-2 (07C-2 again): no way round (``may_detour`` off), it slows to
+    # the pace of the one ahead instead of walking into it every frame.
+    slow = _npc(HALLWAY, (1000, HALLWAY_NPC_WESTBOUND_Y), speed=100)
+    fast = _npc(HALLWAY, (1060, HALLWAY_NPC_WESTBOUND_Y), speed=200)
+    slow_trip = _trip(slow, [(200, HALLWAY_NPC_WESTBOUND_Y)])
+    fast_trip = _trip(fast, [(200, HALLWAY_NPC_WESTBOUND_Y)])
+    bodies = _bodies([slow, fast])
+
+    for _ in range(3 * 60):
+        for trip in (slow_trip, fast_trip):
+            before = pygame.Vector2(trip.npc.position)
+            trip.walk(1 / 60, bodies, may_detour=False)
+            trip.walker.velocity = (trip.npc.position - before) * 60
+        assert fast_trip.walker.blocked_by is None
+        assert not fast.rect.colliderect(slow.rect)
+
+    gap = fast.position.x - slow.position.x - NPC.SIZE
+    assert 0 <= gap <= SLOW_DOWN_GAP
+
+
+def _pace_behind(ahead_speed: float, gap: float, **state) -> tuple[float, float]:
+    """(pace, own speed) of an NPC walking west ``gap`` behind one going
+    ``ahead_speed`` the same way."""
+    ahead = _npc(HALLWAY, (1000, HALLWAY_NPC_WESTBOUND_Y))
+    npc = _npc(HALLWAY, (1000 + NPC.SIZE + gap, HALLWAY_NPC_WESTBOUND_Y), speed=200)
+    ahead_trip = _trip(ahead, [(200, HALLWAY_NPC_WESTBOUND_Y)])
+    ahead_trip.walker.velocity = pygame.Vector2(-ahead_speed, 0)
+    trip = _trip(npc, [(200, HALLWAY_NPC_WESTBOUND_Y)])
+    for name, value in state.items():
+        setattr(trip.walker, name, value)
+    walkers = {ahead: ahead_trip.walker, npc: trip.walker}
+    bodies = Bodies([ahead, npc], None, None, walkers.get)
+    return trip.walker._pace(trip.waypoints, bodies), npc.walk_speed
+
+
+def test_npc_slows_down_only_close_behind_someone_slower() -> None:
+    pace, speed = _pace_behind(100, SLOW_DOWN_GAP + 10)
+    assert pace == speed
+    pace, speed = _pace_behind(100, (SLOW_DOWN_GAP + SLOW_DOWN_STOP_GAP) / 2)
+    assert 100 < pace < speed
+    pace, _ = _pace_behind(100, SLOW_DOWN_STOP_GAP / 2)
+    assert pace == pytest.approx(100)
+    # Someone as fast or faster: no need.
+    pace, speed = _pace_behind(250, 2)
+    assert pace == speed
+
+
+def test_npc_behind_someone_standing_keeps_a_share_of_its_pace() -> None:
+    # Enough to reach them and get stuck, so the ways out of a jam start.
+    pace, speed = _pace_behind(0, 1)
+    assert pace == pytest.approx(speed * SLOW_DOWN_MIN_SHARE)
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        # Going round someone (stepping aside of someone coming the other
+        # way, or catching up): the side step is not slowed.
+        {"detour": [(1050, HALLWAY_NPC_WESTBOUND_Y - 26)]},
+        # Passing through a jam: out of it at full pace.
+        {"passing_through": True},
+    ],
+)
+def test_npc_does_not_slow_down_going_round_or_through(state) -> None:
+    pace, speed = _pace_behind(0, 2, **state)
+    assert pace == speed

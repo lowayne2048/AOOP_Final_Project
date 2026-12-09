@@ -360,17 +360,10 @@ def _keys() -> dict[int, bool]:
         (2, None),
         # The player standing in the way, as in play.
         (0, ("mens", (RESTROOM_NPC_DOWN_X, 142))),
-        # Known issue (NOTES P3-3): with the player in the up lane, NPCs
-        # going round them sometimes pass through people in line; since the
-        # classrooms got two doors (07C-1) this seed goes over the limit.
-        pytest.param(
-            1,
-            ("mens", (RESTROOM_NPC_UP_X, 300)),
-            marks=pytest.mark.xfail(
-                reason="NOTES P3-3: passing through the line round the player",
-                strict=False,
-            ),
-        ),
+        # With the player in the up lane, NPCs going round them used to cut
+        # across to the next route point, through people in line (P3-3,
+        # fixed in 07B-2: back onto the route first).
+        (1, ("mens", (RESTROOM_NPC_UP_X, 300))),
         # 07A-2.1: NPCs used to pass into each other behind the player here
         # and stay stuck that way.
         (0, ("mens", (RESTROOM_NPC_UP_X, 300))),

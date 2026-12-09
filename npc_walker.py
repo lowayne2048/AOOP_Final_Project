@@ -20,9 +20,12 @@ from map_data import Point, is_hallway
 from npc import NPC
 from stall_queue import PLAYER
 
-# Blocked by other NPCs for this long, an NPC may pass through NPCs (never
-# the player) until it is clear of them: the way out of a jam.
+# Getting no nearer its goal for this long while blocked by other NPCs, an
+# NPC may pass through NPCs (never the player) until it is clear of them:
+# the way out of a jam.
 PASS_THROUGH_AFTER_S = 1.5
+# 07B-2: getting at least this much nearer the goal counts as progress.
+PROGRESS_PX = 8
 # 07C-1.1: stopped by the player this recently, an NPC still counts as held
 # up by them.
 PLAYER_HOLD_MEMORY_S = 0.5
@@ -40,6 +43,18 @@ CROSSING_SPEED = 30
 # them steps back out of the other's way and waits there this long.
 GIVE_WAY_AFTER_S = 0.3
 GIVE_WAY_HOLD_S = 0.8
+# 07B-2: round someone, an NPC heads back onto its route at the point this
+# far ahead of where it stands level with it, instead of cutting across to
+# the next route point (Reynolds' path following: seek the path, not the
+# next corner).
+REJOIN_AHEAD = NPC.SIZE
+# 07B-2 (07C-2 again): closer than this gap behind a slower NPC, an NPC
+# slows towards that one's pace; within the last few pixels the collision
+# stops it. It keeps a share of its own pace, so it still bumps into
+# someone standing still and the ways out of a jam still start.
+SLOW_DOWN_GAP = 24
+SLOW_DOWN_STOP_GAP = 4
+SLOW_DOWN_MIN_SHARE = 0.25
 
 
 def _standing_on_the_way_to(bodies: Bodies, blocker: object, end: Point) -> bool:
@@ -77,17 +92,6 @@ def held_up_by_player(blocker: object, bodies: Bodies) -> bool:
     return False
 
 
-def _drop_passed(targets: list[Point], position: pygame.Vector2) -> None:
-    """Drop route points that lie behind ``position``: already past the
-    point, along the stretch that follows it (after going round someone)."""
-    while len(targets) > 1:
-        point = pygame.Vector2(targets[0])
-        following = pygame.Vector2(targets[1]) - point
-        if following.length_squared() == 0 or (point - position).dot(following) >= -1:
-            return
-        targets.pop(0)
-
-
 class NPCWalker:
     """Moves one NPC along its route and remembers how that is going."""
 
@@ -98,9 +102,12 @@ class NPCWalker:
         # Task 06C-1: how long the NPC has been stuck, and on whom.
         self.blocked_s = 0.0
         self.blocked_by: object | None = None
-        # 07A-2.1: how long it has been stuck in a jam of NPCs alone; time
-        # spent behind someone the player holds up does not count.
-        self.jammed_s = 0.0
+        # 07B-2: how long it has got no nearer its goal (by PROGRESS_PX):
+        # stuck in a jam, or going round and round without getting past.
+        # Time spent held up by the player does not count (07A-2.1).
+        self.stuck_s = 0.0
+        self._goal: Point | None = None
+        self._best_distance = math.inf
         # 07C-1.1: seconds since the player last stopped it.
         self.since_player_s = math.inf
         # Passing through other NPCs to get out of a jam.
@@ -114,6 +121,10 @@ class NPCWalker:
         self.rejoining = False
         # Standing aside to let someone past (seconds left).
         self.giving_way_s = 0.0
+        # 07B-2: the stretch of route being walked, from ``_leg_start`` to
+        # the next route point (``_route`` tells a new route from this one).
+        self._route: list[Point] | None = None
+        self._leg_start: pygame.Vector2 | None = None
         # How fast and where it moved last frame (for others to see).
         self.velocity = pygame.Vector2()
 
@@ -167,12 +178,21 @@ class NPCWalker:
         may_detour: bool = True,
     ) -> None:
         npc = self.npc
+        if targets is not self._route:
+            # A new route: its first stretch starts here.
+            self._route = targets
+            self._leg_start = pygame.Vector2(npc.position)
+        goal = targets[-1] if targets else None
+        if goal != self._goal:
+            self._goal = goal
+            self._best_distance = math.inf
+            self.stuck_s = 0.0
         if self.giving_way_s > 0 and not self.detour:
             # Stepped aside: let them pass first.
             self.giving_way_s = max(0.0, self.giving_way_s - dt)
             return
         if self.rejoining:
-            _drop_passed(targets, npc.position)
+            self._drop_passed(targets)
             self.rejoining = False
         if bodies is not None and may_detour:
             self._plan_detour(targets, bodies)
@@ -183,15 +203,17 @@ class NPCWalker:
         previous = npc.rect
         saved = list(targets)
         saved_detour = list(self.detour)
-        budget = npc.walk_speed * dt
+        budget = self._pace(targets, bodies) * dt
         while budget > 0 and (self.detour or targets):
             points = self.detour if self.detour else targets
             budget = npc.walk_towards(points[0], budget)
             if npc.position == pygame.Vector2(points[0]):
-                points.pop(0)
-                if points is self.detour and not self.detour:
+                reached = points.pop(0)
+                if points is targets:
+                    self._leg_start = pygame.Vector2(reached)
+                elif not self.detour:
                     # Round them: back onto the route, past what is behind.
-                    _drop_passed(targets, npc.position)
+                    self._rejoin(targets, bodies)
         if bodies is None or npc.position == start:
             return
 
@@ -201,6 +223,7 @@ class NPCWalker:
         off_route = bool(saved_detour) and bodies.blocked_by_map(npc.location, npc.rect)
         if blocker is None and not off_route:
             self._moved(bodies)
+            self._track_progress(dt, held=False)
             return
         npc.position.update(start)
         targets[:] = saved
@@ -209,6 +232,7 @@ class NPCWalker:
             self.detour.clear()
             self.rejoining = True
         if blocker is None:
+            self._track_progress(dt, held=False)
             return
         # Behind someone waiting at the same door in the hallway: line up
         # instead of going through them.
@@ -217,16 +241,14 @@ class NPCWalker:
         )
         if blocker is not self.blocked_by:
             self.blocked_s = 0.0
-            self.jammed_s = 0.0
             self.excused = False
         self.blocked_s += dt
         self.blocked_by = blocker
         if blocker is PLAYER:
             self.since_player_s = 0.0
-        if blocker is PLAYER or held_up_by_player(blocker, bodies):
-            self.jammed_s = 0.0
-        else:
-            self.jammed_s += dt
+        self._track_progress(
+            dt, held=blocker is PLAYER or held_up_by_player(blocker, bodies)
+        )
         if self.detour and self.blocked_s >= REPLAN_AFTER_S:
             # The way round (or aside) filled up: think again.
             self.detour.clear()
@@ -243,15 +265,117 @@ class NPCWalker:
             blocker is not PLAYER
             and may_pass_through
             and not lining_up
-            and self.jammed_s >= PASS_THROUGH_AFTER_S
+            and self.stuck_s >= PASS_THROUGH_AFTER_S
             and not self.passing_through
         ):
             self.passing_through = True
             self.pass_throughs += 1
 
+    def _drop_passed(self, targets: list[Point]) -> None:
+        """Drop route points already passed (after going round someone)."""
+        position = self.npc.position
+        while len(targets) > 1:
+            point = pygame.Vector2(targets[0])
+            following = pygame.Vector2(targets[1]) - point
+            if following.length_squared() == 0 or not self._passed(
+                point, following, position
+            ):
+                return
+            targets.pop(0)
+            self._leg_start = point
+
+    def _passed(
+        self,
+        point: pygame.Vector2,
+        following: pygame.Vector2,
+        position: pygame.Vector2,
+    ) -> bool:
+        """Whether ``position`` is past the route point ``point``.
+
+        07B-2: going by the stretch that leads to it, not only the one that
+        follows it: someone off to the side of a corner but well short of
+        it has not passed it (it used to cut across from there).
+        """
+        past_following = (point - position).dot(following) < -1
+        incoming = (
+            point - self._leg_start if self._leg_start is not None else None
+        )
+        if incoming is None or incoming.length_squared() == 0:
+            return past_following
+        remaining = (point - position).dot(incoming.normalize())
+        return remaining <= 1 or (past_following and remaining <= NPC.SIZE)
+
+    def _rejoin(self, targets: list[Point], bodies: Bodies | None) -> None:
+        """Round someone: back onto the stretch of route being walked, a
+        little ahead, before going on (07B-2). With someone still on the
+        way back (a slower NPC being overtaken), keep alongside a little
+        longer first."""
+        self._drop_passed(targets)
+        if self.giving_way_s > 0 or not targets or self._leg_start is None:
+            return
+        start = self._leg_start
+        leg = pygame.Vector2(targets[0]) - start
+        length = leg.length()
+        if length < 1:
+            return
+        unit = leg / length
+        offset = pygame.Vector2(self.npc.position) - start
+        along = offset.dot(unit)
+        if (offset - unit * along).length() <= 2:
+            return
+        ahead = along + REJOIN_AHEAD
+        if ahead >= length:
+            # Nearly there: straight to the route point.
+            return
+        point = start + unit * max(0.0, ahead)
+        here = pygame.Vector2(self.npc.position)
+        if bodies is not None and not bodies.path_clear(self.npc, [here, point]):
+            alongside = here + unit * REJOIN_AHEAD
+            if along + 2 * REJOIN_AHEAD >= length:
+                return
+            point = alongside
+        self.detour = [(point.x, point.y)]
+
+    def _pace(self, targets: list[Point], bodies: Bodies | None) -> float:
+        """How fast to walk this frame: slower close behind a slower NPC.
+
+        Not while passing through a jam, nor while going round someone
+        (stepping aside of someone coming the other way or catching up is
+        not slowed)."""
+        npc = self.npc
+        speed = npc.walk_speed
+        if bodies is None or self.passing_through or self.detour or not targets:
+            return speed
+        to_target = pygame.Vector2(targets[0]) - npc.position
+        if to_target.length_squared() < 1:
+            return speed
+        heading = to_target.normalize()
+        found = bodies.ahead(npc, heading, NPC.SIZE + SLOW_DOWN_GAP)
+        if found is None or found[0] is PLAYER:
+            return speed
+        blocker, along, _ = found
+        their_pace = max(0.0, bodies.velocity_of(blocker).dot(heading))
+        if their_pace >= speed:
+            return speed
+        gap = along - NPC.SIZE
+        share = (gap - SLOW_DOWN_STOP_GAP) / (SLOW_DOWN_GAP - SLOW_DOWN_STOP_GAP)
+        share = min(1.0, max(0.0, share))
+        pace = their_pace + (speed - their_pace) * share
+        return max(speed * SLOW_DOWN_MIN_SHARE, pace)
+
+    def _track_progress(self, dt: float, *, held: bool) -> None:
+        """Count the time without getting nearer the goal (07B-2)."""
+        if self._goal is None:
+            return
+        distance = self.npc.position.distance_to(self._goal)
+        if held or distance < self._best_distance - PROGRESS_PX:
+            self._best_distance = distance
+            self.stuck_s = 0.0
+        else:
+            self.stuck_s += dt
+
     def _moved(self, bodies: Bodies) -> None:
         self.blocked_s = 0.0
-        self.jammed_s = 0.0
         self.blocked_by = None
         self.excused = False
         if self.passing_through and not bodies.overlaps_npc(self.npc):
@@ -311,7 +435,7 @@ class NPCWalker:
         position = pygame.Vector2(npc.position)
         # Route points already reached (it stopped right on one) are done.
         while len(targets) > 1 and position.distance_to(targets[0]) < 1:
-            targets.pop(0)
+            self._leg_start = pygame.Vector2(targets.pop(0))
         if self.detour or not targets:
             return
         to_target = pygame.Vector2(targets[0]) - position
