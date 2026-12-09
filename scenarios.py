@@ -219,8 +219,9 @@ SCENARIOS: tuple[Scenario, ...] = (
     Scenario(
         name="between-aisles",
         description="Men's: the player between the aisles just below the last line "
-        "(07B-3a.1): people going up and coming down go round behind it; one "
-        "back from round it and one just in hold each other up (P3-16).",
+        "(07B-3a.1): people going up and coming down go round behind it "
+        "(07B-3a.2: one back from round it goes straight out, without holding "
+        "up one just in; was P3-16).",
         gender="male",
         player=_between_aisles_below("mens", 3),
         npcs=(
@@ -228,7 +229,6 @@ SCENARIOS: tuple[Scenario, ...] = (
             Arriving(0), Arriving(3),
             Leaving((RESTROOM_NPC_DOWN_X, _line_y("mens", 2) + 2 * NPC.SIZE)),
         ),
-        known_issue="P3-16",
     ),
     Scenario(
         name="narrow-aisle-head-on",
@@ -251,27 +251,26 @@ SCENARIOS: tuple[Scenario, ...] = (
         name="exit-blocked",
         description="Men's: the player stands in the down aisle by the exit, right "
         "where someone beside them in the up aisle turns into it to go out: "
-        "they wait there, and the way in is blocked behind them (P3-11).",
+        "they leave by another part of the wide exit (07B-3a.2; was P3-11).",
         gender="male",
         player=_BY_THE_EXIT,
         npcs=(
             Leaving((RESTROOM_NPC_UP_X, _BY_THE_EXIT[1] + NPC.SIZE / 3)),
             Arriving(2),
         ),
-        known_issue="P3-11",
     ),
     Scenario(
         name="womens-below-last-row",
         description="Women's: the player between the aisles below the last line, "
         "between it and the exit; someone just round that line (below its "
-        "head) heads for the exit on the diagonal and bumps into them (P3-14).",
+        "head) heads for the exit on the diagonal and sees them in time "
+        "(07B-3a.2; was P3-14).",
         gender="female",
         player=_between_aisles_below("womens", 4),
         npcs=(
             InStall(4, 60), InLine(4, 1),
             Leaving((STALL_QUEUE_FRONT_X, _line_y("womens", 4) + STALL_QUEUE_APPROACH_OFFSET)),
         ),
-        known_issue="P3-14",
     ),
     Scenario(
         name="classroom-door",

@@ -37,6 +37,7 @@ from map_data import (
     HALLWAY_NPC_WESTBOUND_Y,
     RESTROOM_NPC_DOWN_X,
     RESTROOM_NPC_ENTRY,
+    RESTROOM_EXIT_SPAN,
     RESTROOM_NPC_EXIT,
     RESTROOM_NPC_LANE_HALF_WIDTH,
     RESTROOM_NPC_UP_X,
@@ -54,7 +55,7 @@ from map_data import (
 )
 from npc import NPC
 from npc_trip import NPCTrip, TripPhase
-from npc_walker import EXCUSE_AFTER_S
+from npc_walker import EXCUSE_AFTER_S, LOOK_AHEAD, STILL_SPEED
 from stall import Availability, DoorState, LockState, ResultCode, Stall
 from stall_manager import StallManager
 from stall_queue import PLAYER, StallQueue
@@ -85,6 +86,10 @@ ROW_DETOUR_AFTER_S = 1.0
 # Pixels stepped back off the one in the way before going round.
 ROW_STEP_BACK = 2
 ROW_CROSSING_TRIES = 3
+# 07B-3a.2: someone seen a few steps ahead who has stood still this long
+# (in a line, or in front of a stall door) is taken to stay there: an NPC
+# starts on its way round them before it gets to them.
+SETTLED_S = 1.0
 
 
 @dataclass
@@ -116,6 +121,25 @@ def _restroom_door_spot(lane_y: int, *, coming_out: bool) -> int:
         if going_in == HALLWAY_NPC_RESTROOM_UPPER_Y
         else HALLWAY_NPC_RESTROOM_UPPER_Y
     )
+
+
+def _exit_points(x: float) -> list[float]:
+    """Points along the exit an NPC at ``x`` may leave by, nearest first:
+    anywhere a body fits through, except in front of the foot of the up
+    lane (07B-3a.2)."""
+    left, right = RESTROOM_EXIT_SPAN
+    left += NPC.SIZE / 2
+    right -= NPC.SIZE / 2
+    entry_left = RESTROOM_NPC_UP_X - NPC.SIZE
+    entry_right = RESTROOM_NPC_UP_X + NPC.SIZE
+    points = [
+        min(max(x, left), entry_left),
+        min(max(x, entry_right), right),
+        left,
+        right,
+    ]
+    unique = list(dict.fromkeys(points))
+    return sorted(unique, key=lambda point: abs(point - x))
 
 
 def _without_repeats(points: list[Point]) -> list[Point]:
@@ -411,15 +435,17 @@ class RestroomTraffic:
             position = pygame.Vector2(trip.npc.position)
             location = trip.npc.location
             self._advance(trip, dt, is_reserved)
-            walker.velocity = (
+            walker.record_motion(
                 (trip.npc.position - position) / dt
                 if trip.npc.location == location
-                else pygame.Vector2()
+                else pygame.Vector2(),
+                dt,
             )
             self.pass_throughs += walker.pass_throughs - before
             self._ask_player_to_step_aside(trip)
             self._get_past_a_line(trip)
             self._get_past_a_blocked_row(trip)
+            self._replan_after_way_round(trip)
         self._close_gaps(dt)
 
         self._elapsed_s += dt
@@ -456,16 +482,19 @@ class RestroomTraffic:
         bodies = self._bodies
         if (
             bodies is None
-            or walker.blocked_by is None
-            or walker.blocked_by is PLAYER
-            or walker.blocked_s < LINE_PASS_AFTER_S
             or walker.detour
             or not walker.waypoints
             or trip.npc.location != self.restroom_id
             or trip.phase in (TripPhase.ENTERING, TripPhase.STEPPING_OUT)
         ):
             return
-        line = self._line_standing_in(walker.blocked_by)
+        in_the_way = self._in_the_way(trip)
+        if in_the_way is None:
+            return
+        blocker, waited_s = in_the_way
+        if blocker is PLAYER or waited_s < LINE_PASS_AFTER_S:
+            return
+        line = self._line_standing_in(blocker)
         if line is None:
             return
         npc = trip.npc
@@ -480,8 +509,8 @@ class RestroomTraffic:
             return
         if len(line) <= SHORT_LINE:
             if not self._round_the_tail(trip, line, my_side, to_side):
-                self._through_a_gap(trip, line, walker.blocked_by, my_side, to_side)
-        elif not self._through_a_gap(trip, line, walker.blocked_by, my_side, to_side):
+                self._through_a_gap(trip, line, blocker, my_side, to_side)
+        elif not self._through_a_gap(trip, line, blocker, my_side, to_side):
             self._round_the_tail(trip, line, my_side, to_side)
 
     def _get_past_a_blocked_row(self, trip: NPCTrip) -> None:
@@ -494,15 +523,20 @@ class RestroomTraffic:
         """
         walker = trip.walker
         bodies = self._bodies
-        blocker = walker.blocked_by
         if (
             bodies is None
-            or blocker is None
-            or walker.blocked_s < ROW_DETOUR_AFTER_S
             or walker.detour
             or not walker.waypoints
             or trip.npc.location != self.restroom_id
             or trip.phase not in (TripPhase.QUEUED, TripPhase.TO_STALL, TripPhase.TO_EXIT)
+        ):
+            return
+        in_the_way = self._in_the_way(trip)
+        if in_the_way is None:
+            return
+        blocker, waited_s = in_the_way
+        if (
+            waited_s < ROW_DETOUR_AFTER_S
             or bodies.velocity_of(blocker).length_squared() >= 1
             or self._line_standing_in(blocker) is not None
         ):
@@ -530,15 +564,71 @@ class RestroomTraffic:
             beside_y = here.y + my_side * ROW_STEP_BACK
         # Across at the first place along the line from its head that nobody
         # stands in (a place someone in it is not at, or behind its last
-        # one), as far as a few places behind the line.
+        # one), as far as a few places behind the line; 07B-3a.2: not where
+        # someone is already on their way across the other way.
         far_y = line_y + to_side * STALL_QUEUE_APPROACH_OFFSET
         places = line.capacity + ROW_CROSSING_TRIES
         for place in range(places):
             x = STALL_QUEUE_FRONT_X - place * STALL_QUEUE_SPACING
+            if self._crossed_the_other_way(trip, x, line_y, to_side):
+                continue
             route = _without_repeats([(here.x, beside_y), (x, beside_y), (x, far_y)])
             if bodies.path_clear(npc, [here, *map(pygame.Vector2, route)]):
                 walker.detour = route
+                trip.way_round_end = route[-1]
                 return
+
+    def _in_the_way(self, trip: NPCTrip) -> tuple[object, float] | None:
+        """Who holds this NPC up, and for how long they have: whoever it
+        is blocked by, or (07B-3a.2) someone a few steps ahead on its way
+        who has stood still for ``SETTLED_S`` (for as long as they have
+        stood), before it gets to them. None when nobody is in its way."""
+        walker = trip.walker
+        if walker.blocked_by is not None:
+            return walker.blocked_by, walker.blocked_s
+        bodies = self._bodies
+        if bodies is None or walker.detour or not walker.waypoints:
+            return None
+        here = pygame.Vector2(trip.npc.position)
+        to_point = pygame.Vector2(walker.waypoints[0]) - here
+        distance = to_point.length()
+        if distance < 1:
+            return None
+        found = bodies.ahead(
+            trip.npc, to_point / distance, min(LOOK_AHEAD, distance + NPC.SIZE)
+        )
+        if found is None:
+            return None
+        who, _, _ = found
+        if bodies.velocity_of(who).length() >= STILL_SPEED:
+            return None
+        still_s = bodies.still_s_of(who)
+        if still_s < SETTLED_S:
+            return None
+        return who, still_s
+
+    def _crossed_the_other_way(
+        self, trip: NPCTrip, x: float, line_y: float, to_side: int
+    ) -> bool:
+        """Someone else is on a way round across the row at ``line_y`` at
+        ``x``, going the other way (07B-3a.2): one body wide, so two of
+        them would meet head on in it."""
+        reach = 2 * STALL_QUEUE_APPROACH_OFFSET
+        for other in self._trips:
+            detour = other.walker.detour
+            if (
+                other is trip
+                or other.npc.location != self.restroom_id
+                or not detour
+                or (detour[-1][1] - other.npc.position.y) * to_side >= 0
+            ):
+                continue
+            if any(
+                abs(px - x) < NPC.SIZE and abs(py - line_y) <= reach
+                for px, py in detour
+            ):
+                return True
+        return False
 
     def _row_blocked_by(self, blocker: object) -> StallQueue | None:
         """The stall line whose door front ``blocker`` stands in: level with
@@ -599,6 +689,7 @@ class RestroomTraffic:
         if not self._bodies.path_clear(npc, [here, *map(pygame.Vector2, route)]):
             return False
         trip.walker.detour = route
+        trip.way_round_end = route[-1]
         return True
 
     def _through_a_gap(
@@ -624,6 +715,7 @@ class RestroomTraffic:
         gap = line.gap_point()
         assert gap is not None
         trip.walker.detour = self._crossing(line, gap[0], my_side, to_side)
+        trip.way_round_end = trip.walker.detour[-1]
         return True
 
     def _close_gaps(self, dt: float) -> None:
@@ -719,6 +811,7 @@ class RestroomTraffic:
             self._head_for_exit(trip)
 
     def _step_to_exit(self, trip: NPCTrip, dt: float, is_reserved: StallFilter) -> None:
+        self._rethink_exit(trip)
         # Back in by the door met first on the way (07C-1.2: unless someone
         # stands in its way in and nobody in the other's).
         near_x = classroom_door_x(trip.class_number, self._door_x)
@@ -910,7 +1003,9 @@ class RestroomTraffic:
         if stall.availability is not Availability.AVAILABLE:
             return "unusable"
         claimed = any(
-            other is not trip and other.stall is stall for other in self._trips
+            other is not trip
+            and other.stall is stall
+            for other in self._trips
         )
         if (
             stall in trip.known_taken
@@ -1118,10 +1213,77 @@ class RestroomTraffic:
         trip.npc.end_behavior()
         trip.stall = None
 
-    @staticmethod
-    def _head_for_exit(trip: NPCTrip) -> None:
-        trip.waypoints = RestroomTraffic._lane_route(trip, RESTROOM_NPC_EXIT[1])
+    def _head_for_exit(self, trip: NPCTrip) -> None:
+        trip.waypoints = self._exit_route(trip)
         trip.enter(TripPhase.TO_EXIT)
+
+    def _exit_route(self, trip: NPCTrip) -> list[Point]:
+        """The way out (07B-3a.2: the exit is wide). Down the down lane, as
+        usual; from left of the lanes (behind a line, by the sinks) straight
+        out when it can."""
+        lane = self._lane_route(trip, RESTROOM_NPC_EXIT[1])
+        if trip.npc.position.x > RESTROOM_NPC_UP_X - NPC.SIZE:
+            return lane
+        return self._straight_out(trip) or lane
+
+    def _straight_out(self, trip: NPCTrip) -> list[Point] | None:
+        """Straight to the nearest point of the exit that can be walked to
+        in a line, keeping off the foot of the up lane; None if none can."""
+        bodies = self._bodies
+        npc = trip.npc
+        if bodies is None or npc.location != self.restroom_id:
+            return None
+        here = pygame.Vector2(npc.position)
+        for exit_x in _exit_points(here.x):
+            point = (exit_x, RESTROOM_NPC_EXIT[1])
+            if bodies.path_clear(npc, [here, pygame.Vector2(point)]):
+                return [point]
+        return None
+
+    def _rethink_exit(self, trip: NPCTrip) -> None:
+        """Held up on the way out below the last row (07B-3a.2): another
+        point of the wide exit, if one can be walked to in a line."""
+        walker = trip.walker
+        if (
+            walker.blocked_s < DOOR_RETHINK_AFTER_S
+            or walker.detour
+            or trip.npc.location != self.restroom_id
+            or not trip.waypoints
+            or trip.npc.position.y < self._below_the_rows_y()
+        ):
+            return
+        route = self._straight_out(trip)
+        if route is not None and route[-1] != trip.waypoints[-1]:
+            trip.waypoints = route
+            walker.restart_progress()
+
+    def _below_the_rows_y(self) -> float:
+        """Below this nobody stands in a line (nor walks along one)."""
+        return max(
+            line.stall.interaction_point[1] for line in self._queues.values()
+        ) + STALL_QUEUE_APPROACH_OFFSET
+
+    def _replan_after_way_round(self, trip: NPCTrip) -> None:
+        """A way round over (or given up): the way on from here, not back
+        onto the old way (07B-3a.2). Going to its place in a line it walks
+        along the line to it anyway. Over also when the walker has gone
+        another way round since (one it planned itself right after, on the
+        old way): that one is dropped."""
+        end = trip.way_round_end
+        walker = trip.walker
+        if end is None or (walker.detour and walker.detour[-1] == end):
+            return
+        trip.way_round_end = None
+        if trip.npc.location != self.restroom_id:
+            return
+        walker.detour.clear()
+        if trip.phase is TripPhase.TO_EXIT:
+            trip.waypoints = self._exit_route(trip)
+        elif trip.phase is TripPhase.TO_STALL and trip.stall is not None:
+            trip.waypoints = self._route_to_door(trip, trip.stall)
+        else:
+            return
+        trip.walker.restart_progress()
 
     # --- The lanes ------------------------------------------------------------
 

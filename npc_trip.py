@@ -85,6 +85,10 @@ class NPCTrip:
         # 07B-3a.1: how long the head of a line has waited for the player
         # to clear the way to the stall door.
         self.waiting_for_player_s = 0.0
+        # 07B-3a.2: where the way round (a line, a blocked row) set by the
+        # trip ends; once it is over (or the walker has gone another way),
+        # the way on is planned again from where the NPC is.
+        self.way_round_end: Point | None = None
 
     @property
     def phase(self) -> TripPhase:

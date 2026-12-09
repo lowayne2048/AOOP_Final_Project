@@ -39,6 +39,7 @@ from map_data import (
 )
 from map_renderer import MapRenderer
 from npc import NPC, MaleDelinquentStudent, MaleNormalStudent
+from npc_walker import STILL_SPEED
 from restroom_traffic import RestroomTraffic
 from scenarios import Scenario, ScenarioRun
 from traffic_settings import traffic_settings
@@ -116,6 +117,9 @@ class SceneManager:
         self.transition: Transition | None = None
         # 07T-2a, debug only: the player's urgency stands still.
         self.urgency_frozen = False
+        # 07B-3a.2: how long the player has stood where they are (NPCs wait
+        # for, rather than go round, someone who just stopped).
+        self.player_still_s = 0.0
         self.current_scene: StartScene | HallwayScene | RestroomScene = StartScene(self)
 
     def handle_event(
@@ -231,6 +235,10 @@ class SceneManager:
         self.current_scene.update(dt, pressed_keys)
         distance = self.player.position.distance_to(previous_position)
         actual_speed = distance / dt if dt > 0 else 0.0
+        if actual_speed < STILL_SPEED:
+            self.player_still_s += max(0.0, dt)
+        else:
+            self.player_still_s = 0.0
         activity = self._activity_for_speed(actual_speed)
         if climbing:
             # On the stairs the player climbs at walking pace, whatever the
@@ -314,6 +322,7 @@ class SceneManager:
         self.transition = None
         self._bumping = set()
         self._bump_cooldowns = {}
+        self.player_still_s = 0.0
         if self.npc_traffic:
             self._start_npc_traffic(
                 populate=self.scenario is None or self.scenario.background
@@ -630,6 +639,7 @@ class SceneManager:
             (lambda: player.rect) if player is not None else None,
             walkers.get,
             maps,
+            player_still_s=self.player_still_s,
         )
 
     def _restroom_game_map(self, restroom_id: str) -> GameMap:

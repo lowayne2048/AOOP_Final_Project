@@ -55,6 +55,15 @@ REJOIN_AHEAD = NPC.SIZE
 SLOW_DOWN_GAP = 24
 SLOW_DOWN_STOP_GAP = 4
 SLOW_DOWN_MIN_SHARE = 0.25
+# 07B-3a.2: in a restroom an NPC stops this far short of someone standing
+# still in its way instead of walking into them (the hallway is wide enough
+# to go round).
+HOLD_GAP = 8
+# Moving slower than this (px/s) counts as standing still.
+STILL_SPEED = 1.0
+# Less room than this (px) to walk before holding back counts as none (or
+# it would creep up by rounding errors without ever counting as held up).
+HOLD_MIN_STEP = 0.5
 
 
 def _standing_on_the_way_to(bodies: Bodies, blocker: object, end: Point) -> bool:
@@ -127,6 +136,16 @@ class NPCWalker:
         self._leg_start: pygame.Vector2 | None = None
         # How fast and where it moved last frame (for others to see).
         self.velocity = pygame.Vector2()
+        # 07B-3a.2: how long it has stood where it is.
+        self.still_s = 0.0
+
+    def record_motion(self, velocity: pygame.Vector2, dt: float) -> None:
+        """How fast it moved this frame (for others to see)."""
+        self.velocity = velocity
+        if velocity.length() < STILL_SPEED:
+            self.still_s += dt
+        else:
+            self.still_s = 0.0
 
     def walk(
         self,
@@ -204,6 +223,16 @@ class NPCWalker:
         saved = list(targets)
         saved_detour = list(self.detour)
         budget = self._pace(targets, bodies) * dt
+        if bodies is not None and not is_hallway(npc.location):
+            holding, room = self._room_ahead(targets, bodies, budget)
+            if holding is not None and room < HOLD_MIN_STEP:
+                # Someone standing just ahead: wait here, short of them.
+                self._on_blocked(
+                    holding, saved, dt, bodies,
+                    may_detour=may_detour, may_pass_through=may_pass_through,
+                )
+                return
+            budget = min(budget, room)
         while budget > 0 and (self.detour or targets):
             points = self.detour if self.detour else targets
             budget = npc.walk_towards(points[0], budget)
@@ -223,7 +252,9 @@ class NPCWalker:
         off_route = bool(saved_detour) and bodies.blocked_by_map(npc.location, npc.rect)
         if blocker is None and not off_route:
             self._moved(bodies)
-            self._track_progress(dt, held=False)
+            # 07B-3a.2: walking a way round is not being stuck.
+            if not saved_detour:
+                self._track_progress(dt, held=False)
             return
         npc.position.update(start)
         targets[:] = saved
@@ -234,6 +265,55 @@ class NPCWalker:
         if blocker is None:
             self._track_progress(dt, held=False)
             return
+        self._on_blocked(
+            blocker, saved, dt, bodies,
+            may_detour=may_detour, may_pass_through=may_pass_through,
+        )
+
+    def _room_ahead(
+        self, targets: list[Point], bodies: Bodies, budget: float
+    ) -> tuple[object | None, float]:
+        """Someone standing still in the way on this stretch, and how far
+        the NPC may still walk to stop ``HOLD_GAP`` short of them (07B-3a.2);
+        (None, inf) when nobody is. Someone beyond the point it is walking
+        to (the one ahead of its place in a line, say) is not in the way,
+        nor is someone already beside it."""
+        points = self.detour if self.detour else targets
+        if not points or self.passing_through:
+            return None, math.inf
+        here = pygame.Vector2(self.npc.position)
+        to_point = pygame.Vector2(points[0]) - here
+        distance = to_point.length()
+        if distance < 1:
+            return None, math.inf
+        heading = to_point / distance
+        found = bodies.ahead(self.npc, heading, NPC.SIZE + HOLD_GAP + budget)
+        if found is None:
+            return None, math.inf
+        who, along, _ = found
+        if (
+            along < NPC.SIZE
+            or distance <= along - NPC.SIZE
+            or bodies.velocity_of(who).length() >= STILL_SPEED
+        ):
+            # Beside it rather than ahead (the step itself is checked), past
+            # where it stops, or walking on.
+            return None, math.inf
+        return who, along - NPC.SIZE - HOLD_GAP
+
+    def _on_blocked(
+        self,
+        blocker: object,
+        saved: list[Point],
+        dt: float,
+        bodies: Bodies,
+        *,
+        may_detour: bool,
+        may_pass_through: bool,
+    ) -> None:
+        """Held up by ``blocker`` this frame (walked into them, or stopped
+        short of them): how long, by whom, and the ways out."""
+        npc = self.npc
         # Behind someone waiting at the same door in the hallway: line up
         # instead of going through them.
         lining_up = is_hallway(npc.location) and _standing_on_the_way_to(
@@ -362,6 +442,12 @@ class NPCWalker:
         share = min(1.0, max(0.0, share))
         pace = their_pace + (speed - their_pace) * share
         return max(speed * SLOW_DOWN_MIN_SHARE, pace)
+
+    def restart_progress(self) -> None:
+        """A new way planned from here (07B-3a.2): count getting no nearer
+        the goal from now on."""
+        self._best_distance = math.inf
+        self.stuck_s = 0.0
 
     def _track_progress(self, dt: float, *, held: bool) -> None:
         """Count the time without getting nearer the goal (07B-2)."""

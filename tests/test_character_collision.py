@@ -31,6 +31,7 @@ from npc import NPC
 from npc_trip import NPCTrip, TripPhase
 from npc_walker import (
     EXCUSE_AFTER_S,
+    HOLD_GAP,
     PASS_THROUGH_AFTER_S,
     PLAYER_HOLD_MEMORY_S,
     SLOW_DOWN_GAP,
@@ -138,6 +139,22 @@ def test_someone_a_body_width_to_the_side_is_not_in_the_way() -> None:
     assert _bodies([head, walker]).ahead(walker, heading, 72) is None
 
 
+def test_on_a_slant_someone_further_aside_than_a_body_width_is_in_the_way() -> None:
+    # 07B-3a.2 (was P3-14): bodies are squares; going down and to the left
+    # at 45 degrees, someone 30 px to the side of the line is still hit.
+    walker = _npc("womens", (380, 454))
+    heading = pygame.Vector2(-1, 1).normalize()
+    right = pygame.Vector2(-heading.y, heading.x)
+    other = _npc("womens", tuple(pygame.Vector2(walker.position) + heading * 40 + right * 30))
+
+    found = _bodies([walker, other]).ahead(walker, heading, 72)
+
+    assert found is not None and found[0] is other
+    # Straight down, the same distance to the side is clear.
+    beside = _npc("womens", (380 + 30, 454 + 40))
+    assert _bodies([walker, beside]).ahead(walker, pygame.Vector2(0, 1), 72) is None
+
+
 def test_bodies_let_someone_already_overlapping_step_away() -> None:
     mover = _npc("mens", (400, 300))
     other = _npc("mens", (410, 300))
@@ -223,7 +240,8 @@ def test_npc_waits_behind_someone_in_a_restroom() -> None:
         trip.walk(1 / 60, bodies, may_detour=False)
 
     assert not npc.rect.colliderect(ahead.rect)
-    assert npc.rect.top - ahead.rect.bottom <= 3
+    # 07B-3a.2: it stops a little short of someone standing still.
+    assert npc.rect.top - ahead.rect.bottom <= HOLD_GAP + 1
     assert trip.walker.blocked_by is ahead
     assert trip.walker.blocked_s > 0
     assert trip.waypoints == [(400, 100)]
@@ -646,11 +664,13 @@ def test_npc_kept_waiting_by_the_player_asks_once(cls, line) -> None:
     npc = cls("excuse-test", "Test", walk_speed=150)
     trip = NPCTrip(npc, 1)
     traffic._trips.append(trip)
-    npc.place("mens", (400, 340))
+    # 07B-3a.2: between the rows (in front of a stall door the NPC would
+    # go round behind that stall's line).
+    npc.place("mens", (400, 240))
     trip.enter(TripPhase.TO_EXIT)
     # 06C-3: the player stands right where it is going: no way round.
-    trip.waypoints = [(400, 300), (400, 100)]
-    player = _player_at((400, 300))
+    trip.waypoints = [(400, 200), (400, 100)]
+    player = _player_at((400, 200))
     bodies = _bodies(traffic.npcs, player, "mens")
 
     frames = round(EXCUSE_AFTER_S * 60)
@@ -943,3 +963,113 @@ def test_npc_behind_someone_standing_keeps_a_share_of_its_pace() -> None:
 def test_npc_does_not_slow_down_going_round_or_through(state) -> None:
     pace, speed = _pace_behind(0, 2, **state)
     assert pace == speed
+
+
+# --- 07B-3a.2: seeing ahead in a restroom ------------------------------------
+
+
+def test_npc_stops_a_little_short_of_someone_standing_in_a_restroom() -> None:
+    ahead = _npc("mens", (400, 300))
+    npc = _npc("mens", (400, 340))
+    trip = _trip(npc, [(400, 100)])
+    bodies = _bodies([ahead, npc])
+
+    for _ in range(60):
+        trip.walk(1 / 60, bodies, may_detour=False)
+
+    # Not right up against them: room to turn and go round.
+    assert HOLD_GAP - 1 <= npc.rect.top - ahead.rect.bottom <= HOLD_GAP + 1
+    assert trip.walker.blocked_by is ahead
+
+
+def test_npc_does_not_hold_back_from_someone_beyond_where_it_stops() -> None:
+    # The one ahead of its place in a line: it walks right up to its place.
+    ahead = _npc("mens", (400, 300))
+    npc = _npc("mens", (400, 340))
+    trip = _trip(npc, [(400, 324)])
+    bodies = _bodies([ahead, npc])
+
+    for _ in range(60):
+        trip.walk(1 / 60, bodies, may_detour=False)
+
+    assert npc.position == pygame.Vector2(400, 324)
+
+
+def test_walker_counts_how_long_it_has_stood_still() -> None:
+    walker = NPCTrip(_npc("mens", (400, 300)), 1).walker
+
+    walker.record_motion(pygame.Vector2(), 0.5)
+    walker.record_motion(pygame.Vector2(0.5, 0), 0.25)
+    assert walker.still_s == pytest.approx(0.75)
+    walker.record_motion(pygame.Vector2(30, 0), 0.25)
+    assert walker.still_s == 0
+
+
+def test_bodies_tell_how_long_someone_has_stood_still() -> None:
+    npc = _npc("mens", (400, 300))
+    walker = NPCTrip(npc, 1).walker
+    walker.record_motion(pygame.Vector2(), 2.0)
+    player = _player_at((300, 300))
+    bodies = Bodies(
+        [npc], "mens", lambda: player.rect, {npc: walker}.get, player_still_s=0.5
+    )
+
+    assert bodies.still_s_of(npc) == pytest.approx(2.0)
+    assert bodies.still_s_of(PLAYER) == pytest.approx(0.5)
+
+
+def test_scene_manager_counts_how_long_the_player_has_stood_still() -> None:
+    manager = SceneManager(MapRenderer(), npc_traffic=False)
+    manager.start_game("male")
+
+    for _ in range(30):
+        manager.update(1 / 60, _keys())
+    assert manager.player_still_s == pytest.approx(0.5)
+    assert manager.bodies().still_s_of(PLAYER) == pytest.approx(0.5)
+    manager.update(1 / 60, _keys(d=True))
+    assert manager.player_still_s == 0
+
+
+def test_walking_a_way_round_does_not_count_as_stuck() -> None:
+    # Going round someone takes it away from its goal for a while: that is
+    # not being stuck (or it would push through the next one it meets).
+    npc = _npc("mens", (400, 300))
+    trip = _trip(npc, [(400, 100)])
+    trip.walker.detour = [(470, 300), (470, 250)]
+    trip.walk(1 / 60, _bodies([npc]))
+    trip.walker.stuck_s = 0.0
+
+    for _ in range(25):
+        trip.walk(1 / 60, _bodies([npc]))
+
+    assert trip.walker.detour
+    assert trip.walker.stuck_s == 0
+
+
+def test_npc_held_back_counts_as_held_up_once_there() -> None:
+    # Stopped short of someone, it does not creep on by rounding errors
+    # (never counting as held up, so never going round them).
+    # Coming at a slant, where the room left works out a hair over nothing.
+    ahead = _npc("mens", (400, 300))
+    npc = _npc("mens", (404, 380))
+    trip = _trip(npc, [(290, 100)])
+    bodies = _bodies([ahead, npc])
+
+    for _ in range(90):
+        trip.walk(1 / 60, bodies, may_detour=False)
+
+    assert trip.walker.blocked_by is ahead
+    assert trip.walker.blocked_s >= 0.5
+
+
+def test_npc_does_not_hold_back_from_someone_beside_it() -> None:
+    # Side by side, just touching: walking on (a hair downhill) is up to the
+    # step itself, not a stop short of them.
+    npc = _npc("mens", (400, 300))
+    beside = _npc("mens", (407, 324))
+    trip = _trip(npc, [(460, 301)])
+
+    for _ in range(10):
+        trip.walk(1 / 60, _bodies([npc, beside]), may_detour=False)
+
+    assert npc.position.x > 403

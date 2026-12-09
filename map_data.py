@@ -100,6 +100,9 @@ RESTROOM_NPC_LANE_HALF_WIDTH = 13
 # lane, so someone coming in and someone going out never meet there.
 RESTROOM_NPC_ENTRY = (RESTROOM_NPC_UP_X, 500)
 RESTROOM_NPC_EXIT = (RESTROOM_NPC_DOWN_X, 514)
+# 07B-3a.2: the exit door spans these x (it is wide: an NPC need not leave
+# by the foot of the down lane).
+RESTROOM_EXIT_SPAN = (340, 460)
 STALL_NPC_USE_X = 600
 
 # Queues: a line in front of each stall door, running left from beside the
@@ -278,7 +281,10 @@ def _restroom_map(kind: str, floor: int) -> MapData:
     # The player appears a little above the exit (24 px clear of it), to the
     # left of the lanes so they do not stand in anyone's way.
     exit_spawn = (458, 286) if kind == "mens" else (628, 286)
-    exit_door = Door((340, 512, 120, 28), hallway_id(floor), exit_spawn, "Exit")
+    exit_left, exit_right = RESTROOM_EXIT_SPAN
+    exit_door = Door(
+        (exit_left, 512, exit_right - exit_left, 28), hallway_id(floor), exit_spawn, "Exit"
+    )
     if kind == "mens":
         return MapData(
             name="Men's restroom",

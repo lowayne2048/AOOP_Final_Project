@@ -13,6 +13,7 @@ the stall doors use), so two people pushed onto each other can step apart.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Iterable, Mapping
 from typing import TYPE_CHECKING, Union
 
@@ -41,12 +42,16 @@ class Bodies:
         player_rect: Callable[[], pygame.Rect] | None = None,
         walker_of: Callable[[NPC], NPCWalker | None] | None = None,
         maps: Mapping[str, GameMap] | None = None,
+        player_still_s: float = math.inf,
     ) -> None:
         self._npcs = list(npcs)
         self._player_location = player_location
         self._player_rect = player_rect
         self._walker_of = walker_of
         self._maps = dict(maps or {})
+        # 07B-3a.2: how long the player has stood where they are (as long as
+        # anyone can tell when nobody says).
+        self._player_still_s = player_still_s
 
     def include(self, npc: NPC) -> None:
         if npc not in self._npcs:
@@ -63,6 +68,14 @@ class Bodies:
             return pygame.Vector2()
         walker = self.walker_of(blocker)
         return pygame.Vector2(walker.velocity) if walker is not None else pygame.Vector2()
+
+    def still_s_of(self, blocker: Blocker) -> float:
+        """How long someone has stood where they are (07B-3a.2); as long as
+        anyone can tell for an NPC nobody walks."""
+        if blocker is PLAYER:
+            return self._player_still_s
+        walker = self.walker_of(blocker)
+        return walker.still_s if walker is not None else math.inf
 
     def player_rect_at(self, location: str | None) -> pygame.Rect | None:
         if (
@@ -114,11 +127,17 @@ class Bodies:
         """The nearest person in ``mover``'s way within ``reach`` along
         ``heading``: (who, how far ahead, how far to the right of the line).
         Anyone already overlapped is left out (they are being stepped away
-        from)."""
+        from).
+
+        07B-3a.2: bodies are squares, so on a slant someone further to the
+        side than a body's width is still in the way (up to about 34 px at
+        45 degrees): how far counts goes by the heading."""
         right = pygame.Vector2(-heading.y, heading.x)
         here = pygame.Vector2(mover.position)
         rect = mover.rect
         size = rect.width
+        # Two squares side by side along ``heading`` touch this far apart.
+        clear = size * (abs(right.x) + abs(right.y)) - _LATERAL_SLACK
         nearest = None
         candidates: list[tuple[Blocker, pygame.Vector2, pygame.Rect]] = []
         player = self.player_rect_at(mover.location)
@@ -134,9 +153,9 @@ class Bodies:
             if along <= 0 or along > reach:
                 continue
             lateral = offset.dot(right)
-            # A body's width to the side is out of the way, give or take
-            # the rounding in ``heading`` (07B-3a.1).
-            if abs(lateral) >= size - _LATERAL_SLACK or rect.colliderect(other_rect):
+            # Far enough to the side is out of the way, give or take the
+            # rounding in ``heading`` (07B-3a.1).
+            if abs(lateral) >= clear or rect.colliderect(other_rect):
                 continue
             if nearest is None or along < nearest[1]:
                 nearest = (who, along, lateral)

@@ -300,4 +300,4 @@ def test_scenarios_are_listed_without_starting_the_game(capsys) -> None:
     assert out.strip() == list_scenarios()
     for scenario in SCENARIOS:
         assert scenario.name in out
-    assert "known issue: P3-11" in out
+    assert "known issue: P3-3" in out
