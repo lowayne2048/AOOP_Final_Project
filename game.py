@@ -1,12 +1,20 @@
 import pygame
 
+from debug_tools import FRAME_S, DebugTools
 from map_data import SCREEN_SIZE
 from map_renderer import MapRenderer
 from scenes import SceneManager
 
 
 class Game:
-    def __init__(self, *, debug_stalls: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        debug_stalls: bool = False,
+        debug: bool = False,
+        seed: int | None = None,
+        speed: int = 1,
+    ) -> None:
         pygame.init()
         self.screen = pygame.display.set_mode(SCREEN_SIZE, pygame.RESIZABLE)
         pygame.display.set_caption("Toilet Waiting Simulator")
@@ -17,7 +25,10 @@ class Game:
             self.renderer,
             debug_stalls=debug_stalls,
             npc_traffic=True,
+            rng_seed=seed,
         )
+        # 07T-2a: developer tools, only when asked for.
+        self.debug = DebugTools(seed=seed, speed=speed) if debug else None
         self.running = True
 
     def run(self) -> None:
@@ -32,17 +43,30 @@ class Game:
                         event,
                         self._logical_mouse_position(event.pos),
                     )
+                elif (
+                    event.type == pygame.KEYDOWN
+                    and self.debug is not None
+                    and self.debug.handle_key(event.key, self.scene_manager)
+                ):
+                    pass
                 else:
                     self.scene_manager.handle_event(event)
 
             dt = self.clock.tick(60) / 1000
             logical_mouse_position = self._logical_mouse_position(pygame.mouse.get_pos())
-            self.scene_manager.update(
-                dt,
-                pygame.key.get_pressed(),
-                logical_mouse_position,
-            )
+            pressed_keys = pygame.key.get_pressed()
+            if self.debug is None:
+                self.scene_manager.update(dt, pressed_keys, logical_mouse_position)
+            else:
+                # Fixed frames, as in the tests: several per drawn frame
+                # when faster, none while paused.
+                for _ in range(self.debug.clock.frames(dt)):
+                    self.scene_manager.update(
+                        FRAME_S, pressed_keys, logical_mouse_position
+                    )
             self.scene_manager.render(self.logical_surface)
+            if self.debug is not None:
+                self.debug.draw(self.logical_surface, self.scene_manager)
             self._present_scaled()
             pygame.display.flip()
 

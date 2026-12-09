@@ -27,13 +27,14 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 ## 指令
 
 - 測試：`.venv/bin/python -m pytest -q -n auto --dist worksteal`（平行執行，約 30～45 秒；串行約 115 秒。系統沒有 `python` 指令。只跑單一檔案或少數測試時不必加 `-n`）
-- 執行：`.venv/bin/python main.py`
+- 執行：`.venv/bin/python main.py`；開發工具 `--debug`、`--seed N`、`--speed 1|2|4|8`（數字鍵 1～6 操作，見 README「開發工具」）
 
 ## 架構
 
 | 檔案 | 內容 |
 |---|---|
-| `main.py`、`game.py` | 進入點、視窗、主迴圈 |
+| `main.py`、`game.py` | 進入點（`parse_args`）、視窗、主迴圈；開發工具模式下固定 1/60 秒一幀 |
+| `debug_tools.py` | `DebugClock`（暫停、逐幀、快轉）、`DebugTools`（數字鍵、除錯顯示；只讀狀態） |
 | `scenes.py` | `SceneManager`（場景、過場、樓層、每局狀態、NPC 更新、`bodies()`）、`HallwayScene`（每層一個）、`RestroomScene` |
 | `transition.py` | `Transition` 基底（中點呼叫 `on_switch`）、`FadeTransition`（0.5 秒）、`StairTransition`（2 秒，期間便意用 STAIRS）。過場中玩家輸入被擋，其餘照常運作 |
 | `map_data.py` | 所有座標常數：走廊、教室門、廁所、隔間、樓梯、NPC 走道與排隊位置；樓層與位置 ID（`hallway_id`、`restroom_id`、`floor_of`） |
@@ -47,7 +48,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 | `traffic_settings.py` | `TrafficSettings`、各樓層設定、男廁尖峰、`traffic_settings(restroom_id)` |
 | `stall.py`、`stall_door.py`、`stall_manager.py`、`stall_queue.py` | 隔間狀態、旋轉門物理、隔間管理、每間 FIFO 隊伍 |
 | `urgency.py`、`hud.py`、`game_session.py` | 便意、介面、角色與每局紀錄 |
-| `tests/` | pytest，約 515 個測試 |
+| `tests/` | pytest，約 535 個測試 |
 
 ## 實作慣例與陷阱
 

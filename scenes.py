@@ -108,6 +108,8 @@ class SceneManager:
         self._bump_cooldowns: dict[NPC, float] = {}
         # A scene change in progress; the player cannot act meanwhile.
         self.transition: Transition | None = None
+        # 07T-2a, debug only: the player's urgency stands still.
+        self.urgency_frozen = False
         self.current_scene: StartScene | HallwayScene | RestroomScene = StartScene(self)
 
     def handle_event(
@@ -228,6 +230,8 @@ class SceneManager:
             activity = Activity.STAIRS
             actual_speed = self.urgency.settings.walking_speed
         self._update_restrooms(dt)
+        if self.urgency_frozen:
+            return
         self.urgency.update_values(dt, activity, actual_speed)
         if self.urgency.check_failure():
             self.finish_attempt(FailureReason.URGENCY)
@@ -864,9 +868,13 @@ class HallwayScene:
                 return entrance
         return None
 
+    def view_offset(self) -> tuple[int, int]:
+        """Where the hallway's (0, 0) is drawn on the screen."""
+        return (-round(self.camera.x), 0)
+
     def render(self, surface: pygame.Surface) -> None:
         self.renderer.draw_hallway(surface, self.game_map, self.camera.x)
-        offset = -round(self.camera.x)
+        offset = self.view_offset()[0]
         for person in self.draw_order():
             if person is self.player:
                 self._draw_player(surface, offset)
@@ -1012,11 +1020,7 @@ class RestroomScene:
             self.renderer.draw_npc(self.surface, npc.rect, npc.gender)
         self.player.draw(self.surface)
         surface.fill((0, 0, 0))
-        offset = (
-            (SCREEN_SIZE[0] - RESTROOM_VIEW_SIZE[0]) // 2,
-            (SCREEN_SIZE[1] - RESTROOM_VIEW_SIZE[1]) // 2,
-        )
-        surface.blit(self.surface, offset)
+        surface.blit(self.surface, self.view_offset())
 
         stall = self.nearby_stall()
         own_stall = self.current_stall()
@@ -1052,6 +1056,14 @@ class RestroomScene:
                 f"In line: {_ordinal(place)}",
                 SCREEN_SIZE[1] - 86,
             )
+
+    @staticmethod
+    def view_offset() -> tuple[int, int]:
+        """Where the restroom's (0, 0) is drawn on the screen (centred)."""
+        return (
+            (SCREEN_SIZE[0] - RESTROOM_VIEW_SIZE[0]) // 2,
+            (SCREEN_SIZE[1] - RESTROOM_VIEW_SIZE[1]) // 2,
+        )
 
     def _report_door_contacts(self) -> None:
         """Say what happened when the player walked into a stall door."""

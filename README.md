@@ -133,6 +133,29 @@ python -m pytest -n auto --dist worksteal
 
 ## Debug Mode
 
+### 開發工具（07T-2a）
+
+```bash
+python main.py --debug              # 開啟開發工具
+python main.py --seed 3             # 固定亂數種子：每次的 NPC 都一樣（正常遊玩）
+python main.py --seed 3 --speed 4   # 從 4 倍速開始（會自動開啟開發工具）
+python main.py --help               # 列出所有選項
+```
+
+開發工具開啟時，遊戲固定以 1/60 秒為一幀計算（與自動測試相同），快轉就是每畫一次連算好幾幀；電腦跟不上時會變慢，不會跳幀。按鍵（數字列，遊戲本身沒用到）：
+
+| 按鍵 | 功能 |
+|---|---|
+| 1 | 除錯顯示開／關 |
+| 2 | 暫停／繼續（與 Esc 暫停選單不同，畫面照常顯示） |
+| 3 | 暫停時前進一幀 |
+| 4／5 | 變慢／變快（×1、×2、×4、×8） |
+| 6 | 凍結便意（不會失敗） |
+
+除錯顯示：每個 NPC 頭上的編號與狀態（`QUE` 排隊、`STL` 走向隔間、`EXT` 走向出口等），藍線是路線、橘線是繞路、紅線連到擋住它的人並標出卡住秒數，紅框表示正在穿過別人；廁所裡另有上下行走道（灰線）、隊伍位置（綠點）與隊伍讓出的空隙（橘圈）。左下角顯示時間、速度、種子、目前重疊數與累計穿過次數。
+
+### 隔間固定情境
+
 手動驗收隔間互動時，可在 `main.py` 將 `Game()` 暫時改為 `Game(debug_stalls=True)`。Debug 模式會關閉 NPC 進出，改用固定情境：
 
 - 男廁第 2 間：有人且上鎖。
@@ -146,7 +169,8 @@ python -m pytest -n auto --dist worksteal
 
 | 檔案 | 內容 |
 |---|---|
-| `main.py`、`game.py` | 程式進入點、視窗與主迴圈 |
+| `main.py`、`game.py` | 程式進入點（啟動選項）、視窗與主迴圈 |
+| `debug_tools.py` | 開發工具：時間控制、除錯顯示 |
 | `scenes.py` | 場景管理（開始、走廊、廁所）與遊戲狀態 |
 | `map_data.py`、`game_map.py`、`map_renderer.py`、`camera.py` | 地圖資料、碰撞、繪圖、走廊鏡頭 |
 | `player.py`、`urgency.py`、`hud.py`、`game_session.py` | 玩家移動與推門、便意系統、介面、角色與每局紀錄 |
