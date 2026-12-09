@@ -51,7 +51,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 | `traffic_settings.py` | `TrafficSettings`、各樓層設定、男廁尖峰、`traffic_settings(restroom_id)` |
 | `stall.py`、`stall_door.py`、`stall_manager.py`、`stall_queue.py` | 隔間狀態、旋轉門物理、隔間管理、每間 FIFO 隊伍 |
 | `urgency.py`、`hud.py`、`game_session.py` | 便意、介面、角色與每局紀錄 |
-| `tests/` | pytest，約 535 個測試 |
+| `tests/` | pytest，約 540 個測試 |
 
 ## 實作慣例與陷阱
 
