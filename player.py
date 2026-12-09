@@ -27,6 +27,10 @@ class Player:
         self.classroom: str | None = None
         # Stall doors pushed during the last move, and what they did.
         self.door_contacts: list = []
+        # 07C-3: indices of the ``obstacles`` walked into during the last move.
+        self.bumped: list[int] = []
+        # 07C-3: seconds left reeling from walking into someone (no moving).
+        self.stagger_s = 0.0
 
     @property
     def rect(self) -> pygame.Rect:
@@ -50,8 +54,17 @@ class Player:
             float(pressed_keys[pygame.K_d]) - float(pressed_keys[pygame.K_a]),
             float(pressed_keys[pygame.K_s]) - float(pressed_keys[pygame.K_w]),
         )
+        if self.stagger_s > 0:
+            self.stagger_s = max(0.0, self.stagger_s - max(0.0, dt))
+            self.door_contacts = []
+            self.bumped = []
+            return
         speed = self.run_speed if running else self.speed
         self.move(direction, dt, game_map, speed=speed, obstacles=obstacles)
+
+    def stagger(self, seconds: float) -> None:
+        """Reel for a moment after walking into someone (07C-3)."""
+        self.stagger_s = max(self.stagger_s, seconds)
 
     def move(
         self,
@@ -66,6 +79,7 @@ class Player:
         people). Someone already overlapped does not block, so the player
         can always step away from them."""
         self.door_contacts = []
+        self.bumped = []
         if dt <= 0 or direction.length_squared() == 0:
             return
 
@@ -93,10 +107,15 @@ class Player:
 
     def _bumps(self, obstacles: Sequence[pygame.Rect], previous: pygame.Rect) -> bool:
         rect = self.rect
-        return any(
-            rect.colliderect(obstacle) and not previous.colliderect(obstacle)
-            for obstacle in obstacles
-        )
+        hit = [
+            index
+            for index, obstacle in enumerate(obstacles)
+            if rect.colliderect(obstacle) and not previous.colliderect(obstacle)
+        ]
+        for index in hit:
+            if index not in self.bumped:
+                self.bumped.append(index)
+        return bool(hit)
 
     def _push(
         self,

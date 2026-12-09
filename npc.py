@@ -39,6 +39,8 @@ class NPC:
     CUT_IN_CHANCE = 0.05
     # Said when the player has stood in this NPC's way for a while.
     EXCUSE_LINE = "借過一下。"
+    # 07C-3: said when the player walks into this NPC.
+    BUMP_LINE = "不好意思。"
     # Body size in pixels, the same as the player's.
     SIZE = 24
     DEFAULT_WALK_SPEED = 170.0
@@ -257,6 +259,7 @@ class NormalPersonality:
         "door_opened": NPCReaction(NPCReactionCode.DISTURBED, "欸！有人啦！"),
     }
     EXCUSE_LINE = "借過一下。"
+    BUMP_LINE = "不好意思。"
 
 
 class DelinquentPersonality:
@@ -269,6 +272,7 @@ class DelinquentPersonality:
         "door_opened": NPCReaction(NPCReactionCode.DISTURBED, "你在幹嘛？"),
     }
     EXCUSE_LINE = "擋路了啦！"
+    BUMP_LINE = "撞屁啊！"
 
 
 class LonerPersonality:
@@ -281,6 +285,7 @@ class LonerPersonality:
         "door_opened": NPCReaction(NPCReactionCode.STARTLED, "等、等一下！"),
     }
     EXCUSE_LINE = "……借過。"
+    BUMP_LINE = "……痛。"
 
 
 class MaleNormalStudent(NormalPersonality, MaleNPC):

@@ -26,6 +26,9 @@ class UrgencySettings:
     running_base_multiplier: float = 1.2
     stairs_base_multiplier: float = 1.3
     stairs_temporary_multiplier: float = 1.8
+    # 07C-3: temporary urgency added by walking (or running) into someone.
+    bump_walking_penalty: float = 3.0
+    bump_running_penalty: float = 6.0
 
 
 class UrgencySystem:
@@ -68,6 +71,15 @@ class UrgencySystem:
         self.temporary_urgency = min(
             self.settings.temporary_urgency_limit,
             max(0.0, self.temporary_urgency + temporary_change),
+        )
+
+    def add_temporary(self, amount: float) -> None:
+        """A jolt of temporary urgency (07C-3), within its usual limit."""
+        if self.failed or not math.isfinite(amount) or amount <= 0:
+            return
+        self.temporary_urgency = min(
+            self.settings.temporary_urgency_limit,
+            self.temporary_urgency + amount,
         )
 
     def check_failure(self) -> bool:

@@ -58,6 +58,11 @@ class GameState(Enum):
 
 class SceneManager:
     GAME_OVER_DURATION = 5.0
+    # 07C-3: after saying something about being walked into, an NPC lets
+    # the player bump it again this long before it says anything more.
+    BUMP_COOLDOWN_S = 1.5
+    # 07C-3: how long the player reels after walking into an NPC.
+    BUMP_STAGGER_S = 0.3
 
     # Every restroom on every floor (07A-1).
     RESTROOM_MAPS = RESTROOM_MAPS
@@ -97,6 +102,9 @@ class SceneManager:
         self.hallway_scene: HallwayScene | None = None
         self.floor = HOME_FLOOR
         self.return_position: pygame.Vector2 | None = None
+        # 07C-3: NPCs the player is walking into, and who spoke lately.
+        self._bumping: set[NPC] = set()
+        self._bump_cooldowns: dict[NPC, float] = {}
         # A scene change in progress; the player cannot act meanwhile.
         self.transition: Transition | None = None
         self.current_scene: StartScene | HallwayScene | RestroomScene = StartScene(self)
@@ -202,6 +210,7 @@ class SceneManager:
 
         if self.attempt is not None and dt > 0:
             self.attempt.elapsed_s += dt
+        self._cool_down_bumps(dt)
         previous_position = self.player.position.copy()
         climbing = isinstance(self.transition, StairTransition)
         if self.transition is not None:
@@ -290,6 +299,8 @@ class SceneManager:
         self.current_scene = self.hallway_scene
         self.return_position = None
         self.transition = None
+        self._bumping = set()
+        self._bump_cooldowns = {}
         if self.npc_traffic:
             self._start_npc_traffic()
         self.failure_reason = None
@@ -517,10 +528,46 @@ class SceneManager:
     def all_npcs(self) -> list[NPC]:
         return [npc for traffic in self.traffic.values() for npc in traffic.npcs]
 
+    def npcs_at(self, location: str) -> list[NPC]:
+        return [npc for npc in self.all_npcs() if npc.location == location]
+
     def npc_rects(self, location: str) -> list[pygame.Rect]:
         """Bodies of every NPC at ``location`` (the player cannot walk
         through them)."""
-        return [npc.rect for npc in self.all_npcs() if npc.location == location]
+        return [npc.rect for npc in self.npcs_at(location)]
+
+    def player_bumped(self, npcs: Sequence[NPC], *, running: bool = False) -> list[str]:
+        """The player just walked into ``npcs`` (07C-3): each new bump makes
+        the NPC say something, adds temporary urgency (more when running)
+        and leaves the player reeling for a moment. Returns what was said.
+
+        Only a new bump counts: pushing on against someone does nothing
+        more, and an NPC that just reacted lets it go for a moment.
+        """
+        lines = []
+        for npc in npcs:
+            if npc in self._bumping or self._bump_cooldowns.get(npc, 0.0) > 0:
+                continue
+            lines.append(npc.BUMP_LINE)
+            self._bump_cooldowns[npc] = self.BUMP_COOLDOWN_S
+        self._bumping = set(npcs)
+        if lines:
+            if self.urgency is not None:
+                settings = self.urgency.settings
+                self.urgency.add_temporary(
+                    settings.bump_running_penalty
+                    if running
+                    else settings.bump_walking_penalty
+                )
+            if self.player is not None:
+                self.player.stagger(self.BUMP_STAGGER_S)
+        return lines
+
+    def _cool_down_bumps(self, dt: float) -> None:
+        for npc in list(self._bump_cooldowns):
+            self._bump_cooldowns[npc] -= max(0.0, dt)
+            if self._bump_cooldowns[npc] <= 0:
+                del self._bump_cooldowns[npc]
 
     def player_location(self) -> str | None:
         if self.player is None:
@@ -623,6 +670,40 @@ def hallway_arrival_point(door: Door, size: tuple[int, int]) -> tuple[int, int]:
         x = door_rect.left - HALLWAY_ARRIVAL_GAP - width
     y = door_rect.centery - height // 2
     return (x, y)
+
+
+class SceneMessage:
+    """A line shown at the bottom of the screen for a moment."""
+
+    DURATION_S = 2.0
+
+    def __init__(self) -> None:
+        self.text: str | None = None
+        self.remaining_s = 0.0
+
+    def show(self, text: str) -> None:
+        self.text = text
+        self.remaining_s = self.DURATION_S
+
+    def update(self, dt: float) -> None:
+        if self.text is None:
+            return
+        self.remaining_s = max(0.0, self.remaining_s - max(0.0, dt))
+        if self.remaining_s == 0:
+            self.text = None
+
+
+def draw_screen_message(
+    surface: pygame.Surface,
+    message: str,
+    bottom: int,
+    font: pygame.font.Font,
+) -> None:
+    label = font.render(message, True, (30, 30, 30))
+    box = label.get_rect(midbottom=(SCREEN_SIZE[0] // 2, bottom)).inflate(24, 12)
+    pygame.draw.rect(surface, (245, 245, 235), box, border_radius=6)
+    pygame.draw.rect(surface, (65, 68, 74), box, 2, border_radius=6)
+    surface.blit(label, label.get_rect(center=box.center))
 
 
 def update_stall_doors(
@@ -732,6 +813,8 @@ class HallwayScene:
         self.game_map = GameMap(HALLWAY_MAPS[floor])
         self.camera = Camera(self.game_map.data.walkable_bounds[2], SCREEN_SIZE[0])
         self.camera.center_on(self.player.rect.centerx)
+        # 07C-3: what an NPC said to the player, shown for a moment.
+        self.message = SceneMessage()
 
     def handle_event(
         self,
@@ -741,15 +824,20 @@ class HallwayScene:
         return
 
     def update(self, dt: float, pressed_keys: Sequence[bool]) -> None:
+        self.message.update(dt)
         if not self.manager.in_transition:
             running = bool(pressed_keys[pygame.K_LSHIFT] or pressed_keys[pygame.K_RSHIFT])
+            npcs = self.manager.npcs_at(self.location)
             self.player.update(
                 dt,
                 pressed_keys,
                 self.game_map,
                 running=running,
-                obstacles=self.manager.npc_rects(self.location),
+                obstacles=[npc.rect for npc in npcs],
             )
+            bumped = [npcs[i] for i in self.player.bumped]
+            for line in self.manager.player_bumped(bumped, running=running):
+                self.message.show(line)
         self.camera.follow(self.player.rect.centerx, dt)
         if self.manager.in_transition:
             return
@@ -781,6 +869,10 @@ class HallwayScene:
                 self._draw_player(surface, offset)
             else:
                 self.renderer.draw_npc(surface, person.rect.move(offset, 0), person.gender)
+        if self.message.text is not None:
+            draw_screen_message(
+                surface, self.message.text, SCREEN_SIZE[1] - 50, self.renderer.message_font
+            )
 
     def draw_order(self) -> list:
         """Everyone in the hallway, farthest first: whoever stands lower on
@@ -875,12 +967,15 @@ class RestroomScene:
         if self.manager.state is not GameState.PLAYING:
             return
         if not self.manager.in_transition:
+            npcs = self.manager.npcs_at(self.stall_manager.restroom_id)
             self.player.update(
                 dt,
                 pressed_keys,
                 self.game_map,
-                obstacles=self.manager.npc_rects(self.stall_manager.restroom_id),
+                obstacles=[npc.rect for npc in npcs],
             )
+            for line in self.manager.player_bumped([npcs[i] for i in self.player.bumped]):
+                self._show_message(line)
             if self._touches_exit():
                 self.manager.walk_out_of_restroom()
             self._report_door_contacts()
@@ -1027,9 +1122,6 @@ class RestroomScene:
         *,
         font: pygame.font.Font | None = None,
     ) -> None:
-        font = self.renderer.font if font is None else font
-        label = font.render(message, True, (30, 30, 30))
-        box = label.get_rect(midbottom=(SCREEN_SIZE[0] // 2, bottom)).inflate(24, 12)
-        pygame.draw.rect(surface, (245, 245, 235), box, border_radius=6)
-        pygame.draw.rect(surface, (65, 68, 74), box, 2, border_radius=6)
-        surface.blit(label, label.get_rect(center=box.center))
+        draw_screen_message(
+            surface, message, bottom, self.renderer.font if font is None else font
+        )
