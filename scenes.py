@@ -39,7 +39,7 @@ from map_data import (
 )
 from map_renderer import MapRenderer
 from npc import NPC, MaleDelinquentStudent, MaleNormalStudent
-from npc_traffic import RestroomTraffic
+from npc_traffic import RestroomTraffic, traffic_settings
 from player import Player
 from stall import Availability, DoorState, LockState, ResultCode, Stall
 from stall_manager import StallManager
@@ -255,7 +255,9 @@ class SceneManager:
         if gender not in ("male", "female"):
             raise ValueError(f"Unsupported character gender: {gender}")
 
-        class_number = 6 if gender == "male" else 1
+        # 07A-2: the middle classrooms, so the stairs to the restroom on
+        # another floor are about as far as the one on this floor.
+        class_number = 4 if gender == "male" else 3
         self.character_session = CharacterSession(gender, class_number)
         self.attempt = None
         self.start_new_attempt()
@@ -462,6 +464,7 @@ class SceneManager:
         traffic = RestroomTraffic(
             stall_manager,
             Random(self.rng.randrange(2**32)),
+            traffic_settings(stall_manager.restroom_id),
         )
         traffic.populate_initial()
         self.traffic[stall_manager.restroom_id] = traffic

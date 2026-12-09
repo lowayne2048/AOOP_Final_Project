@@ -26,7 +26,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 
 ## 指令
 
-- 測試：`.venv/bin/python -m pytest -q`（系統沒有 `python` 指令；全套約 60 秒）
+- 測試：`.venv/bin/python -m pytest -q`（系統沒有 `python` 指令；全套約 90 秒）
 - 執行：`.venv/bin/python main.py`
 
 ## 架構
@@ -44,14 +44,15 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 | `npc_traffic.py` | `NPCTrip`（走路、前瞻繞行、讓路、穿過保險）、`RestroomTraffic`（出發、選隔間、推門、排隊、使用、離開） |
 | `stall.py`、`stall_door.py`、`stall_manager.py`、`stall_queue.py` | 隔間狀態、旋轉門物理、隔間管理、每間 FIFO 隊伍 |
 | `urgency.py`、`hud.py`、`game_session.py` | 便意、介面、角色與每局紀錄 |
-| `tests/` | pytest，約 460 個測試 |
+| `tests/` | pytest，約 475 個測試 |
 
 ## 實作慣例與陷阱
 
 - 亂數有種子，測試依賴抽取順序。改 NPC 生成或行程時不可改變 RNG 抽取順序（例如教室門口被擋時，NPC 在教室裡等，location 為 None，而不是延後抽籤）。
 - 碰撞的脫困規則：已重疊的角色可以往遠離方向移動，不會被鎖死。
-- NPC 的穿過保險（卡 1.5 秒）永遠不穿過玩家；排隊移動與走廊排隊時關閉。
+- NPC 的穿過保險（被 NPC 卡 1.5 秒，計時用 `jammed_s`）永遠不穿過玩家；排隊移動與走廊排隊時關閉；擋路者本身（或它前面那串人）被玩家擋住時也不啟動，只等（`held_up_by_player`，07A-2.1）。
 - 測試中若要讓 NPC 被擋住，讓擋路者站在 NPC 的目標點上，或用 `may_detour=False`，否則 NPC 會繞過去。
 - 走廊與廁所的座標、走道、排隊位置集中在 `map_data.py`，不要在其他檔案寫死數字。
 - 樓層（07A）：1F～3F，玩家在 2F（`HOME_FLOOR`）出發。2F 沿用無後綴 ID（`"hallway"`、`"mens"`、`"womens"`），其他樓層加後綴（`"mens-3F"`、`"hallway-1F"`）。位置 ID 一律用 `map_data` 的函式產生，不要手寫字串。
 - `_start_npc_traffic` 先建立 2F 的交通，其他樓層在後，以保持 2F 的 RNG 抽取順序。
+- 各樓層、男女廁的 NPC 設定由 `npc_traffic.traffic_settings(restroom_id)` 決定（`FLOOR_TRAFFIC_SETTINGS`、男廁尖峰 `MENS_ARRIVAL_CURVE`、下課長度 `BREAK_LENGTH_S`）。

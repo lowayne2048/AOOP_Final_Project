@@ -1,6 +1,12 @@
 """Task 07A-1: three floors joined by stairs. The player starts on the home
 floor (2F); every floor has its own hallway, restrooms and NPCs, and taking
-the stairs is a timed transition during which urgency rises faster."""
+the stairs is a timed transition during which urgency rises faster.
+
+Task 07A-2: the restrooms alternate sides from floor to floor, each floor's
+students differ, and the men's restrooms are busiest just after the bell
+and just before the next class."""
+
+from random import Random
 
 import pygame
 import pytest
@@ -9,7 +15,9 @@ from game_map import GameMap
 from game_session import FailureReason
 from map_data import (
     FLOORS,
+    HALLWAY_LEFT_RESTROOM_DOOR,
     HALLWAY_MAPS,
+    LEFT_RESTROOM,
     HOME_FLOOR,
     RESTROOM_KINDS,
     RESTROOM_MAPS,
@@ -19,8 +27,18 @@ from map_data import (
     hallway_id,
     restroom_id,
 )
+from behavior import EatingBehavior, SmokingBehavior
 from map_renderer import MapRenderer
-from scenes import HallwayScene, RestroomScene, SceneManager
+from npc_traffic import (
+    BREAK_LENGTH_S,
+    DEFAULT_TRAFFIC_SETTINGS,
+    MENS_ARRIVAL_CURVE,
+    RestroomTraffic,
+    TripPhase,
+    traffic_settings,
+)
+from stall_manager import StallManager
+from scenes import HallwayScene, RestroomScene, SceneManager, update_stall_doors
 from transition import StairTransition
 from urgency import Activity, UrgencySystem
 
@@ -317,3 +335,131 @@ def test_npcs_on_other_floors_do_not_block_the_player() -> None:
         _step(manager, _keys(a=True))
 
     assert player.position.x < start_x - 60
+
+
+# --- 07A-2: alternating restrooms ------------------------------------------
+
+
+def _door_x(floor: int, kind: str) -> int:
+    room = restroom_id(kind, floor)
+    return next(d.rect[0] for d in HALLWAY_MAPS[floor].doors if d.destination == room)
+
+
+def test_restrooms_alternate_sides_from_floor_to_floor() -> None:
+    left = HALLWAY_LEFT_RESTROOM_DOOR[0]
+    assert LEFT_RESTROOM[HOME_FLOOR] == "mens"
+    for floor in FLOORS:
+        mens_left = _door_x(floor, "mens") == left
+        assert mens_left == (floor == HOME_FLOOR)
+        assert (_door_x(floor, "womens") == left) == (not mens_left)
+    for lower, upper in zip(FLOORS, FLOORS[1:]):
+        assert LEFT_RESTROOM[lower] != LEFT_RESTROOM[upper]
+
+
+def test_player_starts_in_a_middle_classroom() -> None:
+    for gender, class_number in (("male", 4), ("female", 3)):
+        manager = SceneManager(MapRenderer())
+        manager.start_game(gender)
+        assert manager.player.class_number == class_number
+        assert manager.floor == HOME_FLOOR
+
+
+def test_a_restroom_on_another_floor_is_entered_at_its_own_end() -> None:
+    manager = _game()
+    _climb(manager, _entrance(HOME_FLOOR, 3, index=1))  # the right staircase
+    door = next(
+        d for d in manager.hallway_scene.game_map.data.doors if d.destination == "mens-3F"
+    )
+    manager.enter_restroom(door)
+    manager.return_to_hallway()
+
+    # Back out on the left of the right-hand door.
+    assert manager.player.rect.right <= door.rect[0]
+    assert manager.floor == 3
+
+
+# --- 07A-2: each floor's students ------------------------------------------
+
+
+def test_home_floor_keeps_its_traffic_and_the_mens_rooms_get_the_rush() -> None:
+    womens = traffic_settings("womens")
+    assert womens == DEFAULT_TRAFFIC_SETTINGS
+    assert womens.arrival_curve == ()
+    for floor in FLOORS:
+        mens = traffic_settings(restroom_id("mens", floor))
+        assert mens.arrival_curve == MENS_ARRIVAL_CURVE
+        assert traffic_settings(restroom_id("womens", floor)).arrival_curve == ()
+    assert traffic_settings("mens").arrival_interval_s == DEFAULT_TRAFFIC_SETTINGS.arrival_interval_s
+
+
+def test_first_floor_is_busy_and_nobody_smokes_there() -> None:
+    first, home = traffic_settings("womens-1F"), traffic_settings("womens")
+    assert first.arrival_interval_s[1] < home.arrival_interval_s[0] + 3
+    assert first.behavior_context["smoking_allowed"] is False
+
+
+@pytest.mark.parametrize(
+    ("elapsed", "factor"),
+    [
+        (0, 0.4),
+        (BREAK_LENGTH_S * 0.1, 0.4),
+        (BREAK_LENGTH_S * 0.15, 0.7),
+        (BREAK_LENGTH_S * 0.5, 1.0),
+        (BREAK_LENGTH_S * 0.9, 0.75),
+        (BREAK_LENGTH_S, 3.0),
+        (BREAK_LENGTH_S * 3, 3.0),
+    ],
+)
+def test_mens_arrivals_peak_after_the_bell_and_before_class(elapsed, factor) -> None:
+    assert traffic_settings("mens").arrival_factor(elapsed) == pytest.approx(factor)
+    assert traffic_settings("womens").arrival_factor(elapsed) == 1.0
+
+
+def test_break_is_three_minutes() -> None:
+    assert BREAK_LENGTH_S == 180
+
+
+def test_drawn_interval_is_scaled_by_the_time_of_the_break() -> None:
+    room = RESTROOM_MAPS["mens"]
+    plain = RestroomTraffic(StallManager.from_map_data(room), Random(5), DEFAULT_TRAFFIC_SETTINGS)
+    rush = RestroomTraffic(StallManager.from_map_data(room), Random(5), traffic_settings("mens"))
+
+    assert rush.next_arrival_s == pytest.approx(plain.next_arrival_s * 0.4)
+    rush.update(1.0)
+    assert rush.elapsed_s == pytest.approx(1.0)
+
+
+def _stall_behaviors(room_id: str, seeds: range) -> list[type]:
+    """What each NPC that used a stall did there, over a few breaks."""
+    seen: dict[object, type] = {}
+    for seed in seeds:
+        traffic = RestroomTraffic(
+            StallManager.from_map_data(RESTROOM_MAPS[room_id]),
+            Random(seed),
+            traffic_settings(room_id),
+        )
+        traffic.populate_initial()
+        game_map = GameMap(RESTROOM_MAPS[room_id], traffic.stall_manager)
+        for _ in range(round(BREAK_LENGTH_S * 20)):
+            traffic.update(0.05)
+            update_stall_doors(
+                game_map, 0.05, (traffic.restroom_rects(), traffic.doors_held_open())
+            )
+            for trip in traffic.trips:
+                if trip.phase is TripPhase.USING:
+                    seen.setdefault((seed, id(trip.npc)), type(trip.npc.behavior))
+    return list(seen.values())
+
+
+def test_nobody_smokes_on_the_first_floor() -> None:
+    behaviors = _stall_behaviors("mens-1F", range(5))
+    assert len(behaviors) > 20
+    assert SmokingBehavior not in behaviors
+
+
+def test_third_floor_has_more_long_stays_than_the_first() -> None:
+    def long_share(room_id: str) -> float:
+        behaviors = _stall_behaviors(room_id, range(8))
+        return sum(b in (SmokingBehavior, EatingBehavior) for b in behaviors) / len(behaviors)
+
+    assert long_share("mens-3F") > 2 * long_share("mens-1F")

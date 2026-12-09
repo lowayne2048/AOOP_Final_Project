@@ -18,7 +18,7 @@ screen.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum, auto
 from itertools import count
 from random import Random
@@ -47,6 +47,7 @@ from map_data import (
     hallway_id,
     hallway_restroom_door_x,
     is_hallway,
+    restroom_kind,
 )
 from npc import (
     NPC,
@@ -95,6 +96,20 @@ def _standing_on_the_way_to(bodies: Bodies, blocker: object, end: Point) -> bool
     if trip.waypoints:
         return trip.blocked_s > 0 and trip.waypoints[-1] == end
     return blocker.position == pygame.Vector2(end)
+
+
+def held_up_by_player(blocker: object, bodies: Bodies) -> bool:
+    """Whether ``blocker`` is stuck behind the player, directly or behind
+    others who are (07A-2.1). Passing through it would only end up stuck
+    on the player too, inside it; better to wait behind it."""
+    seen: set[int] = set()
+    while blocker is not None and id(blocker) not in seen:
+        if blocker is PLAYER:
+            return True
+        seen.add(id(blocker))
+        trip = bodies.trip_of(blocker)
+        blocker = getattr(trip, "blocked_by", None)
+    return False
 
 
 def _hallway_lane(from_x: float, to_x: float) -> int:
@@ -183,6 +198,23 @@ class TrafficSettings:
     behavior_context: Mapping[str, object] = field(
         default_factory=_default_behavior_context,
     )
+    # 07A-2: how the time between departures changes over the break, as
+    # (seconds since the bell, factor) points; the factor scales each drawn
+    # interval (below 1: more people). Linear between points, the last
+    # factor from the last point on; two points at the same time make a
+    # jump. Empty: the same all the time.
+    arrival_curve: tuple[tuple[float, float], ...] = ()
+
+    def arrival_factor(self, elapsed_s: float) -> float:
+        curve = self.arrival_curve
+        if not curve:
+            return 1.0
+        if elapsed_s < curve[0][0]:
+            return curve[0][1]
+        for (t0, f0), (t1, f1) in zip(curve, curve[1:]):
+            if t0 <= elapsed_s < t1:
+                return f0 + (f1 - f0) * (elapsed_s - t0) / (t1 - t0)
+        return curve[-1][1]
 
     def __post_init__(self) -> None:
         for name in (
@@ -198,6 +230,9 @@ class TrafficSettings:
             raise ValueError("shares must not exceed 1")
         if self.walk_speed[0] <= 0:
             raise ValueError("walk_speed must be positive")
+        times = [t for t, _ in self.arrival_curve]
+        if times != sorted(times) or any(f <= 0 for _, f in self.arrival_curve):
+            raise ValueError("arrival_curve needs ordered times and positive factors")
         for gender, types in self.npc_types.items():
             if not types or any(weight <= 0 for _, weight in types):
                 raise ValueError(f"npc_types[{gender}] needs at least one positive weight")
@@ -209,6 +244,70 @@ class TrafficSettings:
 
 
 DEFAULT_TRAFFIC_SETTINGS = TrafficSettings()
+
+# 07A-2: one break between classes, from the bell that starts an attempt.
+BREAK_LENGTH_S = 180.0
+# The men's restrooms are busiest just after the bell and again just
+# before the next class; once class has started, hardly anyone comes.
+MENS_ARRIVAL_CURVE = (
+    (0.0, 0.4),
+    (BREAK_LENGTH_S * 0.1, 0.4),
+    (BREAK_LENGTH_S * 0.2, 1.0),
+    (BREAK_LENGTH_S * 0.8, 1.0),
+    (BREAK_LENGTH_S, 0.5),
+    (BREAK_LENGTH_S, 3.0),
+)
+
+
+def _npc_types_by_share(
+    normal: float, delinquent: float, loner: float
+) -> Mapping[Gender, tuple[tuple[type[NPC], float], ...]]:
+    return MappingProxyType(
+        {
+            Gender.MALE: (
+                (MaleNormalStudent, normal),
+                (MaleDelinquentStudent, delinquent),
+                (MaleLonerStudent, loner),
+            ),
+            Gender.FEMALE: (
+                (FemaleNormalStudent, normal),
+                (FemaleDelinquentStudent, delinquent),
+                (FemaleLonerStudent, loner),
+            ),
+        }
+    )
+
+
+# 07A-2: each floor's students differ (a first draft, to be tuned). 1F is
+# the first year, beside the discipline office: many students, quick and
+# well behaved, nobody dares smoke. 2F is as before. 3F is the third year:
+# fewer students, but more of them smoke or eat in a stall, lock less and
+# cut in.
+FLOOR_TRAFFIC_SETTINGS = {
+    1: TrafficSettings(
+        arrival_interval_s=(3.0, 7.0),
+        initial_occupancy=(0.2, 0.5),
+        npc_types=_npc_types_by_share(0.85, 0.05, 0.10),
+        behavior_context=MappingProxyType(
+            {"smoking_allowed": False, "eating_allowed": True}
+        ),
+    ),
+    2: DEFAULT_TRAFFIC_SETTINGS,
+    3: TrafficSettings(
+        arrival_interval_s=(8.0, 16.0),
+        initial_occupancy=(0.1, 0.4),
+        npc_types=_npc_types_by_share(0.45, 0.35, 0.20),
+    ),
+}
+
+
+def traffic_settings(room_id: str) -> TrafficSettings:
+    """The settings for a restroom: its floor's, with the rush of the
+    break for the men's."""
+    settings = FLOOR_TRAFFIC_SETTINGS[floor_of(room_id)]
+    if restroom_kind(room_id) == "mens":
+        settings = replace(settings, arrival_curve=MENS_ARRIVAL_CURVE)
+    return settings
 
 
 class TripPhase(Enum):
@@ -248,6 +347,9 @@ class NPCTrip:
         # Task 06C-1: how long the NPC has been stuck, and on whom.
         self.blocked_s = 0.0
         self.blocked_by: object | None = None
+        # 07A-2.1: how long it has been stuck in a jam of NPCs alone; time
+        # spent behind someone the player holds up does not count.
+        self.jammed_s = 0.0
         # Passing through other NPCs to get out of a jam.
         self.passing_through = False
         self.pass_throughs = 0
@@ -365,9 +467,14 @@ class NPCTrip:
         )
         if blocker is not self.blocked_by:
             self.blocked_s = 0.0
+            self.jammed_s = 0.0
             self.excused = False
         self.blocked_s += dt
         self.blocked_by = blocker
+        if blocker is PLAYER or held_up_by_player(blocker, bodies):
+            self.jammed_s = 0.0
+        else:
+            self.jammed_s += dt
         if self.detour and self.blocked_s >= REPLAN_AFTER_S:
             # The way round (or aside) filled up: think again.
             self.detour.clear()
@@ -384,7 +491,7 @@ class NPCTrip:
             blocker is not PLAYER
             and may_pass_through
             and not lining_up
-            and self.blocked_s >= PASS_THROUGH_AFTER_S
+            and self.jammed_s >= PASS_THROUGH_AFTER_S
             and not self.passing_through
         ):
             self.passing_through = True
@@ -392,6 +499,7 @@ class NPCTrip:
 
     def _moved(self, bodies: Bodies) -> None:
         self.blocked_s = 0.0
+        self.jammed_s = 0.0
         self.blocked_by = None
         self.excused = False
         if self.passing_through and not bodies.overlaps_npc(self.npc):
@@ -528,6 +636,8 @@ class RestroomTraffic:
         }
         self._player_position: Point | None = None
         self._player_notices: list[str] = []
+        # Seconds since the bell (the traffic starts with the attempt).
+        self._elapsed_s = 0.0
         self._next_arrival_s = self._draw_arrival_interval()
         # Who else is around (Task 06C-1); None while nobody collides.
         self._bodies: Bodies | None = None
@@ -555,6 +665,11 @@ class RestroomTraffic:
     def npcs(self) -> frozenset[NPC]:
         """Every NPC on its way to, in, or back from this restroom."""
         return frozenset(trip.npc for trip in self._trips)
+
+    @property
+    def elapsed_s(self) -> float:
+        """Seconds since the bell."""
+        return self._elapsed_s
 
     @property
     def next_arrival_s(self) -> float:
@@ -698,6 +813,7 @@ class RestroomTraffic:
             self.pass_throughs += trip.pass_throughs - before
             self._ask_player_to_step_aside(trip)
 
+        self._elapsed_s += dt
         self._next_arrival_s -= dt
         if self._next_arrival_s <= 0:
             self._set_off()
@@ -1151,4 +1267,5 @@ class RestroomTraffic:
 
     def _draw_arrival_interval(self) -> float:
         low, high = self._settings.arrival_interval_s
-        return self._rng.uniform(low, high)
+        factor = self._settings.arrival_factor(self._elapsed_s)
+        return self._rng.uniform(low, high) * factor

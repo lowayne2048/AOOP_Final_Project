@@ -250,6 +250,13 @@ def _stalls(stall_count: int) -> tuple[Fixture, ...]:
 FLOORS = (1, 2, 3)
 HOME_FLOOR = 2
 RESTROOM_KINDS = ("mens", "womens")
+# 07A-2: the school alternates the restrooms from floor to floor, so each
+# end of the hallway has a men's restroom on some floor. The restroom at
+# the left end of each floor's hallway (the other kind is at the right).
+LEFT_RESTROOM = {1: "womens", 2: "mens", 3: "womens"}
+# Where each end's restroom door is in the hallway.
+HALLWAY_LEFT_RESTROOM_DOOR = (70, 510, 84, 56)
+HALLWAY_RIGHT_RESTROOM_DOOR = (3046, 510, 84, 56)
 
 
 def floor_label(floor: int) -> str:
@@ -398,6 +405,18 @@ def _stair_entrances(floor: int) -> tuple[StairEntrance, ...]:
     return tuple(entrances)
 
 
+def _hallway_restroom_doors(floor: int) -> tuple[Door, ...]:
+    left = LEFT_RESTROOM[floor]
+    right = next(kind for kind in RESTROOM_KINDS if kind != left)
+    doors = []
+    for kind, rect in ((left, HALLWAY_LEFT_RESTROOM_DOOR), (right, HALLWAY_RIGHT_RESTROOM_DOOR)):
+        spawn = MENS_RESTROOM_MAP.spawn if kind == "mens" else WOMENS_RESTROOM_MAP.spawn
+        label = "Men's restroom" if kind == "mens" else "Women's restroom"
+        doors.append(Door(rect, restroom_id(kind, floor), spawn, label))
+    # The men's door first on every floor.
+    return tuple(sorted(doors, key=lambda door: restroom_kind(door.destination) != "mens"))
+
+
 def _hallway_map(floor: int) -> MapData:
     return MapData(
         name="School hallway",
@@ -410,20 +429,7 @@ def _hallway_map(floor: int) -> MapData:
         ),
         walls=(),
         fixtures=(),
-        doors=(
-            Door(
-                (70, 510, 84, 56),
-                restroom_id("mens", floor),
-                MENS_RESTROOM_MAP.spawn,
-                "Men's restroom",
-            ),
-            Door(
-                (3046, 510, 84, 56),
-                restroom_id("womens", floor),
-                WOMENS_RESTROOM_MAP.spawn,
-                "Women's restroom",
-            ),
-        ),
+        doors=_hallway_restroom_doors(floor),
         spawn=(CLASSROOM_CENTERS[0][1] - 12, 526),
         stairs=_stair_entrances(floor),
     )

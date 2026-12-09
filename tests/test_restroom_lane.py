@@ -25,13 +25,13 @@ from npc import MaleNormalStudent
 from player import Player
 from npc_traffic import (
     HALLWAY,
+    held_up_by_player,
     NPCTrip,
     RestroomTraffic,
     TrafficSettings,
     TripPhase,
 )
 from scenes import SceneManager, update_stall_doors
-from stall_queue import PLAYER
 from stall import Availability
 from stall_manager import StallManager
 
@@ -362,6 +362,9 @@ def _keys() -> dict[int, bool]:
         # The player standing in the way, as in play.
         (0, ("mens", (RESTROOM_NPC_DOWN_X, 142))),
         (1, ("mens", (RESTROOM_NPC_UP_X, 300))),
+        # 07A-2.1: NPCs used to pass into each other behind the player here
+        # and stay stuck that way.
+        (0, ("mens", (RESTROOM_NPC_UP_X, 300))),
         (2, ("hallway", (1700, 540))),
     ],
 )
@@ -385,11 +388,17 @@ def test_busy_restrooms_keep_moving_and_nobody_overlaps(seed, where) -> None:
         npcs = [npc for npc in manager.all_npcs() if npc.location is not None]
         if _overlaps(npcs):
             overlapping_frames += 1
+        bodies = manager.bodies()
         for traffic in manager.traffic.values():
             for trip in traffic.trips:
                 if trip.phase is TripPhase.TO_CLASSROOM:
                     finished.add(trip)
-                if trip.blocked_by is not None and trip.blocked_by is not PLAYER:
+                # Nobody is stuck on other NPCs for long, except behind
+                # someone the player holds up (07A-2.1): they wait too.
+                if (
+                    trip.blocked_by is not None
+                    and not held_up_by_player(trip.blocked_by, bodies)
+                ):
                     assert trip.blocked_s < 5, (trip.phase, trip.npc.position)
 
     assert len(finished) >= 6

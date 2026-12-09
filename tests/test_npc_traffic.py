@@ -9,7 +9,7 @@ from behavior import EatingBehavior, NormalUseBehavior, SmokingBehavior
 from map_data import HALLWAY_MAP, MENS_RESTROOM_MAP, RESTROOM_MAPS, WOMENS_RESTROOM_MAP
 from map_renderer import MapRenderer
 from npc import MaleDelinquentStudent, MaleLonerStudent, MaleNormalStudent
-from npc_traffic import HALLWAY, RestroomTraffic, TrafficSettings, TripPhase
+from npc_traffic import HALLWAY, RestroomTraffic, TrafficSettings, TripPhase, traffic_settings
 from game_map import GameMap
 from game_session import FailureReason
 from scenes import GameState, RestroomScene, SceneManager, update_stall_doors
@@ -396,12 +396,16 @@ def test_restrooms_start_with_few_people_inside() -> None:
 
         # 07A-1: every floor's restrooms have their own traffic.
         assert set(manager.traffic) == set(RESTROOM_MAPS)
-        for stall_manager in manager.stall_managers.values():
+        for room_id, stall_manager in manager.stall_managers.items():
             inside = sum(
                 stall.occupant is not None for stall in stall_manager.stalls.values()
             )
-            assert inside <= 1
-            seen.append(inside)
+            # 07A-2: each floor starts with its own share taken (1F is the
+            # busiest); the player's floor is as before.
+            share = traffic_settings(room_id).initial_occupancy[1]
+            assert inside <= round(len(stall_manager.stalls) * share)
+            if room_id in ("mens", "womens"):
+                seen.append(inside)
     assert 0 in seen and 1 in seen
 
 

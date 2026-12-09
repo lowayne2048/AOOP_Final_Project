@@ -32,15 +32,15 @@ def test_character_selection_sets_gender_and_starting_class() -> None:
     manager.start_game("male")
     assert manager.player is not None
     assert manager.player.gender == "male"
-    assert manager.player.class_number == 6
-    assert manager.player.classroom == "6班"
+    assert manager.player.class_number == 4
+    assert manager.player.classroom == "4班"
     assert isinstance(manager.current_scene, HallwayScene)
 
     manager.start_game("female")
     assert manager.player is not None
     assert manager.player.gender == "female"
-    assert manager.player.class_number == 1
-    assert manager.player.classroom == "1班"
+    assert manager.player.class_number == 3
+    assert manager.player.classroom == "3班"
 
 
 def test_start_scene_buttons_select_the_matching_character() -> None:
@@ -57,7 +57,7 @@ def test_start_scene_buttons_select_the_matching_character() -> None:
 
     assert manager.player is not None
     assert manager.player.gender == "female"
-    assert manager.player.class_number == 1
+    assert manager.player.class_number == 3
 
 
 def test_classroom_spawn_positions_match_selected_classes() -> None:
@@ -65,11 +65,11 @@ def test_classroom_spawn_positions_match_selected_classes() -> None:
 
     manager.start_game("male")
     assert manager.player is not None
-    assert manager.player.position.x == 2628
+    assert manager.player.position.x == 1796
 
     manager.start_game("female")
     assert manager.player is not None
-    assert manager.player.position.x == 548
+    assert manager.player.position.x == 1380
 
 
 def test_camera_stays_inside_world_at_both_ends() -> None:
@@ -122,7 +122,7 @@ def test_hallway_controls_move_on_the_floor_and_support_running() -> None:
     assert player.position.y == pytest.approx(581)
 
 
-@pytest.mark.parametrize(("gender", "class_number"), [("male", 6), ("female", 1)])
+@pytest.mark.parametrize(("gender", "class_number"), [("male", 4), ("female", 3)])
 def test_restroom_transition_preserves_player_identity_and_return_position(
     gender: str,
     class_number: int,
@@ -273,7 +273,7 @@ def test_start_scene_keyboard_selection_waits_for_enter() -> None:
 
     assert manager.player is not None
     assert manager.player.gender == "female"
-    assert manager.player.class_number == 1
+    assert manager.player.class_number == 3
     assert manager.character_session is not None
     assert manager.character_session.failures == 0
 
@@ -461,7 +461,7 @@ def test_retry_preserves_character_class_and_failures_but_resets_attempt() -> No
     assert manager.state is GameState.PLAYING
     assert manager.character_session is session
     assert session.gender == "male"
-    assert session.class_number == 6
+    assert session.class_number == 4
     assert session.failures == 1
     assert session.attempts_started == 2
     assert manager.attempt is not None
@@ -470,10 +470,10 @@ def test_retry_preserves_character_class_and_failures_but_resets_attempt() -> No
     assert manager.player is not original_player
     assert manager.hallway_scene is not original_hallway
     assert manager.player is not None
-    assert manager.player.class_number == 6
-    assert manager.player.position.x == 2628
+    assert manager.player.class_number == 4
+    assert manager.player.position.x == 1796
     assert manager.hallway_scene is not None
-    assert manager.hallway_scene.camera.x == 1920
+    assert manager.hallway_scene.camera.x == 1168
     assert manager.urgency is not original_urgency
     assert manager.urgency is not None
     assert manager.urgency.base_urgency == 30
@@ -512,7 +512,7 @@ def test_change_character_clears_session_and_failure_count(
     assert manager.character_session.gender == new_gender
     assert manager.character_session.failures == 0
     assert manager.character_session.class_number == (
-        6 if new_gender == "male" else 1
+        4 if new_gender == "male" else 3
     )
 
 

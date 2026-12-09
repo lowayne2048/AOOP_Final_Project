@@ -34,6 +34,7 @@ from npc_traffic import (
     RestroomTraffic,
     TrafficSettings,
     TripPhase,
+    held_up_by_player,
 )
 from player import Player
 from scenes import RestroomScene, SceneManager
@@ -234,6 +235,55 @@ def test_npc_stuck_behind_npcs_passes_through_after_a_while() -> None:
         trip.walk(1 / 60, bodies)
     # Clear of the other NPC again: back to normal.
     assert not trip.passing_through
+
+
+def test_npc_behind_someone_the_player_holds_up_waits_instead_of_passing() -> None:
+    # 07A-2.1: passing through would only leave it stuck on the player too,
+    # inside the one ahead.
+    player = _player_at((400, 255))
+    ahead = _npc("mens", (400, 300))
+    npc = _npc("mens", (400, 340))
+    ahead_trip = _trip(ahead, [(400, 100)])
+    trip = _trip(npc, [(400, 300), (400, 160)])
+    trips = {ahead: ahead_trip, npc: trip}
+    bodies = Bodies([ahead, npc], "mens", lambda: player.rect, trips.get)
+
+    for _ in range(round(3 * PASS_THROUGH_AFTER_S * 60)):
+        ahead_trip.walk(1 / 60, bodies, may_detour=False)
+        trip.walk(1 / 60, bodies, may_detour=False)
+        assert not _overlapping([ahead, npc])
+
+    assert ahead_trip.blocked_by is PLAYER
+    assert trip.blocked_by is ahead
+    assert trip.blocked_s > PASS_THROUGH_AFTER_S
+    assert trip.pass_throughs == 0
+    assert held_up_by_player(ahead, bodies)
+
+    # The player steps aside: both go on.
+    player.position.update(500, 500)
+    for _ in range(4 * 60):
+        ahead_trip.walk(1 / 60, bodies, may_detour=False)
+        trip.walk(1 / 60, bodies, may_detour=False)
+        assert not _overlapping([ahead, npc])
+    assert npc.position.y < 300
+
+
+def test_npc_behind_an_npc_jam_still_passes_through() -> None:
+    # Only a jam the player causes is waited out; NPCs stuck on each other
+    # keep their way out.
+    ahead = _npc("mens", (400, 300))
+    stuck_on = _npc("mens", (400, 260))
+    ahead_trip = _trip(ahead, [(400, 100)])
+    trips = {ahead: ahead_trip}
+    bodies = Bodies([ahead, stuck_on], None, None, trips.get)
+    for _ in range(round(2 * PASS_THROUGH_AFTER_S * 60)):
+        ahead_trip.walk(1 / 60, bodies, may_detour=False)
+        if ahead_trip.passing_through:
+            break
+
+    assert ahead_trip.blocked_by is stuck_on
+    assert ahead_trip.passing_through
+    assert not held_up_by_player(ahead, bodies)
 
 
 def test_npc_never_passes_through_the_player() -> None:
