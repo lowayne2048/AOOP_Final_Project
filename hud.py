@@ -312,6 +312,15 @@ class UrgencyHUD:
             warning = self.warning_font.render("WARNING!", True, (190, 35, 35))
             surface.blit(warning, (rect.x, rect.bottom + 5))
 
+    def draw_floor(self, surface: pygame.Surface, label: str) -> None:
+        """The floor the player is on, at the top right (07A-1)."""
+        text = self.warning_font.render(f"Floor {label}", True, (30, 35, 40))
+        rect = text.get_rect(topright=(SCREEN_SIZE[0] - 28, self.BAR_RECT.y))
+        box = rect.inflate(16, 8)
+        pygame.draw.rect(surface, (245, 245, 235), box, border_radius=6)
+        pygame.draw.rect(surface, (65, 68, 74), box, 2, border_radius=6)
+        surface.blit(text, rect)
+
     def draw_overlay(
         self,
         surface: pygame.Surface,

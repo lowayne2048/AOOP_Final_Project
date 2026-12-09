@@ -26,7 +26,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 
 ## 指令
 
-- 測試：`.venv/bin/python -m pytest -q`（系統沒有 `python` 指令；全套約 30 秒）
+- 測試：`.venv/bin/python -m pytest -q`（系統沒有 `python` 指令；全套約 60 秒）
 - 執行：`.venv/bin/python main.py`
 
 ## 架構
@@ -34,9 +34,9 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 | 檔案 | 內容 |
 |---|---|
 | `main.py`、`game.py` | 進入點、視窗、主迴圈 |
-| `scenes.py` | `SceneManager`（場景、過場、每局狀態、NPC 更新、`bodies()`）、`HallwayScene`、`RestroomScene` |
-| `transition.py` | `Transition` 基底（中點呼叫 `on_switch`）、`FadeTransition`（0.5 秒）。過場中玩家輸入被擋，其餘照常運作 |
-| `map_data.py` | 所有座標常數：走廊、教室門、廁所、隔間、NPC 走道與排隊位置 |
+| `scenes.py` | `SceneManager`（場景、過場、樓層、每局狀態、NPC 更新、`bodies()`）、`HallwayScene`（每層一個）、`RestroomScene` |
+| `transition.py` | `Transition` 基底（中點呼叫 `on_switch`）、`FadeTransition`（0.5 秒）、`StairTransition`（2 秒，期間便意用 STAIRS）。過場中玩家輸入被擋，其餘照常運作 |
+| `map_data.py` | 所有座標常數：走廊、教室門、廁所、隔間、樓梯、NPC 走道與排隊位置；樓層與位置 ID（`hallway_id`、`restroom_id`、`floor_of`） |
 | `game_map.py`、`map_renderer.py`、`camera.py` | 地圖碰撞、繪圖、走廊鏡頭 |
 | `player.py` | 玩家移動、推門、被 NPC 擋（`obstacles`） |
 | `collision.py` | `Bodies`：每幀建一次的角色碰撞快照（`blocker`、`ahead`、`path_clear`、`is_free`、`velocity_of`） |
@@ -44,7 +44,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 | `npc_traffic.py` | `NPCTrip`（走路、前瞻繞行、讓路、穿過保險）、`RestroomTraffic`（出發、選隔間、推門、排隊、使用、離開） |
 | `stall.py`、`stall_door.py`、`stall_manager.py`、`stall_queue.py` | 隔間狀態、旋轉門物理、隔間管理、每間 FIFO 隊伍 |
 | `urgency.py`、`hud.py`、`game_session.py` | 便意、介面、角色與每局紀錄 |
-| `tests/` | pytest，約 440 個測試 |
+| `tests/` | pytest，約 460 個測試 |
 
 ## 實作慣例與陷阱
 
@@ -53,3 +53,5 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 - NPC 的穿過保險（卡 1.5 秒）永遠不穿過玩家；排隊移動與走廊排隊時關閉。
 - 測試中若要讓 NPC 被擋住，讓擋路者站在 NPC 的目標點上，或用 `may_detour=False`，否則 NPC 會繞過去。
 - 走廊與廁所的座標、走道、排隊位置集中在 `map_data.py`，不要在其他檔案寫死數字。
+- 樓層（07A）：1F～3F，玩家在 2F（`HOME_FLOOR`）出發。2F 沿用無後綴 ID（`"hallway"`、`"mens"`、`"womens"`），其他樓層加後綴（`"mens-3F"`、`"hallway-1F"`）。位置 ID 一律用 `map_data` 的函式產生，不要手寫字串。
+- `_start_npc_traffic` 先建立 2F 的交通，其他樓層在後，以保持 2F 的 RNG 抽取順序。

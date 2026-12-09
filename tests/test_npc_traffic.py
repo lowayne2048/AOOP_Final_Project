@@ -6,7 +6,7 @@ import pygame
 import pytest
 
 from behavior import EatingBehavior, NormalUseBehavior, SmokingBehavior
-from map_data import HALLWAY_MAP, MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP
+from map_data import HALLWAY_MAP, MENS_RESTROOM_MAP, RESTROOM_MAPS, WOMENS_RESTROOM_MAP
 from map_renderer import MapRenderer
 from npc import MaleDelinquentStudent, MaleLonerStudent, MaleNormalStudent
 from npc_traffic import HALLWAY, RestroomTraffic, TrafficSettings, TripPhase
@@ -394,7 +394,8 @@ def test_restrooms_start_with_few_people_inside() -> None:
         manager = SceneManager(MapRenderer(), npc_traffic=True, rng_seed=seed)
         manager.start_game("male")
 
-        assert set(manager.traffic) == {"mens", "womens"}
+        # 07A-1: every floor's restrooms have their own traffic.
+        assert set(manager.traffic) == set(RESTROOM_MAPS)
         for stall_manager in manager.stall_managers.values():
             inside = sum(
                 stall.occupant is not None for stall in stall_manager.stalls.values()
@@ -510,7 +511,7 @@ def test_retry_starts_fresh_traffic() -> None:
     manager.finish_attempt(FailureReason.GIVE_UP)
     manager.retry_current_character()
 
-    assert set(manager.traffic) == {"mens", "womens"}
+    assert set(manager.traffic) == set(RESTROOM_MAPS)
     assert all(manager.traffic[key] is not old[key] for key in old)
 
 

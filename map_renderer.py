@@ -3,7 +3,16 @@ from pathlib import Path
 import pygame
 
 from game_map import GameMap
-from map_data import CLASSROOM_CENTERS, Fixture, HALLWAY_WORLD_SIZE, STAIR_POSITIONS
+from map_data import (
+    CLASSROOM_CENTERS,
+    HALLWAY_FLOOR_TOP,
+    HALLWAY_WORLD_SIZE,
+    STAIR_HALF_WIDTH,
+    STAIR_POSITIONS,
+    Fixture,
+    floor_label,
+    restroom_kind,
+)
 from gender import Gender
 from stall import Availability, EventCode
 
@@ -96,11 +105,21 @@ class MapRenderer:
             pygame.draw.rect(surface, (75, 82, 90), door, 3)
             self._text(surface, f"Class {number}", (round(center_x - camera_x), 250), (35, 40, 45))
 
-        for index, x in enumerate(STAIR_POSITIONS, start=1):
-            stair = pygame.Rect(round(x - 46 - camera_x), 460, 92, 40)
+        for x in STAIR_POSITIONS:
+            stair = pygame.Rect(round(x - STAIR_HALF_WIDTH - camera_x), 460, 2 * STAIR_HALF_WIDTH, 40)
             pygame.draw.rect(surface, (165, 170, 178), stair)
             pygame.draw.rect(surface, (70, 75, 82), stair, 3)
-            self._text(surface, f"Stairs {index}", stair.center, (35, 40, 45))
+        # Each way onto the stairs: a lighter half of the staircase, with
+        # the floor it leads to; a staircase with no way up (top floor) or
+        # down (ground floor) keeps that half plain.
+        for entrance in game_map.data.stairs:
+            left = round(entrance.rect[0] - camera_x)
+            half = pygame.Rect(left, 463, entrance.rect[2], HALLWAY_FLOOR_TOP - 463)
+            pygame.draw.rect(surface, (205, 208, 214), half)
+            pygame.draw.rect(surface, (70, 75, 82), half, 2)
+            arrow = "UP" if entrance.goes_up else "DN"
+            self._small_text(surface, arrow, (half.centerx, half.y + 10))
+            self._small_text(surface, floor_label(entrance.to_floor), (half.centerx, half.y + 26))
 
         for door in game_map.data.doors:
             rect = pygame.Rect(
@@ -111,7 +130,7 @@ class MapRenderer:
             )
             pygame.draw.rect(surface, (170, 199, 205), rect)
             pygame.draw.rect(surface, (55, 75, 82), rect, 3)
-            label = "MEN" if door.destination == "mens" else "WOMEN"
+            label = "MEN" if restroom_kind(door.destination) == "mens" else "WOMEN"
             self._text(surface, label, rect.center, (35, 45, 50))
 
         self._text(
@@ -212,4 +231,8 @@ class MapRenderer:
         color: tuple[int, int, int],
     ) -> None:
         label = self.font.render(text, True, color)
+        surface.blit(label, label.get_rect(center=position))
+
+    def _small_text(self, surface: pygame.Surface, text: str, position: tuple[int, int]) -> None:
+        label = self.small_font.render(text, True, (35, 40, 45))
         surface.blit(label, label.get_rect(center=position))

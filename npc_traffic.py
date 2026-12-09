@@ -11,7 +11,8 @@ does, by pushing it; only then do they know. What an NPC does inside, how long i
 and whether it locks the door come from the NPC and its behavior; this module
 decides *when* someone sets off, *which* stall they take and moves them along.
 
-The hallway and both restrooms always run, whether or not they are on screen.
+Every floor's hallway and restrooms always run, whether or not they are on
+screen.
 """
 
 from __future__ import annotations
@@ -42,7 +43,10 @@ from map_data import (
     STALL_QUEUE_APPROACH_OFFSET,
     Point,
     classroom_door_x,
+    floor_of,
+    hallway_id,
     hallway_restroom_door_x,
+    is_hallway,
 )
 from npc import (
     NPC,
@@ -59,6 +63,7 @@ from stall_queue import PLAYER, StallQueue
 
 StallFilter = Callable[[Stall], bool]
 
+# The hallway of the player's floor (07A-1: every floor has its own).
 HALLWAY = "hallway"
 
 # Blocked by other NPCs for this long, an NPC may pass through NPCs (never
@@ -355,7 +360,7 @@ class NPCTrip:
             return
         # Behind someone waiting at the same door in the hallway: line up
         # instead of going through them.
-        lining_up = npc.location == HALLWAY and _standing_on_the_way_to(
+        lining_up = is_hallway(npc.location) and _standing_on_the_way_to(
             bodies, blocker, saved[-1] if saved else tuple(npc.position)
         )
         if blocker is not self.blocked_by:
@@ -493,7 +498,11 @@ class NPCTrip:
                 return
 
 class RestroomTraffic:
-    """Runs the NPC trips to and from one restroom."""
+    """Runs the NPC trips to and from one restroom.
+
+    Its NPCs come from the classrooms on the restroom's floor and walk that
+    floor's hallway (07A-1: nobody changes floors yet).
+    """
 
     def __init__(
         self,
@@ -513,6 +522,7 @@ class RestroomTraffic:
         self._ids = count(1)
         self._trips: list[NPCTrip] = []
         self._door_x = hallway_restroom_door_x(stall_manager.restroom_id)
+        self._hallway = hallway_id(floor_of(stall_manager.restroom_id))
         self._queues = {
             stall: StallQueue(stall) for stall in stall_manager.stalls.values()
         }
@@ -531,6 +541,11 @@ class RestroomTraffic:
     @property
     def restroom_id(self) -> str:
         return self._stall_manager.restroom_id
+
+    @property
+    def hallway(self) -> str:
+        """The hallway this restroom's NPCs walk."""
+        return self._hallway
 
     @property
     def trips(self) -> tuple[NPCTrip, ...]:
@@ -761,7 +776,7 @@ class RestroomTraffic:
             lane_y = _hallway_lane(self._door_x, class_x)
             out_y = _restroom_door_spot(_hallway_lane(class_x, self._door_x), coming_out=True)
             if trip.walk(dt, bodies) and self._place_if_free(
-                trip, HALLWAY, (self._door_x, out_y)
+                trip, self._hallway, (self._door_x, out_y)
             ):
                 trip.waypoints = _without_repeats([
                     (self._door_x, lane_y),
@@ -803,7 +818,7 @@ class RestroomTraffic:
 
     def _step_out_of_classroom(self, trip: NPCTrip) -> bool:
         start = (classroom_door_x(trip.class_number), HALLWAY_NPC_DOOR_Y)
-        return self._place_if_free(trip, HALLWAY, start)
+        return self._place_if_free(trip, self._hallway, start)
 
     def _head_for_a_stall(self, trip: NPCTrip, is_reserved: StallFilter) -> None:
         """Pick a stall by what can be seen from the aisle.

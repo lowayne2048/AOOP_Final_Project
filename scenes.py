@@ -21,22 +21,29 @@ from hud import (
     UrgencyHUD,
 )
 from map_data import (
+    FLOORS,
     HALLWAY_MAP,
+    HALLWAY_MAPS,
+    HOME_FLOOR,
+    RESTROOM_KINDS,
+    RESTROOM_MAPS,
     MapData,
-    MENS_RESTROOM_MAP,
     RESTROOM_VIEW_SIZE,
     SCREEN_SIZE,
-    WOMENS_RESTROOM_MAP,
     Door,
+    StairEntrance,
     classroom_spawn,
+    floor_label,
+    hallway_id,
+    restroom_id,
 )
 from map_renderer import MapRenderer
 from npc import NPC, MaleDelinquentStudent, MaleNormalStudent
-from npc_traffic import HALLWAY, RestroomTraffic
+from npc_traffic import RestroomTraffic
 from player import Player
 from stall import Availability, DoorState, LockState, ResultCode, Stall
 from stall_manager import StallManager
-from transition import FadeTransition, Transition
+from transition import FadeTransition, StairTransition, Transition
 from urgency import Activity, UrgencySystem
 
 
@@ -52,10 +59,8 @@ class GameState(Enum):
 class SceneManager:
     GAME_OVER_DURATION = 5.0
 
-    RESTROOM_MAPS = {
-        "mens": MENS_RESTROOM_MAP,
-        "womens": WOMENS_RESTROOM_MAP,
-    }
+    # Every restroom on every floor (07A-1).
+    RESTROOM_MAPS = RESTROOM_MAPS
 
     def __init__(
         self,
@@ -86,7 +91,11 @@ class SceneManager:
         self.mouse_position = (-1, -1)
         self.urgency: UrgencySystem | None = None
         self.player: Player | None = None
+        # One hallway per floor (07A-1); hallway_scene is the one on the
+        # player's floor.
+        self.hallway_scenes: dict[int, HallwayScene] = {}
         self.hallway_scene: HallwayScene | None = None
+        self.floor = HOME_FLOOR
         self.return_position: pygame.Vector2 | None = None
         # A scene change in progress; the player cannot act meanwhile.
         self.transition: Transition | None = None
@@ -194,6 +203,7 @@ class SceneManager:
         if self.attempt is not None and dt > 0:
             self.attempt.elapsed_s += dt
         previous_position = self.player.position.copy()
+        climbing = isinstance(self.transition, StairTransition)
         if self.transition is not None:
             self.transition.update(dt)
             if self.transition.done:
@@ -202,6 +212,11 @@ class SceneManager:
         distance = self.player.position.distance_to(previous_position)
         actual_speed = distance / dt if dt > 0 else 0.0
         activity = self._activity_for_speed(actual_speed)
+        if climbing:
+            # On the stairs the player climbs at walking pace, whatever the
+            # jump between floors looks like.
+            activity = Activity.STAIRS
+            actual_speed = self.urgency.settings.walking_speed
         self._update_restrooms(dt)
         self.urgency.update_values(dt, activity, actual_speed)
         if self.urgency.check_failure():
@@ -213,6 +228,7 @@ class SceneManager:
             self.transition.draw(surface)
         if self.urgency is not None:
             self.hud.draw(surface, self.urgency)
+            self.hud.draw_floor(surface, floor_label(self.floor))
         if self.state is GameState.PAUSED:
             self.pause_menu.draw(surface)
         elif self.state is GameState.RESTART_CONFIRM:
@@ -264,7 +280,11 @@ class SceneManager:
         player.classroom = f"{class_number}班"
         player.color = (55, 105, 190) if gender == "male" else (190, 75, 125)
         self.player = player
-        self.hallway_scene = HallwayScene(self, player, self.renderer)
+        self.floor = HOME_FLOOR
+        self.hallway_scenes = {
+            floor: HallwayScene(self, player, self.renderer, floor) for floor in FLOORS
+        }
+        self.hallway_scene = self.hallway_scenes[self.floor]
         self.current_scene = self.hallway_scene
         self.return_position = None
         self.transition = None
@@ -330,7 +350,9 @@ class SceneManager:
         self.failure_reason = None
         self.game_over_remaining = 0.0
         self.player = None
+        self.hallway_scenes = {}
         self.hallway_scene = None
+        self.floor = HOME_FLOOR
         self.return_position = None
         self.transition = None
         self.urgency = None
@@ -371,6 +393,25 @@ class SceneManager:
         if self.transition is None:
             self.transition = FadeTransition(self.return_to_hallway)
 
+    def walk_onto_stairs(self, entrance: StairEntrance) -> None:
+        """The player walked into a way onto the stairs."""
+        if self.transition is None:
+            self.transition = StairTransition(
+                lambda: self.change_floor(entrance),
+                floor_label(entrance.from_floor),
+                floor_label(entrance.to_floor),
+            )
+
+    def change_floor(self, entrance: StairEntrance) -> None:
+        """Arrive at the other end of the stairs."""
+        if self.player is None or entrance.to_floor not in self.hallway_scenes:
+            return
+        self.player.position.update(entrance.arrival)
+        self.floor = entrance.to_floor
+        self.hallway_scene = self.hallway_scenes[self.floor]
+        self.hallway_scene.camera.center_on(self.player.rect.centerx)
+        self.current_scene = self.hallway_scene
+
     def enter_restroom(self, door: Door) -> None:
         if self.player is None or self.hallway_scene is None:
             return
@@ -409,14 +450,21 @@ class SceneManager:
         return stall_manager
 
     def _start_npc_traffic(self) -> None:
-        for restroom_map in self.RESTROOM_MAPS.values():
-            stall_manager = self._stall_manager_for(restroom_map)
-            traffic = RestroomTraffic(
-                stall_manager,
-                Random(self.rng.randrange(2**32)),
-            )
-            traffic.populate_initial()
-            self.traffic[stall_manager.restroom_id] = traffic
+        # The player's floor first, so its NPCs draw the same random numbers
+        # as when it was the only floor.
+        floors = (HOME_FLOOR, *(floor for floor in FLOORS if floor != HOME_FLOOR))
+        for floor in floors:
+            for kind in RESTROOM_KINDS:
+                self._start_traffic_for(self.RESTROOM_MAPS[restroom_id(kind, floor)])
+
+    def _start_traffic_for(self, restroom_map: MapData) -> None:
+        stall_manager = self._stall_manager_for(restroom_map)
+        traffic = RestroomTraffic(
+            stall_manager,
+            Random(self.rng.randrange(2**32)),
+        )
+        traffic.populate_initial()
+        self.traffic[stall_manager.restroom_id] = traffic
 
     def _update_restrooms(self, dt: float) -> None:
         """Keep every restroom running, including the ones not on screen."""
@@ -475,7 +523,7 @@ class SceneManager:
         if self.player is None:
             return None
         if self.current_scene is self.hallway_scene:
-            return HALLWAY
+            return self.hallway_scene.location
         if isinstance(self.current_scene, RestroomScene):
             return self.current_scene.stall_manager.restroom_id
         return None
@@ -486,8 +534,8 @@ class SceneManager:
             trip.npc: trip for traffic in self.traffic.values() for trip in traffic.trips
         }
         maps: dict[str, GameMap] = {}
-        if self.hallway_scene is not None:
-            maps[HALLWAY] = self.hallway_scene.game_map
+        for hallway in self.hallway_scenes.values():
+            maps[hallway.location] = hallway.game_map
         for restroom_id in self.traffic:
             maps[restroom_id] = self._restroom_game_map(restroom_id)
         return Bodies(
@@ -518,6 +566,9 @@ class SceneManager:
 
     @staticmethod
     def _seed_debug_stalls(stall_manager: StallManager) -> None:
+        # Only the player's floor has debug scenarios.
+        if stall_manager.restroom_id not in ("mens", "womens"):
+            return
         if stall_manager.restroom_id == "mens":
             locked_stall = stall_manager.get_stall("mens-2")
             locked_npc = MaleNormalStudent("debug-mens-locked", "Locked occupant")
@@ -663,12 +714,20 @@ class StartScene:
 
 
 class HallwayScene:
-    def __init__(self, manager: SceneManager, player: Player, renderer: MapRenderer) -> None:
+    def __init__(
+        self,
+        manager: SceneManager,
+        player: Player,
+        renderer: MapRenderer,
+        floor: int = HOME_FLOOR,
+    ) -> None:
         self.manager = manager
         self.player = player
         self.renderer = renderer
-        self.game_map = GameMap(HALLWAY_MAP)
-        self.camera = Camera(HALLWAY_MAP.walkable_bounds[2], SCREEN_SIZE[0])
+        self.floor = floor
+        self.location = hallway_id(floor)
+        self.game_map = GameMap(HALLWAY_MAPS[floor])
+        self.camera = Camera(self.game_map.data.walkable_bounds[2], SCREEN_SIZE[0])
         self.camera.center_on(self.player.rect.centerx)
 
     def handle_event(
@@ -686,7 +745,7 @@ class HallwayScene:
                 pressed_keys,
                 self.game_map,
                 running=running,
-                obstacles=self.manager.npc_rects(HALLWAY),
+                obstacles=self.manager.npc_rects(self.location),
             )
         self.camera.follow(self.player.rect.centerx, dt)
         if self.manager.in_transition:
@@ -694,11 +753,21 @@ class HallwayScene:
         door = self.touched_door()
         if door is not None:
             self.manager.walk_into_restroom(door)
+            return
+        entrance = self.touched_stairs()
+        if entrance is not None:
+            self.manager.walk_onto_stairs(entrance)
 
     def touched_door(self) -> Door | None:
         for door in self.game_map.data.doors:
             if self.player.rect.colliderect(door.rect):
                 return door
+        return None
+
+    def touched_stairs(self) -> StairEntrance | None:
+        for entrance in self.game_map.data.stairs:
+            if self.player.rect.colliderect(entrance.rect):
+                return entrance
         return None
 
     def render(self, surface: pygame.Surface) -> None:
@@ -713,7 +782,7 @@ class HallwayScene:
     def draw_order(self) -> list:
         """Everyone in the hallway, farthest first: whoever stands lower on
         the floor is nearer the viewer and is drawn over the others."""
-        people = [*self.manager.visible_npcs(HALLWAY), self.player]
+        people = [*self.manager.visible_npcs(self.location), self.player]
         return sorted(people, key=lambda person: person.rect.bottom)
 
     def _draw_player(self, surface: pygame.Surface, offset: int) -> None:

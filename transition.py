@@ -64,3 +64,35 @@ class FadeTransition(Transition):
         overlay = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
         overlay.fill((*self.color, self.alpha))
         surface.blit(overlay, (0, 0))
+
+
+class StairTransition(FadeTransition):
+    """Taking the stairs to another floor (07A-1, a stand-in for a
+    walkable stairwell): a longer fade with the floors shown, during which
+    the player is climbing and urgency rises faster (Activity.STAIRS)."""
+
+    DURATION_S = 2.0
+
+    def __init__(
+        self,
+        on_switch: Callable[[], None],
+        from_label: str,
+        to_label: str,
+        duration_s: float | None = None,
+    ) -> None:
+        super().__init__(on_switch, duration_s)
+        self.from_label = from_label
+        self.to_label = to_label
+        self._font: pygame.font.Font | None = None
+
+    @property
+    def text(self) -> str:
+        return f"{self.from_label} -> {self.to_label}"
+
+    def draw(self, surface: pygame.Surface) -> None:
+        super().draw(surface)
+        if self._font is None:
+            self._font = pygame.font.Font(None, 48)
+        label = self._font.render(self.text, True, (235, 235, 235))
+        label.set_alpha(self.alpha)
+        surface.blit(label, label.get_rect(center=surface.get_rect().center))

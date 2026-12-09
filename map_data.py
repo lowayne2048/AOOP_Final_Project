@@ -47,6 +47,22 @@ class Door:
 
 
 @dataclass(frozen=True)
+class StairEntrance:
+    """One way onto a staircase from a hallway (07A-1): walking into
+    ``rect`` takes the player to ``to_floor``, where they appear with the
+    top-left of their body at ``arrival``."""
+
+    rect: RectData
+    from_floor: int
+    to_floor: int
+    arrival: Point
+
+    @property
+    def goes_up(self) -> bool:
+        return self.to_floor > self.from_floor
+
+
+@dataclass(frozen=True)
 class MapData:
     name: str
     background: tuple[int, int, int]
@@ -58,6 +74,8 @@ class MapData:
     stalls: tuple[StallConfig, ...] = ()
     # Who may use this restroom's stalls; None for maps that are not restrooms.
     gender: Gender | None = None
+    # Ways onto the stairs (hallways only).
+    stairs: tuple[StairEntrance, ...] = ()
 
 
 SCREEN_SIZE = (1280, 720)
@@ -224,55 +242,112 @@ def _stalls(stall_count: int) -> tuple[Fixture, ...]:
     )
 
 
-MENS_RESTROOM_MAP = MapData(
-    name="Men's restroom",
-    background=(198, 218, 228),
-    walkable_bounds=(60, 60, 680, 480),
-    walls=_restroom_walls(3),
-    fixtures=(
-        *_stalls(3),
-        Fixture("urinal", (105, 145, 38, 42), "Urinal"),
-        Fixture("urinal", (105, 220, 38, 42), "Urinal"),
-        Fixture("urinal", (105, 295, 38, 42), "Urinal"),
-        Fixture("urinal", (105, 370, 38, 42), "Urinal"),
-        Fixture("sink", (105, 445, 55, 32), "Sink"),
-        Fixture("sink", (170, 445, 55, 32), "Sink"),
-        Fixture("sink", (235, 445, 55, 32), "Sink"),
-    ),
-    doors=(Door((340, 512, 120, 28), "exterior", (458, 286), "Exit"),),
-    # The player appears here, a little above the exit (24 px clear of it).
-    # The player appears a little above the exit (24 px clear of it), to the
-    # left of the lanes so they do not stand in anyone's way.
-    spawn=(352, 464),
-    stalls=_stall_configs("mens", 3),
-    gender=Gender.MALE,
-)
+# Floors (07A-1): every floor has the same hallway, six classrooms, a men's
+# restroom at the left end, a women's at the right and two staircases. The
+# player's classroom is on HOME_FLOOR; its places keep the plain ids
+# ("hallway", "mens", "womens") and the other floors add their floor
+# ("hallway-3F", "mens-1F").
+FLOORS = (1, 2, 3)
+HOME_FLOOR = 2
+RESTROOM_KINDS = ("mens", "womens")
 
-WOMENS_RESTROOM_MAP = MapData(
-    name="Women's restroom",
-    background=(235, 211, 221),
-    walkable_bounds=(60, 60, 680, 480),
-    walls=_restroom_walls(4),
-    fixtures=(
-        *_stalls(4),
-        Fixture("sink", (105, 390, 55, 32), "Sink"),
-        Fixture("sink", (170, 390, 55, 32), "Sink"),
-        Fixture("sink", (235, 390, 55, 32), "Sink"),
-    ),
-    doors=(Door((340, 512, 120, 28), "exterior", (628, 286), "Exit"),),
-    # The player appears here, a little above the exit (24 px clear of it).
+
+def floor_label(floor: int) -> str:
+    return f"{floor}F"
+
+
+def hallway_id(floor: int) -> str:
+    return "hallway" if floor == HOME_FLOOR else f"hallway-{floor_label(floor)}"
+
+
+def restroom_id(kind: str, floor: int) -> str:
+    if kind not in RESTROOM_KINDS:
+        raise ValueError(f"Unknown restroom kind: {kind!r}")
+    return kind if floor == HOME_FLOOR else f"{kind}-{floor_label(floor)}"
+
+
+def _restroom_map(kind: str, floor: int) -> MapData:
+    room_id = restroom_id(kind, floor)
     # The player appears a little above the exit (24 px clear of it), to the
     # left of the lanes so they do not stand in anyone's way.
-    spawn=(352, 464),
-    stalls=_stall_configs("womens", 4),
-    gender=Gender.FEMALE,
-)
+    exit_spawn = (458, 286) if kind == "mens" else (628, 286)
+    exit_door = Door((340, 512, 120, 28), hallway_id(floor), exit_spawn, "Exit")
+    if kind == "mens":
+        return MapData(
+            name="Men's restroom",
+            background=(198, 218, 228),
+            walkable_bounds=(60, 60, 680, 480),
+            walls=_restroom_walls(3),
+            fixtures=(
+                *_stalls(3),
+                Fixture("urinal", (105, 145, 38, 42), "Urinal"),
+                Fixture("urinal", (105, 220, 38, 42), "Urinal"),
+                Fixture("urinal", (105, 295, 38, 42), "Urinal"),
+                Fixture("urinal", (105, 370, 38, 42), "Urinal"),
+                Fixture("sink", (105, 445, 55, 32), "Sink"),
+                Fixture("sink", (170, 445, 55, 32), "Sink"),
+                Fixture("sink", (235, 445, 55, 32), "Sink"),
+            ),
+            doors=(exit_door,),
+            spawn=(352, 464),
+            stalls=_stall_configs(room_id, 3),
+            gender=Gender.MALE,
+        )
+    return MapData(
+        name="Women's restroom",
+        background=(235, 211, 221),
+        walkable_bounds=(60, 60, 680, 480),
+        walls=_restroom_walls(4),
+        fixtures=(
+            *_stalls(4),
+            Fixture("sink", (105, 390, 55, 32), "Sink"),
+            Fixture("sink", (170, 390, 55, 32), "Sink"),
+            Fixture("sink", (235, 390, 55, 32), "Sink"),
+        ),
+        doors=(exit_door,),
+        spawn=(352, 464),
+        stalls=_stall_configs(room_id, 4),
+        gender=Gender.FEMALE,
+    )
+
+
+# Every restroom of every floor, by id.
+RESTROOM_MAPS = {
+    restroom_id(kind, floor): _restroom_map(kind, floor)
+    for floor in FLOORS
+    for kind in RESTROOM_KINDS
+}
+MENS_RESTROOM_MAP = RESTROOM_MAPS[restroom_id("mens", HOME_FLOOR)]
+WOMENS_RESTROOM_MAP = RESTROOM_MAPS[restroom_id("womens", HOME_FLOOR)]
 
 MAPS = {
     "exterior": EXTERIOR_MAP,
     "mens": MENS_RESTROOM_MAP,
     "womens": WOMENS_RESTROOM_MAP,
 }
+
+
+def restroom_kind(room_id: str) -> str:
+    """"mens" or "womens", for a restroom on any floor."""
+    kind = room_id.split("-")[0]
+    if kind not in RESTROOM_KINDS:
+        raise ValueError(f"Not a restroom: {room_id!r}")
+    return kind
+
+
+def is_hallway(location: str | None) -> bool:
+    return location is not None and location in (hallway_id(floor) for floor in FLOORS)
+
+
+def floor_of(location: str) -> int:
+    """The floor a hallway or restroom id is on."""
+    for floor in FLOORS:
+        if location == hallway_id(floor) or location in (
+            restroom_id(kind, floor) for kind in RESTROOM_KINDS
+        ):
+            return floor
+    raise ValueError(f"Unknown location: {location!r}")
+
 
 HALLWAY_WORLD_SIZE = (3200, 720)
 # The hallway floor runs from the foot of the classroom wall (drawn at
@@ -281,24 +356,81 @@ HALLWAY_FLOOR_TOP = 504
 HALLWAY_FLOOR_BOTTOM = 716
 CLASSROOM_CENTERS = tuple((number, 560 + (number - 1) * 416) for number in range(1, 7))
 STAIR_POSITIONS = (300, 2900)
+# Each staircase (drawn 92 px wide above the floor) has two ways on, side
+# by side at the foot of the wall: up on the left half, down on the right.
+# They are only a strip at the very top of the floor, so walking along the
+# hallway does not take anyone onto the stairs: the player walks up into
+# them (W). Someone arriving from another floor appears this far below the
+# way back, like leaving a restroom.
+STAIR_HALF_WIDTH = 46
+STAIR_ENTRANCE_HEIGHT = 8
+STAIR_ARRIVAL_GAP = 24
+PLAYER_SIZE = 24
 
-HALLWAY_MAP = MapData(
-    name="School hallway",
-    background=(220, 226, 232),
-    walkable_bounds=(
-        0,
-        HALLWAY_FLOOR_TOP,
-        HALLWAY_WORLD_SIZE[0],
-        HALLWAY_FLOOR_BOTTOM - HALLWAY_FLOOR_TOP,
-    ),
-    walls=(),
-    fixtures=(),
-    doors=(
-        Door((70, 510, 84, 56), "mens", MENS_RESTROOM_MAP.spawn, "Men's restroom"),
-        Door((3046, 510, 84, 56), "womens", WOMENS_RESTROOM_MAP.spawn, "Women's restroom"),
-    ),
-    spawn=(CLASSROOM_CENTERS[0][1] - 12, 526),
-)
+
+def _stair_entrance_rect(stair_x: int, *, up: bool) -> RectData:
+    left = stair_x - STAIR_HALF_WIDTH if up else stair_x + 2
+    return (left, HALLWAY_FLOOR_TOP, STAIR_HALF_WIDTH - 2, STAIR_ENTRANCE_HEIGHT)
+
+
+def _stair_arrival(stair_x: int, *, up: bool) -> Point:
+    """Top-left of the player arriving by going ``up`` (or down): just below
+    the way back down (or up) on the floor they reach."""
+    x, y, width, height = _stair_entrance_rect(stair_x, up=not up)
+    return (x + (width - PLAYER_SIZE) // 2, y + height + STAIR_ARRIVAL_GAP)
+
+
+def _stair_entrances(floor: int) -> tuple[StairEntrance, ...]:
+    entrances = []
+    for stair_x in STAIR_POSITIONS:
+        for up in (True, False):
+            to_floor = floor + 1 if up else floor - 1
+            if to_floor not in FLOORS:
+                continue
+            entrances.append(
+                StairEntrance(
+                    _stair_entrance_rect(stair_x, up=up),
+                    floor,
+                    to_floor,
+                    _stair_arrival(stair_x, up=up),
+                )
+            )
+    return tuple(entrances)
+
+
+def _hallway_map(floor: int) -> MapData:
+    return MapData(
+        name="School hallway",
+        background=(220, 226, 232),
+        walkable_bounds=(
+            0,
+            HALLWAY_FLOOR_TOP,
+            HALLWAY_WORLD_SIZE[0],
+            HALLWAY_FLOOR_BOTTOM - HALLWAY_FLOOR_TOP,
+        ),
+        walls=(),
+        fixtures=(),
+        doors=(
+            Door(
+                (70, 510, 84, 56),
+                restroom_id("mens", floor),
+                MENS_RESTROOM_MAP.spawn,
+                "Men's restroom",
+            ),
+            Door(
+                (3046, 510, 84, 56),
+                restroom_id("womens", floor),
+                WOMENS_RESTROOM_MAP.spawn,
+                "Women's restroom",
+            ),
+        ),
+        spawn=(CLASSROOM_CENTERS[0][1] - 12, 526),
+        stairs=_stair_entrances(floor),
+    )
+
+
+HALLWAY_MAPS = {floor: _hallway_map(floor) for floor in FLOORS}
+HALLWAY_MAP = HALLWAY_MAPS[HOME_FLOOR]
 
 
 # NPCs in the hallway (centre y). They step out of a classroom just below
@@ -320,11 +452,12 @@ def classroom_door_x(class_number: int) -> int:
     return CLASSROOM_CENTERS[class_number - 1][1]
 
 
-def hallway_restroom_door_x(restroom_id: str) -> int:
-    for door in HALLWAY_MAP.doors:
-        if door.destination == restroom_id:
-            return door.rect_center[0]
-    raise KeyError(f"No hallway door leads to {restroom_id!r}")
+def hallway_restroom_door_x(room_id: str) -> int:
+    for hallway in HALLWAY_MAPS.values():
+        for door in hallway.doors:
+            if door.destination == room_id:
+                return door.rect_center[0]
+    raise KeyError(f"No hallway door leads to {room_id!r}")
 
 
 def classroom_spawn(class_number: int) -> Point:
