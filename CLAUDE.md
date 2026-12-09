@@ -22,6 +22,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 8. Commit 訊息用 conventional 格式（`feat:`、`fix:`、`refactor:`、`docs:`、`test:`），結尾加：
    `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`
 9. 階段編號：如 `06C-2`，數字是 commit 邊界，`.1` 等小數是該階段的補丁。
+10. 詢問下一階段時，依 `NOTES.md` 待辦的優先級（P1→P3）列出編號選項與簡述，由使用者決定。
 
 ## 指令
 

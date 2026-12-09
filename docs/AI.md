@@ -1,3 +1,5 @@
+> 歷史紀錄，已不維護。目前的協作規則見 `CLAUDE.md`，進度與待辦見 `NOTES.md`。
+
 # AI 協作開發紀錄 — Day 1 / Day 1.5
 
 專案：等廁所模擬器（AOOP Final Project）  
