@@ -5,7 +5,7 @@ import pygame
 import pytest
 
 from game_map import GameMap
-from map_data import HALLWAY_MAP, MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP
+from map_data import HALLWAY_MAP, MENS_RESTROOM_MAP, RESTROOM_NPC_UP_X, WOMENS_RESTROOM_MAP
 from map_renderer import MapRenderer
 from npc import MaleNPC, MaleNormalStudent
 from npc_trip import TripPhase
@@ -311,6 +311,33 @@ def test_npc_pushes_a_closed_door_and_backs_off_when_someone_is_inside() -> None
     assert not stall.door.is_fully_closed  # just pushed open on the occupant
 
 
+def test_npc_cannot_see_another_npc_inside_behind_a_shut_door() -> None:
+    # 07D-2: an NPC using the stall (its trip set on it) does not show
+    # through the shut door: a newcomer tries the door before lining up.
+    world = QueueWorld(seed=2)
+    _only_stall_free(world, "mens-1")
+    stall = world.stalls.get_stall("mens-1")
+    world.traffic.place_in_stall(stall, 999.0)
+    assert stall.door.is_fully_closed
+    trip = world.send_one()
+
+    world.run_until(lambda: trip.phase is TripPhase.QUEUED, 60)
+
+    assert stall in trip.known_taken
+    assert trip.queue.stall is stall
+
+
+def test_npc_sees_someone_walking_to_a_stall() -> None:
+    world = QueueWorld(seed=2)
+    stall = world.stalls.get_stall("mens-1")
+    going = world.send_one()
+    going.stall = stall
+    going.npc.place("mens", (RESTROOM_NPC_UP_X, 300))
+    trip = world.send_one()
+
+    assert world.traffic._looks(trip, stall, lambda _: False) == "taken"
+
+
 def test_npc_finds_a_locked_door_will_not_give() -> None:
     world = QueueWorld(seed=3)
     _only_stall_free(world, "mens-2")
@@ -425,3 +452,18 @@ def test_game_tells_the_player_when_an_npc_pushes_their_door() -> None:
 
     assert "有人推開了門！" in messages
     assert manager.state is GameState.PLAYING
+
+
+def test_npc_walking_to_a_stall_thinks_again_when_someone_comes_out() -> None:
+    # 07D-2: it may walk up to a stall someone is in (it cannot see them);
+    # seeing them open the door to come out, it no longer heads for the door.
+    world = QueueWorld(seed=2)
+    stall = world.stalls.get_stall("mens-1")
+    world.traffic.place_in_stall(stall, 999.0)
+    trip = world.send_one()
+    trip.stall = stall
+    assert world.traffic._still_worth_trying(trip, lambda _: False)
+
+    stall.door.snap_open()
+
+    assert not world.traffic._still_worth_trying(trip, lambda _: False)

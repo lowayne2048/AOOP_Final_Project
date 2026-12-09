@@ -224,9 +224,11 @@ def test_npc_lines_up_when_no_stall_is_free() -> None:
     _occupy_all(world)
     trip = world.send_one()
 
-    world.run_until(lambda: trip.npc.location == "mens", 60)
+    # 07D-2: nobody inside can be seen through the shut doors, so it tries
+    # them first, and lines up only once it knows they are all taken.
+    world.run_until(lambda: trip.phase is TripPhase.QUEUED, 60)
 
-    assert trip.phase is TripPhase.QUEUED
+    assert trip.known_taken == set(world.traffic.stall_manager.stalls.values())
     assert trip.queue.position_of(trip.npc) == 0
     world.run(5)
     assert trip.npc.position == pygame.Vector2(trip.queue.spot(0))

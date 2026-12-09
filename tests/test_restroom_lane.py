@@ -994,3 +994,22 @@ def test_planning_the_way_on_starts_counting_progress_again() -> None:
     traffic._replan_after_way_round(trip)
 
     assert trip.walker.stuck_s == 0
+
+
+def test_head_of_a_line_does_not_wait_for_someone_stuck_in_the_down_lane() -> None:
+    # 07D-2: someone standing in the down lane, held up below, is not coming
+    # down past the door: the head of the line steps across.
+    traffic = _traffic()
+    stall = traffic.stall_manager.get_stall("mens-2")
+    queue = traffic.queue_for(stall)
+    door = stall.interaction_point
+    head = _new_trip(traffic, queue.spot(0), TripPhase.TO_STALL)
+    head.stall = stall
+    head.waypoints = [door]
+    stuck = _new_trip(traffic, (RESTROOM_NPC_DOWN_X, door[1] - 40), TripPhase.TO_EXIT)
+    stuck.waypoints = [RESTROOM_NPC_EXIT]
+    assert traffic._must_wait_to_cross(head)
+
+    stuck.walker.still_s = 2.0
+
+    assert not traffic._must_wait_to_cross(head)

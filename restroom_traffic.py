@@ -90,6 +90,9 @@ ROW_CROSSING_TRIES = 3
 # (in a line, or in front of a stall door) is taken to stay there: an NPC
 # starts on its way round them before it gets to them.
 SETTLED_S = 1.0
+# 07D-2: someone in the down lane who has stood still this long is stuck
+# there (held up below), not coming down: the head of a line steps across.
+STUCK_IN_LANE_S = 0.5
 
 
 @dataclass
@@ -999,12 +1002,14 @@ class RestroomTraffic:
         "unusable" (out of order, being cleaned), "taken" (someone is lined
         up, on the way in, seen inside, or the NPC found it so), "empty"
         (door open, nobody in it) or "unknown" (door shut: could be anyone).
+        07D-2: someone inside behind the shut door is not seen.
         """
         if stall.availability is not Availability.AVAILABLE:
             return "unusable"
         claimed = any(
             other is not trip
             and other.stall is stall
+            and not self._hidden_inside(other, stall)
             for other in self._trips
         )
         if (
@@ -1017,6 +1022,14 @@ class RestroomTraffic:
         if stall.door.is_fully_closed:
             return "unknown"
         return "taken" if stall.occupant is not None else "empty"
+
+    @staticmethod
+    def _hidden_inside(other: NPCTrip, stall: Stall) -> bool:
+        """Whether ``other`` is inside ``stall`` behind its shut door, out of
+        sight from the aisle (07D-2)."""
+        return stall.door.is_fully_closed and stall.is_inside(
+            tuple(other.npc.position)
+        )
 
     def _player_seen_holding(self, stall: Stall, is_reserved: StallFilter) -> bool:
         """Whether the player visibly holds the stall (not hidden inside it)."""
@@ -1034,17 +1047,14 @@ class RestroomTraffic:
 
         An NPC whose turn it is knows the stall is free and only stops if
         someone is in it after all. Others change their mind on what they
-        see: a line forming, the player standing at it, it going out of use.
+        see: a line forming, the player standing at it, it going out of use,
+        07D-2: someone coming out of it, or someone else going for it.
         """
         stall = trip.stall
         assert stall is not None
         if trip.has_turn:
             return self._still_free(stall, is_reserved)
-        return (
-            stall.availability is Availability.AVAILABLE
-            and len(self._queues[stall]) == 0
-            and not self._player_seen_holding(stall, is_reserved)
-        )
+        return self._looks(trip, stall, is_reserved) in ("empty", "unknown")
 
     def _shortest_queue(self, stalls: list[Stall]) -> StallQueue | None:
         open_queues = [
@@ -1308,7 +1318,8 @@ class RestroomTraffic:
 
     def _must_wait_to_cross(self, trip: NPCTrip) -> bool:
         """Someone about to step across to a stall door (it stands in the
-        down lane) waits while anyone coming down that lane will pass it."""
+        down lane) waits while anyone coming down that lane will pass it
+        (07D-2: walking down it, not stuck in it)."""
         npc = trip.npc
         if (
             npc.location != self.restroom_id
@@ -1325,8 +1336,11 @@ class RestroomTraffic:
             other_x, other_y = other.npc.position
             if abs(other_x - RESTROOM_NPC_DOWN_X) > RESTROOM_NPC_LANE_HALF_WIDTH:
                 continue
-            coming_down = other.phase is TripPhase.STEPPING_OUT or any(
-                y > other_y + 1 for _, y in other.waypoints
+            # 07D-2: someone stuck in the lane (held up below) is not coming.
+            stuck = other.walker.still_s >= STUCK_IN_LANE_S
+            coming_down = not stuck and (
+                other.phase is TripPhase.STEPPING_OUT
+                or any(y > other_y + 1 for _, y in other.waypoints)
             )
             if coming_down and door_y - 3 * NPC.SIZE <= other_y < door_y + NPC.SIZE:
                 return True
