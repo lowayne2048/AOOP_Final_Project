@@ -69,6 +69,11 @@ HALLWAY = "hallway"
 LINE_PASS_AFTER_S = 0.3
 SHORT_LINE = 2
 LINE_GAP_HOLD_S = 3.0
+# 07C-1.2: held up this long on the way back to its classroom, an NPC looks
+# again at which door to go in by. Held up this close to the door it goes
+# in (the doors are wide).
+DOOR_RETHINK_AFTER_S = 0.5
+CLASSROOM_DOOR_REACH = NPC.SIZE + 2
 
 
 @dataclass
@@ -562,18 +567,16 @@ class RestroomTraffic:
             self._head_for_exit(trip)
 
     def _step_to_exit(self, trip: NPCTrip, dt: float, is_reserved: StallFilter) -> None:
-        # Back in by the door met first on the way.
-        class_x = classroom_door_x(trip.class_number, self._door_x)
-        lane_y = _hallway_lane(self._door_x, class_x)
-        out_y = _restroom_door_spot(_hallway_lane(class_x, self._door_x), coming_out=True)
+        # Back in by the door met first on the way (07C-1.2: unless someone
+        # stands in its way in and nobody in the other's).
+        near_x = classroom_door_x(trip.class_number, self._door_x)
+        out_y = _restroom_door_spot(_hallway_lane(near_x, self._door_x), coming_out=True)
         if trip.walk(dt, self._bodies) and self._place_if_free(
             trip, self._hallway, (self._door_x, out_y)
         ):
-            trip.waypoints = _without_repeats([
-                (self._door_x, lane_y),
-                (class_x, lane_y),
-                (class_x, HALLWAY_NPC_DOOR_Y),
-            ])
+            trip.waypoints = self._route_to_classroom(
+                trip, self._classroom_door_back(trip, near_x)
+            )
             trip.enter(TripPhase.TO_CLASSROOM)
 
     def _step_to_classroom(
@@ -582,6 +585,13 @@ class RestroomTraffic:
         if trip.walk(dt, self._bodies) or self._at_classroom_door(trip):
             trip.npc.location = None
             self._trips.remove(trip)
+            return
+        if trip.walker.blocked_s >= DOOR_RETHINK_AFTER_S and trip.waypoints:
+            heading_x = trip.waypoints[-1][0]
+            class_x = self._classroom_door_back(trip, heading_x)
+            if class_x != heading_x:
+                trip.walker.detour.clear()
+                trip.waypoints = self._route_to_classroom(trip, class_x)
 
     @staticmethod
     def _at_classroom_door(trip: NPCTrip) -> bool:
@@ -590,7 +600,51 @@ class RestroomTraffic:
         return (
             trip.walker.blocked_s > 0
             and len(trip.waypoints) == 1
-            and trip.npc.position.distance_to(trip.waypoints[0]) <= NPC.SIZE
+            and trip.npc.position.distance_to(trip.waypoints[0])
+            <= CLASSROOM_DOOR_REACH
+        )
+
+    def _route_to_classroom(self, trip: NPCTrip, class_x: int) -> list[Point]:
+        """From where the NPC stands to the door at ``class_x``: onto the
+        lane for that way first, along it, then up to the door."""
+        x, _ = trip.npc.position
+        lane_y = _hallway_lane(x, class_x)
+        return _without_repeats([
+            (x, lane_y),
+            (class_x, lane_y),
+            (class_x, HALLWAY_NPC_DOOR_Y),
+        ])
+
+    def _classroom_door_back(self, trip: NPCTrip, heading_x: int) -> int:
+        """The classroom door to go back in by (07C-1.2): the one at
+        ``heading_x``, or the other one when someone stands in the way in
+        to this one and nobody in the other's. With both taken it keeps to
+        the one it was heading for and waits."""
+        other_x = next(
+            x for x in classroom_doors_x(trip.class_number) if x != heading_x
+        )
+        if self._classroom_door_taken(
+            trip, heading_x, from_x=self._door_x
+        ) and not self._classroom_door_taken(
+            trip, other_x, from_x=trip.npc.position.x
+        ):
+            return other_x
+        return heading_x
+
+    def _classroom_door_taken(
+        self, trip: NPCTrip, class_x: int, *, from_x: float
+    ) -> bool:
+        """Whether the player or a standing NPC is in the way in to the door
+        at ``class_x`` for someone coming from ``from_x``: in the doorway or
+        on the lane right below it, where they would turn in."""
+        if self._bodies is None:
+            return False
+        lane_y = _hallway_lane(from_x, class_x)
+        return any(
+            self._bodies.someone_still_in(
+                self._hallway, _body_at(point), exclude=trip.npc
+            )
+            for point in ((class_x, lane_y), (class_x, HALLWAY_NPC_DOOR_Y))
         )
 
     def _set_off(self) -> NPCTrip:

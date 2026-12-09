@@ -200,5 +200,26 @@ class Bodies:
             for other in self._npcs
         )
 
+    def someone_still_in(
+        self,
+        location: str,
+        rect: pygame.Rect,
+        *,
+        exclude: NPC | None = None,
+    ) -> bool:
+        """Whether the player or an NPC standing still (other than
+        ``exclude``) is in ``rect`` at ``location`` (07C-1.2): someone
+        walking by is not in the way for long."""
+        player = self.player_rect_at(location)
+        if player is not None and rect.colliderect(player):
+            return True
+        return any(
+            other is not exclude
+            and other.location == location
+            and rect.colliderect(other.rect)
+            and self.velocity_of(other).length_squared() < 1
+            for other in self._npcs
+        )
+
 
 __all__ = ["Bodies", "Blocker", "PLAYER"]

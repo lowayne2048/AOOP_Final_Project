@@ -469,6 +469,123 @@ def test_npc_steps_out_by_the_other_door_when_one_is_taken() -> None:
     assert lane_y in (HALLWAY_NPC_WESTBOUND_Y, HALLWAY_NPC_EASTBOUND_Y)
 
 
+# --- 07C-1.2: back in by the other door when one is blocked ----------------
+
+
+def _coming_back(seed: int = 2):
+    """An NPC just out of the men's room on its way back to class, with the
+    player somewhere out of the way: (traffic, trip, player, bodies, near
+    door x, other door x, lane y)."""
+    traffic = _traffic(seed=seed)
+    trip = traffic._set_off()
+    trip.npc.place("mens", RESTROOM_NPC_EXIT)
+    trip.waypoints = []
+    trip.enter(TripPhase.TO_EXIT)
+    restroom_x = hallway_restroom_door_x("mens")
+    near_x = classroom_door_x(trip.class_number, restroom_x)
+    other_x = next(x for x in classroom_doors_x(trip.class_number) if x != near_x)
+    lane_y = (
+        HALLWAY_NPC_WESTBOUND_Y if near_x < restroom_x else HALLWAY_NPC_EASTBOUND_Y
+    )
+    player = _player_at((1600, 700))
+    bodies = Bodies(
+        traffic.npcs,
+        HALLWAY,
+        lambda: player.rect,
+        lambda npc: next((t.walker for t in traffic.trips if t.npc is npc), None),
+        {HALLWAY: GameMap(HALLWAY_MAP), "mens": GameMap(MAPS["mens"])},
+    )
+    return traffic, trip, player, bodies, near_x, other_x, lane_y
+
+
+def _walk_into_class(traffic, trip, player, bodies, frames: int = 60 * 30):
+    """Run the traffic until the NPC is back in class; where it went in.
+    Nobody overlaps the player or passes through anyone on the way."""
+    last = pygame.Vector2(trip.npc.position)
+    for _ in range(frames):
+        traffic.update(1 / 60, bodies=bodies)
+        if trip not in traffic.trips:
+            return last
+        last = pygame.Vector2(trip.npc.position)
+        assert not trip.npc.rect.colliderect(player.rect)
+    assert traffic.pass_throughs == 0
+    raise AssertionError(f"still on its way back at {trip.npc.position}")
+
+
+def test_npc_goes_in_by_the_other_door_while_the_player_stands_in_the_doorway() -> None:
+    traffic, trip, player, bodies, near_x, other_x, _ = _coming_back()
+    player.position.update(near_x - 12, HALLWAY_NPC_DOOR_Y - 12)
+
+    went_in = _walk_into_class(traffic, trip, player, bodies)
+
+    assert went_in.x == pytest.approx(other_x, abs=NPC.SIZE)
+    assert traffic.pass_throughs == 0
+
+
+def test_npc_goes_in_by_the_other_door_while_the_player_stands_below_the_door() -> None:
+    # The player stands right where the NPC would turn off its lane.
+    traffic, trip, player, bodies, near_x, other_x, lane_y = _coming_back()
+    player.position.update(near_x - 12, lane_y - 12)
+
+    went_in = _walk_into_class(traffic, trip, player, bodies)
+
+    assert went_in.x == pytest.approx(other_x, abs=NPC.SIZE)
+    assert traffic.pass_throughs == 0
+
+
+def test_npc_turns_for_the_other_door_when_the_player_steps_below_its_door() -> None:
+    # The player steps in its way only after it has set off for the near
+    # door: held up there for a moment, it goes on to the other one.
+    traffic, trip, player, bodies, near_x, other_x, lane_y = _coming_back()
+    traffic.update(1 / 60, bodies=bodies)
+    assert trip.waypoints[-1] == (near_x, HALLWAY_NPC_DOOR_Y)
+    while abs(trip.npc.position.x - near_x) > 150:
+        traffic.update(1 / 60, bodies=bodies)
+    player.position.update(near_x - 12, lane_y - 12)
+
+    went_in = _walk_into_class(traffic, trip, player, bodies)
+
+    assert went_in.x == pytest.approx(other_x, abs=NPC.SIZE)
+
+
+def test_npc_held_up_just_short_of_its_door_goes_in() -> None:
+    # The player steps into the doorway once the NPC is on its way up to
+    # it: stopped 25 px short (a body's width, rounded), it is close enough.
+    traffic, trip, player, bodies, near_x, _, _ = _coming_back()
+    traffic.update(1 / 60, bodies=bodies)
+    trip.npc.position.update(near_x, HALLWAY_NPC_DOOR_Y + NPC.SIZE + 1)
+    trip.waypoints = [(near_x, HALLWAY_NPC_DOOR_Y)]
+    player.position.update(near_x - 12, HALLWAY_NPC_DOOR_Y - 12)
+
+    went_in = _walk_into_class(traffic, trip, player, bodies, frames=20)
+
+    assert went_in.x == pytest.approx(near_x, abs=1)
+
+
+def test_npc_keeps_to_its_door_while_both_are_blocked() -> None:
+    traffic, trip, player, bodies, near_x, other_x, lane_y = _coming_back()
+    player.position.update(near_x - 12, lane_y - 12)
+    standing = _npc(HALLWAY, (other_x, HALLWAY_NPC_DOOR_Y))
+    bodies.include(standing)
+
+    traffic.update(1 / 60, bodies=bodies)
+
+    assert trip.phase is TripPhase.TO_CLASSROOM
+    assert trip.waypoints[-1] == (near_x, HALLWAY_NPC_DOOR_Y)
+
+
+def test_someone_walking_by_is_not_standing_in_the_way() -> None:
+    walker = _npc(HALLWAY, (500, HALLWAY_NPC_WESTBOUND_Y))
+    trip = _trip(walker, [(300, HALLWAY_NPC_WESTBOUND_Y)])
+    bodies = Bodies([walker], walker_of={walker: trip.walker}.get)
+    rect = walker.rect.copy()
+
+    assert bodies.someone_still_in(HALLWAY, rect)
+    assert not bodies.someone_still_in(HALLWAY, rect, exclude=walker)
+    trip.walker.velocity = pygame.Vector2(-150, 0)
+    assert not bodies.someone_still_in(HALLWAY, rect)
+
+
 def test_npc_coming_out_waits_while_the_hallway_door_spot_is_taken() -> None:
     traffic = _traffic()
     trip = traffic._set_off()
