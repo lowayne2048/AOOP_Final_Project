@@ -362,6 +362,11 @@ HALLWAY_WORLD_SIZE = (3200, 720)
 HALLWAY_FLOOR_TOP = 504
 HALLWAY_FLOOR_BOTTOM = 716
 CLASSROOM_CENTERS = tuple((number, 560 + (number - 1) * 416) for number in range(1, 7))
+# 07C-1: every classroom has two doors, this far either side of its centre:
+# the front door on the left, the back door on the right (which is which
+# does not matter to the game yet).
+CLASSROOM_DOOR_OFFSET = 120
+CLASSROOM_DOOR_WIDTH = 72
 STAIR_POSITIONS = (300, 2900)
 # Each staircase (drawn 92 px wide above the floor) has two ways on, side
 # by side at the foot of the wall: up on the left half, down on the right.
@@ -454,8 +459,17 @@ HALLWAY_NPC_RESTROOM_UPPER_Y = HALLWAY_NPC_WESTBOUND_Y
 HALLWAY_NPC_RESTROOM_LOWER_Y = 566
 
 
-def classroom_door_x(class_number: int) -> int:
-    return CLASSROOM_CENTERS[class_number - 1][1]
+def classroom_doors_x(class_number: int) -> tuple[int, int]:
+    """Centres of a classroom's front (left) and back (right) doors."""
+    center_x = CLASSROOM_CENTERS[class_number - 1][1]
+    return (center_x - CLASSROOM_DOOR_OFFSET, center_x + CLASSROOM_DOOR_OFFSET)
+
+
+def classroom_door_x(class_number: int, toward_x: float) -> int:
+    """The door of a classroom nearer to ``toward_x`` (the front door when
+    both are as near)."""
+    front, back = classroom_doors_x(class_number)
+    return back if abs(back - toward_x) < abs(front - toward_x) else front
 
 
 def hallway_restroom_door_x(room_id: str) -> int:
@@ -467,5 +481,6 @@ def hallway_restroom_door_x(room_id: str) -> int:
 
 
 def classroom_spawn(class_number: int) -> Point:
-    center_x = CLASSROOM_CENTERS[class_number - 1][1]
-    return (center_x - 12, 526)
+    """Where the player starts: just out of the back door (07C-1)."""
+    back_x = classroom_doors_x(class_number)[1]
+    return (back_x - 12, 526)

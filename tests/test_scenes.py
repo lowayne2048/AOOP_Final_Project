@@ -65,11 +65,12 @@ def test_classroom_spawn_positions_match_selected_classes() -> None:
 
     manager.start_game("male")
     assert manager.player is not None
-    assert manager.player.position.x == 1796
+    # 07C-1: out of the back door (the right one).
+    assert manager.player.position.x == 1916
 
     manager.start_game("female")
     assert manager.player is not None
-    assert manager.player.position.x == 1380
+    assert manager.player.position.x == 1500
 
 
 def test_camera_stays_inside_world_at_both_ends() -> None:
@@ -471,9 +472,9 @@ def test_retry_preserves_character_class_and_failures_but_resets_attempt() -> No
     assert manager.hallway_scene is not original_hallway
     assert manager.player is not None
     assert manager.player.class_number == 4
-    assert manager.player.position.x == 1796
+    assert manager.player.position.x == 1916
     assert manager.hallway_scene is not None
-    assert manager.hallway_scene.camera.x == 1168
+    assert manager.hallway_scene.camera.x == 1288
     assert manager.urgency is not original_urgency
     assert manager.urgency is not None
     assert manager.urgency.base_urgency == 30

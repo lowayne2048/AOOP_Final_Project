@@ -112,8 +112,9 @@ def test_npc_sets_off_from_a_classroom_door_towards_its_restroom(restroom_id: st
     assert npc.location == HALLWAY
     # 06C-1: out of the classroom door first, then along a lane; 06C-3:
     # the lane for the way it walks (upper going left, lower going right).
-    start_x = classroom_door_x(trip.class_number)
+    # 07C-1: by the classroom door nearer the restroom.
     door_x = hallway_restroom_door_x(restroom_id)
+    start_x = classroom_door_x(trip.class_number, door_x)
     lane_y = HALLWAY_NPC_WESTBOUND_Y if door_x < start_x else HALLWAY_NPC_EASTBOUND_Y
     assert npc.position.x == start_x
     assert npc.position.y == HALLWAY_NPC_DOOR_Y
@@ -178,7 +179,9 @@ def test_full_trip_to_every_stall_stays_clear_of_walls_and_doors(
 
     assert phases == FULL_TRIP
     assert npc.location is None
-    assert npc.position.x == classroom_door_x(trip.class_number)
+    assert npc.position.x == classroom_door_x(
+        trip.class_number, hallway_restroom_door_x(restroom_id)
+    )
     assert stall.occupant is None
     assert npc.current_stall is None
     world.run(3)

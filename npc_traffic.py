@@ -17,6 +17,7 @@ screen.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from enum import Enum, auto
@@ -43,6 +44,7 @@ from map_data import (
     STALL_QUEUE_APPROACH_OFFSET,
     Point,
     classroom_door_x,
+    classroom_doors_x,
     floor_of,
     hallway_id,
     hallway_restroom_door_x,
@@ -70,6 +72,9 @@ HALLWAY = "hallway"
 # Blocked by other NPCs for this long, an NPC may pass through NPCs (never
 # the player) until it is clear of them: the way out of a jam.
 PASS_THROUGH_AFTER_S = 1.5
+# 07C-1.1: stopped by the player this recently, an NPC still counts as held
+# up by them.
+PLAYER_HOLD_MEMORY_S = 0.5
 # Blocked by the player for this long, an NPC asks them to step aside.
 EXCUSE_AFTER_S = 1.0
 # Task 06C-3: how far ahead an NPC looks for someone in its way (three
@@ -101,13 +106,19 @@ def _standing_on_the_way_to(bodies: Bodies, blocker: object, end: Point) -> bool
 def held_up_by_player(blocker: object, bodies: Bodies) -> bool:
     """Whether ``blocker`` is stuck behind the player, directly or behind
     others who are (07A-2.1). Passing through it would only end up stuck
-    on the player too, inside it; better to wait behind it."""
+    on the player too, inside it; better to wait behind it.
+
+    07C-1.1: someone the player stopped a moment ago still counts, so one
+    trying to get round the player (and bumping into the one behind it in
+    between) does not flicker in and out of it."""
     seen: set[int] = set()
     while blocker is not None and id(blocker) not in seen:
         if blocker is PLAYER:
             return True
         seen.add(id(blocker))
         trip = bodies.trip_of(blocker)
+        if getattr(trip, "since_player_s", math.inf) <= PLAYER_HOLD_MEMORY_S:
+            return True
         blocker = getattr(trip, "blocked_by", None)
     return False
 
@@ -350,6 +361,8 @@ class NPCTrip:
         # 07A-2.1: how long it has been stuck in a jam of NPCs alone; time
         # spent behind someone the player holds up does not count.
         self.jammed_s = 0.0
+        # 07C-1.1: seconds since the player last stopped it.
+        self.since_player_s = math.inf
         # Passing through other NPCs to get out of a jam.
         self.passing_through = False
         self.pass_throughs = 0
@@ -429,6 +442,7 @@ class NPCTrip:
             self._plan_detour(targets, bodies)
         elif not may_detour:
             self.detour.clear()
+        self.since_player_s += dt
         start = npc.position.copy()
         previous = npc.rect
         saved = list(targets)
@@ -471,6 +485,8 @@ class NPCTrip:
             self.excused = False
         self.blocked_s += dt
         self.blocked_by = blocker
+        if blocker is PLAYER:
+            self.since_player_s = 0.0
         if blocker is PLAYER or held_up_by_player(blocker, bodies):
             self.jammed_s = 0.0
         else:
@@ -888,7 +904,8 @@ class RestroomTraffic:
                 self._vacate(trip)
                 self._head_for_exit(trip)
         elif phase is TripPhase.TO_EXIT:
-            class_x = classroom_door_x(trip.class_number)
+            # Back in by the door met first on the way.
+            class_x = classroom_door_x(trip.class_number, self._door_x)
             lane_y = _hallway_lane(self._door_x, class_x)
             out_y = _restroom_door_spot(_hallway_lane(class_x, self._door_x), coming_out=True)
             if trip.walk(dt, bodies) and self._place_if_free(
@@ -922,19 +939,33 @@ class RestroomTraffic:
         until then it is still in the classroom (no location).
         """
         trip = self._new_trip()
-        class_x = classroom_door_x(trip.class_number)
+        trip.waypoints = self._route_from_classroom(
+            classroom_door_x(trip.class_number, self._door_x)
+        )
+        self._step_out_of_classroom(trip)
+        return trip
+
+    def _route_from_classroom(self, class_x: int) -> list[Point]:
         lane_y = _hallway_lane(class_x, self._door_x)
-        trip.waypoints = _without_repeats([
+        return _without_repeats([
             (class_x, lane_y),
             (self._door_x, lane_y),
             (self._door_x, _restroom_door_spot(lane_y, coming_out=False)),
         ])
-        self._step_out_of_classroom(trip)
-        return trip
 
     def _step_out_of_classroom(self, trip: NPCTrip) -> bool:
-        start = (classroom_door_x(trip.class_number), HALLWAY_NPC_DOOR_Y)
-        return self._place_if_free(trip, self._hallway, start)
+        """Out by the door nearer the restroom, or by the other one when
+        someone stands in that doorway (07C-1); with both taken, stay in
+        the classroom for now."""
+        doors = sorted(
+            classroom_doors_x(trip.class_number),
+            key=lambda x: abs(x - self._door_x),
+        )
+        for class_x in doors:
+            if self._place_if_free(trip, self._hallway, (class_x, HALLWAY_NPC_DOOR_Y)):
+                trip.waypoints = self._route_from_classroom(class_x)
+                return True
+        return False
 
     def _head_for_a_stall(self, trip: NPCTrip, is_reserved: StallFilter) -> None:
         """Pick a stall by what can be seen from the aisle.

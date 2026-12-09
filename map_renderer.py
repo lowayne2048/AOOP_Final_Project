@@ -5,6 +5,8 @@ import pygame
 from game_map import GameMap
 from map_data import (
     CLASSROOM_CENTERS,
+    CLASSROOM_DOOR_OFFSET,
+    CLASSROOM_DOOR_WIDTH,
     HALLWAY_FLOOR_TOP,
     HALLWAY_WORLD_SIZE,
     STAIR_HALF_WIDTH,
@@ -100,9 +102,15 @@ class MapRenderer:
             room = pygame.Rect(x, 170, 340, 300)
             pygame.draw.rect(surface, (224, 222, 207), room)
             pygame.draw.rect(surface, (75, 82, 90), room, 4)
-            door = pygame.Rect(round(center_x - 36 - camera_x), 420, 72, 80)
-            pygame.draw.rect(surface, (142, 106, 75), door)
-            pygame.draw.rect(surface, (75, 82, 90), door, 3)
+            for offset in (-CLASSROOM_DOOR_OFFSET, CLASSROOM_DOOR_OFFSET):
+                door = pygame.Rect(
+                    round(center_x + offset - CLASSROOM_DOOR_WIDTH // 2 - camera_x),
+                    420,
+                    CLASSROOM_DOOR_WIDTH,
+                    80,
+                )
+                pygame.draw.rect(surface, (142, 106, 75), door)
+                pygame.draw.rect(surface, (75, 82, 90), door, 3)
             self._text(surface, f"Class {number}", (round(center_x - camera_x), 250), (35, 40, 45))
 
         for x in STAIR_POSITIONS:

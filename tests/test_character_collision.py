@@ -18,6 +18,7 @@ from map_data import (
     RESTROOM_NPC_ENTRY,
     RESTROOM_NPC_EXIT,
     classroom_door_x,
+    classroom_doors_x,
     hallway_restroom_door_x,
 )
 from map_renderer import MapRenderer
@@ -30,6 +31,7 @@ from npc_traffic import (
     EXCUSE_AFTER_S,
     HALLWAY,
     PASS_THROUGH_AFTER_S,
+    PLAYER_HOLD_MEMORY_S,
     NPCTrip,
     RestroomTraffic,
     TrafficSettings,
@@ -268,6 +270,26 @@ def test_npc_behind_someone_the_player_holds_up_waits_instead_of_passing() -> No
     assert npc.position.y < 300
 
 
+def test_npc_the_player_stopped_a_moment_ago_still_counts_as_held_up() -> None:
+    # 07C-1.1: one trying to get round the player bumps into the one behind
+    # it now and then; it still counts as held up by the player.
+    ahead = _npc("mens", (400, 300))
+    behind = _npc("mens", (400, 340))
+    ahead_trip = _trip(ahead, [(400, 100)])
+    behind_trip = _trip(behind, [(400, 100)])
+    trips = {ahead: ahead_trip, behind: behind_trip}
+    bodies = Bodies([ahead, behind], None, None, trips.get)
+    ahead_trip.blocked_by = behind
+    behind_trip.blocked_by = ahead
+
+    ahead_trip.since_player_s = PLAYER_HOLD_MEMORY_S / 2
+    assert held_up_by_player(ahead, bodies)
+
+    ahead_trip.since_player_s = PLAYER_HOLD_MEMORY_S * 2
+    # Stuck on each other alone: a jam of NPCs, not the player's doing.
+    assert not held_up_by_player(ahead, bodies)
+
+
 def test_npc_behind_an_npc_jam_still_passes_through() -> None:
     # Only a jam the player causes is waited out; NPCs stuck on each other
     # keep their way out.
@@ -354,7 +376,7 @@ def test_hallway_npcs_use_one_lane_each_way() -> None:
         TrafficSettings(arrival_interval_s=(999.0, 999.0)),
     )
     trip = traffic._set_off()
-    class_x = classroom_door_x(trip.class_number)
+    class_x = classroom_door_x(trip.class_number, hallway_restroom_door_x("mens"))
     assert trip.npc.position == pygame.Vector2(class_x, HALLWAY_NPC_DOOR_Y)
     assert trip.waypoints[-1] == (hallway_restroom_door_x("mens"), HALLWAY_NPC_WESTBOUND_Y)
 
@@ -401,12 +423,17 @@ def test_npc_waits_at_the_restroom_door_until_the_entry_is_free() -> None:
     assert trip.npc.location == "mens"
 
 
-def test_npc_waits_in_the_classroom_while_its_doorway_is_taken() -> None:
+def test_npc_waits_in_the_classroom_while_its_doorways_are_taken() -> None:
+    # 07C-1: with both doors taken (the nearer one by the player, the other
+    # by an NPC) it stays in the classroom.
     traffic = _traffic()
     first = traffic._set_off()
-    door = (classroom_door_x(first.class_number), HALLWAY_NPC_DOOR_Y)
+    near_x = classroom_door_x(first.class_number, hallway_restroom_door_x("mens"))
+    other_x = next(x for x in classroom_doors_x(first.class_number) if x != near_x)
+    door = (near_x, HALLWAY_NPC_DOOR_Y)
     player = _player_at(door)
-    bodies = _bodies(traffic.npcs, player, HALLWAY)
+    standing = _npc(HALLWAY, (other_x, HALLWAY_NPC_DOOR_Y))
+    bodies = _bodies([*traffic.npcs, standing], player, HALLWAY)
     first.npc.location = None
     first.npc.position.update(0, 0)
 
@@ -417,6 +444,27 @@ def test_npc_waits_in_the_classroom_while_its_doorway_is_taken() -> None:
     traffic.update(1 / 60, bodies=bodies)
     assert first.npc.location == HALLWAY
     assert first.npc.position == pygame.Vector2(door)
+
+
+def test_npc_steps_out_by_the_other_door_when_one_is_taken() -> None:
+    traffic = _traffic()
+    first = traffic._set_off()
+    restroom_x = hallway_restroom_door_x("mens")
+    near_x = classroom_door_x(first.class_number, restroom_x)
+    other_x = next(x for x in classroom_doors_x(first.class_number) if x != near_x)
+    player = _player_at((near_x, HALLWAY_NPC_DOOR_Y))
+    bodies = _bodies(traffic.npcs, player, HALLWAY)
+    first.npc.location = None
+    first.npc.position.update(0, 0)
+
+    traffic.update(1 / 60, bodies=bodies)
+
+    assert first.npc.location == HALLWAY
+    assert first.npc.position.x == pytest.approx(other_x, abs=4)
+    # And on towards the restroom from there.
+    lane_y = first.waypoints[0][1]
+    assert first.waypoints[0][0] == other_x
+    assert lane_y in (HALLWAY_NPC_WESTBOUND_Y, HALLWAY_NPC_EASTBOUND_Y)
 
 
 def test_npc_coming_out_waits_while_the_hallway_door_spot_is_taken() -> None:
