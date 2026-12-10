@@ -1,6 +1,6 @@
 # 開發進度與待辦
 
-最後更新：2026-12-11（R1d-2b，待人工驗收）。新對話先讀本檔與 `CLAUDE.md`，再依使用者指示決定下一階段。詢問下一階段時，依下方「待辦」的優先級列出選項。
+最後更新：2026-12-11（R1d-2b 完成，下一步 R1d-3）。新對話先讀本檔與 `CLAUDE.md`，再依使用者指示決定下一階段。詢問下一階段時，依下方「待辦」的優先級列出選項。
 
 ## 下一步（使用者已確認的順序）
 
@@ -12,7 +12,7 @@
 4. **R1c**（完成，人工驗收通過）左鍵拖曳與方向鍵轉向、WASD 相對移動、場景抵達朝向、視窗 16:9、廁所可跑；R1c.1 預設視角 80°、水平線 42%。
 5. **R1d** 男廁布局原型（不覆蓋正式 `map_data.py`），拆成三步：
    - **R1d-1、R1d-1.1**（完成，人工驗收通過）、**R1d-1.2～R1d-1.4**（完成，人工驗收通過）V1～V5 靜態原型，`main.py --layout 名稱`，說明與比較見 `docs/R1D_LAYOUTS.md`。**使用者選定 V5**（2026-12-11）；V1～V4 保留在 `layout_prototypes.py` 與 `--layout`，不刪。
-   - **R1d-2** 純重構：把 NPC 系統用到的廁所座標整理成布局物件，現有廁所行為完全不變（新舊對照逐幀相同、RNG 不變）。全部用地圖座標，不建場景專屬座標框；方向跟著每個設施（隊伍、走道、出口）；整間可平移（`translated`），將來直接放進大地圖。拆成 **R1d-2a**（`restroom_layout.py`、`MapData.npc_layout`、`stall_queue.py`、`scenarios.py`、除錯走道）與 **R1d-2b**（`restroom_traffic.py`）。R1d-2a 完成（人工驗收通過）；R1d-2b 完成，待人工驗收。
+   - **R1d-2** 純重構：把 NPC 系統用到的廁所座標整理成布局物件，現有廁所行為完全不變（新舊對照逐幀相同、RNG 不變）。全部用地圖座標，不建場景專屬座標框；方向跟著每個設施（隊伍、走道、出口）；整間可平移（`translated`），將來直接放進大地圖。拆成 **R1d-2a**（`restroom_layout.py`、`MapData.npc_layout`、`stall_queue.py`、`scenarios.py`、除錯走道）與 **R1d-2b**（`restroom_traffic.py`）。R1d-2a 完成（人工驗收通過）；R1d-2b 完成（人工驗收通過）。
    - **R1d-3** 讓 V5 跑 NPC（路線、隊伍方向、出入口），新舊布局用同一腳本比較；正式取代現有廁所要等數據出來、使用者確認。
 6. **R2a** NPC Billboard、距離縮放、遮擋 → **R2b** NPC 面向、走路與站立。
 7. **人工試玩檢查點**：使用者決定是否繼續 R3。
@@ -55,7 +55,7 @@
 | 07C-1.2 | 53b6e07 | 回教室時，先遇到的門入口（門口那一格或門正下方的轉角點）有玩家或站著不動的 NPC、另一扇沒人擋，就改走另一扇（走出廁所時、途中被擋 0.5 秒時判斷）；被擋在門前 26 px 內直接進教室。2F、16 個玩家位置 × 6 種子：卡超過 5 秒 211 → 147 次（門口那一格 33 → 0）、回到教室 1073 → 1131 人，重疊與穿過不變 |
 | 07C-2 | — | NPC 太近時減速：試做後撤回，延到 07B（見 P3-2） |
 | 07C-3 | ce357b6 | 玩家撞到 NPC：台詞、暫時性便意 +3%／+6%（跑）、踉蹌 0.3 秒；每個 NPC 冷卻 1.5 秒 |
-| R1d-2b | — | `restroom_traffic.py` 的廁所幾何全部改從布局物件讀（`self._ways` = `map.npc_layout`、`queue.line`），不再 import `RESTROOM_NPC_*`、`STALL_QUEUE_*`、`STALL_WALL_*`；判斷都用原始投影比較（只換號或換軸，浮點精確）。`RestroomTraffic(..., layout=)`（省略時依廁所 ID 查 `RESTROOM_MAPS`）；`restroom_layout` 加 `compose`、`QueueLine.point`、`front_thickness`、`Lane.depth`／`side_of`／`at_depth`／`level_with`、`RestroomLayout.lanes_side`／`exit_direction`／`exit_point`，`dot` 改成按軸取值；`MapData`、`StallConfig`、`Fixture`、`Door`、`StairEntrance` 加 `translated`（門的 `spawn`、樓梯的 `arrival` 屬於目的地，不動）。新測試 `tests/test_restroom_translation.py`：廁所平移 (1000, 700) 後 NPC 逐幀相同（男廁、女廁、3F 男廁，含玩家站在隔間門前與從洗手台離開）。新舊對照（同 R1d-2a 腳本）32/32 逐幀相同、RNG 相同；重疊 8、穿過 2、回到教室 3051、卡超過 5 秒 14 |
+| R1d-2b | `e4d1e76` | `restroom_traffic.py` 的廁所幾何全部改從布局物件讀（`self._ways` = `map.npc_layout`、`queue.line`），不再 import `RESTROOM_NPC_*`、`STALL_QUEUE_*`、`STALL_WALL_*`；判斷都用原始投影比較（只換號或換軸，浮點精確）。`RestroomTraffic(..., layout=)`（省略時依廁所 ID 查 `RESTROOM_MAPS`）；`restroom_layout` 加 `compose`、`QueueLine.point`、`front_thickness`、`Lane.depth`／`side_of`／`at_depth`／`level_with`、`RestroomLayout.lanes_side`／`exit_direction`／`exit_point`，`dot` 改成按軸取值；`MapData`、`StallConfig`、`Fixture`、`Door`、`StairEntrance` 加 `translated`（門的 `spawn`、樓梯的 `arrival` 屬於目的地，不動）。新測試 `tests/test_restroom_translation.py`：廁所平移 (1000, 700) 後 NPC 逐幀相同（男廁、女廁、3F 男廁，含玩家站在隔間門前與從洗手台離開）。新舊對照（同 R1d-2a 腳本）32/32 逐幀相同、RNG 相同；重疊 8、穿過 2、回到教室 3051、卡超過 5 秒 14 |
 | R1d-2a | 8eb9af6 | `restroom_layout.py`（`QueueLine`、`Lane`、`RestroomLayout`，地圖座標、方向跟著設施、`translated`）；`StallConfig.queue`、`MapData.npc_layout`；`StallQueue`、`scenarios.py`、除錯走道改從布局物件讀。新舊對照（全遊戲、8 種子 × 4 玩家位置、200 秒、便意凍結）32/32 逐幀相同、RNG 相同；重疊 8、穿過 2、回到教室 3051、卡超過 5 秒 14，前後一樣。V5 方向的隊伍站位與原型一致 |
 | R1d-1.4 | 8f66928 | 原型裡玩家身體改成人的比例並隨朝向轉 90°（`Player.set_body`／`turn_body`；男 0.5 × 0.26 m、女 0.4 × 0.28 m；10° 緩衝；轉了會卡就先不轉），離開原型恢復 24 px 正方形；馬桶改成落地含水箱 0.7 m；隔間深改為 1.74 m（男女一致，女生最小 1.72 m 再多 2 cm）；房間 V1 7.9 × 7.3、V2 6.3 × 7.5、V3 7.9 × 7.1、V4 7.5 × 7.5、V5 7.5 × 8.7 m |
 | R1d-1.3 | 8f66928 | 原型隔間加寬到 1.22 m、加深到 1.84 m（站在馬桶前不擋往內關的門的最小縱深 1.82 m 再多 2 cm）、馬桶置中，使用位置改在馬桶正前方；房間跟著變大（V1 8.0 × 7.3、V2 6.3 × 7.6、V3 8.0 × 7.1、V4 7.5 × 7.6、V5 7.5 × 8.8 m）；正式廁所不變 |
