@@ -15,6 +15,7 @@ from game_session import Attempt, CharacterSession, FailureReason
 from game_map import GameMap
 from render_geometry import cast_ray
 from layout_prototypes import RUN_SPEED as LAYOUT_RUN_SPEED
+from layout_prototypes import BODIES as LAYOUT_BODIES
 from layout_prototypes import WALK_SPEED as LAYOUT_WALK_SPEED
 from layout_prototypes import LayoutPrototype
 from hud import (
@@ -550,12 +551,16 @@ class SceneManager:
         # A layout prototype has its own entrance (the hallway door's spawn
         # is the real restroom's).
         spawn = restroom_map.spawn if self.is_layout_room(door.destination) else door.spawn
+        self.player.set_body(None)  # spawns are for the square body
         self.player.position.update(spawn)
         if self.is_layout_room(door.destination):
             # R1d-1.1: real walking and running speeds in a prototype only.
             self._speeds_outside = (self.player.speed, self.player.run_speed)
             self.player.speed, self.player.run_speed = LAYOUT_WALK_SPEED, LAYOUT_RUN_SPEED
         self.player.yaw_deg = door.arrival_yaw_deg
+        if self.is_layout_room(door.destination):
+            # R1d-1.4: and a body the shape of a person.
+            self.player.set_body(LAYOUT_BODIES[self.player.gender or "male"])
         stall_manager = self._stall_manager_for(restroom_map)
         self.current_scene = RestroomScene(
             self,
@@ -574,6 +579,7 @@ class SceneManager:
         if self._speeds_outside is not None:
             self.player.speed, self.player.run_speed = self._speeds_outside
             self._speeds_outside = None
+        self.player.set_body(None)
         if self.return_position is not None:
             self.player.position.update(self.return_position)
         self.current_scene = self.hallway_scene

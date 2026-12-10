@@ -1,4 +1,4 @@
-"""Candidate men's restroom layouts at real proportions (R1d-1, R1d-1.1).
+"""Candidate men's restroom layouts at real proportions (R1d-1 to R1d-1.4).
 
 Static prototypes to walk through in first person (``main.py --layout``):
 walls, stalls with working doors, toilets, urinals, sinks and windows, no
@@ -15,14 +15,21 @@ bottom wall is the real one (the hallway side), and the rest of the
 footprint is solid wall. The entrance is a gap in the bottom wall and the
 player arrives facing up (north).
 
-The user's rules (R1d-1, R1d-1.1): the entrance never looks straight at a
-stall door; the sink is the fixture nearest the entrance, yet whoever uses
-it stands clear of the way in; the accessible urinal is beside the sink;
-the other urinals run from the corner farthest from the entrance, with a
-screen between neighbours (none on a corner urinal's wall side); stalls
-never stand against the hallway wall; windows are on the top wall (the one
-farthest from the hallway), so stalls against it have one inside; the tool
-closet looks like a stall but never opens.
+The user's rules (R1d-1 to R1d-1.2): the entrance never looks straight at
+a stall door; as in the sketches, the urinal wall holds, from its hallway
+end, the sink (nearer the entrance than any urinal, yet whoever uses it
+stands clear of the way in), a screen (or a wall), the accessible urinal
+and the other urinals, those from the far corner with a screen between
+neighbours (none on a corner urinal's wall side); a mirror hangs over the
+sink; stalls never stand against the hallway wall; windows are on the top
+wall (the one farthest from the hallway), so stalls against it have one
+inside, just big enough to climb through; the tool closet looks like a
+stall but never opens; partitions stand on metal feet; the toilet is in
+the middle of its stall and the stall just deep enough that someone
+standing against the toilet, facing the door, is clear of the door swinging
+shut (R1d-1.3), whether a boy or a girl (R1d-1.4: the player has a body
+the shape of a person here; the toilet is a floor-standing one with a
+tank, as is usual in Taiwan).
 """
 
 from __future__ import annotations
@@ -57,18 +64,35 @@ FOOTPRINT_CENTER_X = FOOTPRINT[0] + FOOTPRINT[2] // 2
 # running 5 m/s. The rest of the game keeps its own until it is rescaled.
 WALK_SPEED = 70.0
 RUN_SPEED = 250.0
+# R1d-1.4: the player's body in a prototype (across the shoulders, front to
+# back, px), turned to the way they face (Player.set_body): a boy 0.5 x
+# 0.26 m, a girl 0.4 x 0.28 m. The rest of the game keeps the 24 px square.
+BODIES = {"male": (25, 13), "female": (20, 14)}
 
 # Stalls (u runs along the wall they stand against, v away from it).
-STALL_PITCH = 56          # 1.1 m from partition to partition
-STALL_DEPTH = 80          # 1.6 m from the back wall to the front panel
+STALL_PITCH = 61          # 1.22 m from partition to partition (R1d-1.3)
+# 1.74 m from the back wall to the front panel (R1d-1.4): the door opens
+# inwards, so the stall is as deep as the toilet, a body against it (facing
+# the door) and the door's swing, plus 2 cm. 1.72 m is the least that
+# works for a girl's body, 1.70 m for a boy's; boys' and girls' stalls are
+# the same depth (see the tests).
+STALL_DEPTH = 87
 PARTITION = 4             # 8 cm partitions and front panels
 STALL_DOOR = 38           # 0.76 m door
 DOOR_MARGIN = (STALL_PITCH - STALL_DOOR) // 2
 STALL_ZONE = STALL_DEPTH + PARTITION
-TOILET = (20, 30)         # along the wall, out from it
-# Inside a stall, where the user stands: at the back beside the toilet,
-# clear of the door's swing (the door is hinged at the toilet's side).
-STALL_USE_SPOT = (40, 18)
+# A floor-standing toilet with a tank (R1d-1.4): 0.4 x 0.7 m in all, the
+# tank the back 0.18 m of it.
+TOILET = (20, 35)         # along the wall, out from it
+TOILET_TANK = 9
+# The toilet stands in the middle of its stall, against the back wall.
+TOILET_U = round((STALL_PITCH - TOILET[0]) / 2)
+# A metal foot under each partition's front end, shared by the stalls
+# either side (R1d-1.2): how far it runs along the partition.
+FOOT = 8
+# Inside a stall, where the user stands (a body's centre): right in front
+# of the toilet, clear of the door's swing.
+STALL_USE_SPOT = (STALL_PITCH // 2, TOILET[1] + PLAYER_SIZE // 2 + 1)
 
 # Lines (queue spots are body centres, head first).
 DOOR_AISLE = 50           # 1.0 m between a stall door and its line
@@ -97,14 +121,18 @@ BASIN_PITCH = 40          # 0.8 m for each person washing
 SINK_BASINS = 2
 SINK_LENGTH = SINK_BASINS * BASIN_PITCH + 4
 SINK_USE_DEPTH = 30       # where someone washing stands
+SINK_SCREEN = (4, 30)     # between the sink and the accessible urinal
+SINK_WALL_GAP = 6         # from the sink to the hallway-side corner
+MIRROR_DEPTH = 2          # flat on the wall over the sink
 # Between whoever is washing and the way in (0.4 m).
 SINK_CLEARANCE = 20
 FAUCET = 6
-WINDOW_WIDTH = 48         # 0.96 x 0.72 m, 4:3 across (heights in map_data)
+WINDOW_WIDTH = 32         # 0.64 x 0.48 m, 4:3 across (heights in map_data)
 WINDOW_DEPTH = 3          # stands just off the wall, so it is seen on it
 WINDOW_SPACING = 100
 SCREEN_THICKNESS = 8
 SCREEN_GAP = 84           # V5: from the hallway wall to the screen wall (1.7 m)
+URINALS_AT_LEAST = 5
 
 
 Wall = Literal["north", "east", "south", "west"]
@@ -143,6 +171,7 @@ class _Room:
         self.fixtures: list[Fixture] = []
         self.stalls: list[StallConfig] = []
         self.queues: list[tuple[Point, ...]] = []
+        self._feet: set[RectData] = set()
 
     # --- coordinates ---------------------------------------------------------
 
@@ -177,12 +206,17 @@ class _Room:
 
     def _cubicle(self, wall: Literal["north", "east"], u: int) -> None:
         """The partitions of one stall-sized cubicle at ``u`` (both sides;
-        shared ones are added twice), its front panel either side of the
-        doorway, and its window when it stands against the top wall."""
+        shared ones are added twice) with a foot under each front end (one
+        for both stalls), its front panel either side of the doorway, and
+        its window when it stands against the top wall."""
         for side in (u, u + STALL_PITCH):
             self.partitions.append(
                 self.on_wall(wall, side - PARTITION // 2, 0, PARTITION, STALL_ZONE)
             )
+            foot = self.on_wall(wall, side - PARTITION // 2, STALL_ZONE - FOOT, PARTITION, FOOT)
+            if foot not in self._feet:
+                self._feet.add(foot)
+                self.fixtures.append(Fixture("partition_foot", foot))
         self.partitions.append(self.on_wall(wall, u, STALL_DEPTH, DOOR_MARGIN, PARTITION))
         self.partitions.append(
             self.on_wall(
@@ -205,8 +239,11 @@ class _Room:
         for index in range(count):
             u = u0 + index * STALL_PITCH
             self._cubicle(wall, u)
-            toilet = self.on_wall(wall, u + 4, 0, *TOILET)
+            toilet = self.on_wall(wall, u + TOILET_U, 0, *TOILET)
             self.fixtures.append(Fixture("stall", toilet, f"Stall {index + 1}"))
+            self.fixtures.append(
+                Fixture("toilet_tank", self.on_wall(wall, u + TOILET_U, 0, TOILET[0], TOILET_TANK))
+            )
             middle = u + STALL_PITCH / 2
             self.stalls.append(
                 StallConfig(
@@ -272,9 +309,12 @@ class _Room:
 
     def sink(self, wall: Wall, u: int) -> None:
         """A counter of SINK_BASINS basins along ``wall`` from ``u``, a
-        faucet over each."""
+        faucet over each and a mirror on the wall above."""
         self.fixtures.append(
             Fixture("sink", self.on_wall(wall, u, 0, SINK_LENGTH, SINK_DEPTH), "Sink")
+        )
+        self.fixtures.append(
+            Fixture("mirror", self.on_wall(wall, u + 2, 0, SINK_LENGTH - 4, MIRROR_DEPTH), "Mirror")
         )
         for basin in range(SINK_BASINS):
             middle = u + 2 + basin * BASIN_PITCH + BASIN_PITCH // 2
@@ -322,6 +362,21 @@ class _Room:
                 )
             )
 
+    def urinal_wall(self, wall: Literal["east", "west"], screen: bool = True) -> None:
+        """The urinal wall as in the sketches, from its hallway end up: the
+        sink, a screen (unless a wall already stands there), the accessible
+        urinal, then urinals from the top corner down to it."""
+        sink_start = self.height - SINK_WALL_GAP - SINK_LENGTH
+        self.sink(wall, sink_start)
+        screen_u = sink_start - 2 - SINK_SCREEN[0]
+        if screen:
+            self.fixtures.append(
+                Fixture("sink_screen", self.on_wall(wall, screen_u, 0, *SINK_SCREEN))
+            )
+        accessible = screen_u - 2 - ACCESSIBLE_PITCH // 2
+        self.accessible_urinal(wall, accessible)
+        self.urinal_run(wall, 0, accessible - ACCESSIBLE_PITCH // 2)
+
     # --- the map -------------------------------------------------------------
 
     def build(self, name: str, description: str) -> LayoutPrototype:
@@ -368,6 +423,17 @@ class _Room:
         )
 
 
+# How long the urinal wall must be for URINALS_AT_LEAST urinals.
+URINAL_WALL = (
+    URINALS_AT_LEAST * URINAL_PITCH
+    + ACCESSIBLE_PITCH
+    + 4
+    + SINK_SCREEN[0]
+    + SINK_LENGTH
+    + SINK_WALL_GAP
+)
+
+
 def _last_door_end(bank: int, count: int = 3) -> int:
     """Where the last of ``count`` stalls from ``bank`` has its door end."""
     return bank + (count - 1) * STALL_PITCH + DOOR_MARGIN + STALL_DOOR
@@ -375,19 +441,15 @@ def _last_door_end(bank: int, count: int = 3) -> int:
 
 def _v1() -> LayoutPrototype:
     # The right wall from the top: tool closet, three stalls (doors facing
-    # left, lines running left); the entrance right below them. Urinals
-    # fill the left wall; the accessible urinal and the sink are on the
-    # bottom wall, the sink nearest the entrance.
+    # left, lines running left); the entrance right below them. The left
+    # wall from the bottom: sink, accessible urinal, urinals.
     width = STALL_ZONE + QUEUE_ZONE + PASSAGE + URINAL_ZONE
-    height = 4 * STALL_PITCH + 120
+    height = max(4 * STALL_PITCH + 120, URINAL_WALL)
     entrance_x = width - ENTRANCE_WIDTH - 12
     room = _Room(width, height, entrance_x)
     room.closet("east", 0)
     room.stall_bank("east", STALL_PITCH, 3)
-    sink_start = entrance_x - SINK_CLEARANCE - SINK_LENGTH
-    room.sink("south", sink_start)
-    room.accessible_urinal("south", sink_start - ACCESSIBLE_PITCH // 2)
-    room.urinal_run("west", 0, height, ends_in_corner=True)
+    room.urinal_wall("west")
     room.windows_between(0, width - STALL_ZONE)
     return room.build(
         "V1",
@@ -402,6 +464,7 @@ def _v2() -> LayoutPrototype:
     # Down the right wall: urinals from the top corner, the accessible
     # urinal, the sink; the entrance to the sink's left, clear of anyone
     # washing and of the stall doors.
+    # (The wall must hold URINAL_WALL; this height does.)
     height = STALL_ZONE + QUEUE_ZONE + CROSS_AISLE
     clear_of_sink = SINK_DEPTH + SINK_USE_DEPTH + SINK_CLEARANCE + ENTRANCE_WIDTH
     width = max(
@@ -411,11 +474,7 @@ def _v2() -> LayoutPrototype:
     entrance_x = width - clear_of_sink
     room = _Room(width, height, entrance_x)
     room.stall_bank("north", 0, 3)
-    sink_start = height - 6 - SINK_LENGTH
-    room.sink("east", sink_start)
-    accessible = sink_start - ACCESSIBLE_PITCH // 2
-    room.accessible_urinal("east", accessible)
-    room.urinal_run("east", 0, accessible - ACCESSIBLE_PITCH // 2)
+    room.urinal_wall("east")
     room.windows_between(3 * STALL_PITCH, width)
     return room.build(
         "V2",
@@ -426,21 +485,18 @@ def _v2() -> LayoutPrototype:
 
 def _v3() -> LayoutPrototype:
     # The right wall from the top: tool closet, three stalls (doors facing
-    # left), a solid block; urinals down the left wall from the top corner;
-    # the accessible urinal in the bottom-left corner, then the sink and
-    # the entrance along the bottom wall.
+    # left), a solid block; the left wall from the bottom: sink, accessible
+    # urinal, urinals; the entrance in the bottom wall left of middle,
+    # clear of anyone at the sink.
     width = STALL_ZONE + QUEUE_ZONE + PASSAGE + URINAL_ZONE
-    block = 72
-    height = 4 * STALL_PITCH + block
-    sink_start = ACCESSIBLE_PITCH
-    entrance_x = sink_start + SINK_LENGTH + SINK_CLEARANCE
+    height = URINAL_WALL
+    block = height - 4 * STALL_PITCH
+    entrance_x = SINK_DEPTH + SINK_USE_DEPTH + SINK_CLEARANCE
     room = _Room(width, height, entrance_x)
     room.closet("east", 0)
     room.stall_bank("east", STALL_PITCH, 3)
     room.solid(width - STALL_ZONE, 4 * STALL_PITCH, STALL_ZONE, block)
-    room.sink("south", sink_start)
-    room.accessible_urinal("south", ACCESSIBLE_PITCH // 2)
-    room.urinal_run("west", 0, height - ACCESSIBLE_PITCH)
+    room.urinal_wall("west")
     room.windows_between(0, width - STALL_ZONE)
     return room.build(
         "V3",
@@ -470,11 +526,7 @@ def _v4_room(height: int) -> tuple[_Room, int]:
 def _v4() -> LayoutPrototype:
     height = STALL_ZONE + QUEUE_ZONE + CROSS_AISLE
     room, _ = _v4_room(height)
-    sink_start = height - 6 - SINK_LENGTH
-    room.sink("west", sink_start)
-    accessible = sink_start - ACCESSIBLE_PITCH // 2
-    room.accessible_urinal("west", accessible)
-    room.urinal_run("west", 0, accessible - ACCESSIBLE_PITCH // 2)
+    room.urinal_wall("west")
     return room.build(
         "V4",
         "Stalls and a tool closet along the top wall at the right, lines "
@@ -488,11 +540,15 @@ def _v5() -> LayoutPrototype:
     # hallway, and on stepping in, the player sees a wall; turning right
     # round its end shows the room. The sink is in the entry against the
     # screen; the accessible urinal is just past the screen, beside it.
+    # The screen wall runs from the left wall and stops at 2.4 m, short of
+    # the ceiling (R1d-1.2): a fixture that blocks like a wall.
     height = STALL_ZONE + QUEUE_ZONE + PASSAGE + SCREEN_THICKNESS + SCREEN_GAP
     room, bank = _v4_room(height)
     screen_top = height - SCREEN_GAP - SCREEN_THICKNESS
     screen_end = bank + STALL_PITCH // 2 - PLAYER_SIZE // 2
-    room.solid(SINK_DEPTH, screen_top, screen_end - SINK_DEPTH, SCREEN_THICKNESS)
+    room.fixtures.append(
+        Fixture("screen_wall", room.rect(0, screen_top, screen_end, SCREEN_THICKNESS), "Screen wall")
+    )
     room.sink("west", height - SCREEN_GAP)
     accessible = screen_top - 4 - RAIL[0] - 10 - ACCESSIBLE_URINAL[0] // 2
     room.accessible_urinal("west", accessible)

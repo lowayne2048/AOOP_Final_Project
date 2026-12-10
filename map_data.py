@@ -97,20 +97,28 @@ RESTROOM_VIEW_SIZE = (800, 600)
 FP_CEILING_HEIGHT = 150
 FP_EYE_HEIGHT = 80
 # R1d-1.1: stall partitions, front panels and doors (stall doors and the
-# tool closet's): from 16 cm off the floor to 2.0 m.
-FP_PARTITION_HEIGHTS = (8, 100)
+# tool closet's): from 16 cm off the floor to 2.2 m (R1d-1.2). A metal
+# foot under the front end of each partition fills the gap below it.
+FP_PARTITION_HEIGHTS = (8, 110)
 FP_FIXTURE_HEIGHTS = {
     "stall": (0, 20),
+    # R1d-1.4: the tank at the back of a floor-standing toilet (0.8 m).
+    "toilet_tank": (0, 40),
     "sink": (0, 42),
     "urinal": (15, 60),
+    "partition_foot": (0, FP_PARTITION_HEIGHTS[0]),
     # R1d-1 (layout prototypes). A window is a thin box just off the wall,
-    # seen on it: 0.96 x 0.72 m, high up (R1d-1.1).
+    # seen on it: 0.64 x 0.48 m, its top just under the partitions' (R1d-1.2).
     "urinal_accessible": (5, 62),
     "urinal_screen": (15, 75),
+    "sink_screen": (15, 75),
     "rail": (35, 60),
     "faucet": (42, 50),
-    "window": (102, 138),
+    "mirror": (50, 90),
+    "window": (81, 105),
     "closet_door": FP_PARTITION_HEIGHTS,
+    # V5: a wall inside the entrance, short of the ceiling (2.4 m).
+    "screen_wall": (0, 120),
 }
 
 STALL_WALL_X = 450
@@ -190,6 +198,20 @@ def _restroom_walls(stall_count: int) -> tuple[RectData, ...]:
 def _restroom_partitions(stall_count: int) -> tuple[RectData, ...]:
     """The stall fronts and the partitions between stalls (R1d-1.1)."""
     return tuple(_stall_walls(stall_count)[0])
+
+
+def _partition_feet(stall_count: int) -> tuple[Fixture, ...]:
+    """A metal foot where each partition between two stalls meets the stall
+    fronts (R1d-1.2): the two stalls share it."""
+    start_y = 75
+    stall_height = 405 // stall_count
+    return tuple(
+        Fixture(
+            "partition_foot",
+            (STALL_WALL_X + 3, start_y + (index + 1) * stall_height + 2, 8, 8),
+        )
+        for index in range(stall_count - 1)
+    )
 
 
 def _stall_walls(stall_count: int) -> tuple[list[RectData], RectData]:
@@ -341,6 +363,7 @@ def _restroom_map(kind: str, floor: int) -> MapData:
                 Fixture("sink", (105, 445, 55, 32), "Sink"),
                 Fixture("sink", (170, 445, 55, 32), "Sink"),
                 Fixture("sink", (235, 445, 55, 32), "Sink"),
+                *_partition_feet(3),
             ),
             doors=(exit_door,),
             spawn=(352, 464),
@@ -358,6 +381,7 @@ def _restroom_map(kind: str, floor: int) -> MapData:
             Fixture("sink", (105, 390, 55, 32), "Sink"),
             Fixture("sink", (170, 390, 55, 32), "Sink"),
             Fixture("sink", (235, 390, 55, 32), "Sink"),
+            *_partition_feet(4),
         ),
         doors=(exit_door,),
         spawn=(352, 464),

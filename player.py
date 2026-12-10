@@ -6,6 +6,22 @@ import pygame
 from game_map import GameMap
 
 
+# R1d-1.4: a body turns to the other axis only past 45 degrees by this
+# much, so looking about near a diagonal does not flip it back and forth.
+BODY_TURN_MARGIN_DEG = 10.0
+
+
+def _faces_across(yaw_deg: float, now_across: bool | None) -> bool:
+    """Whether a body facing ``yaw_deg`` lies across the map (facing left or
+    right). ``now_across`` is how it lies now (None: no margin)."""
+    off_horizontal = abs((yaw_deg + 90.0) % 180.0 - 90.0)  # 0 facing left/right
+    if now_across is None:
+        return off_horizontal < 45.0
+    if now_across:
+        return off_horizontal < 45.0 + BODY_TURN_MARGIN_DEG
+    return off_horizontal < 45.0 - BODY_TURN_MARGIN_DEG
+
+
 def facing_vector(yaw_deg: float) -> tuple[float, float]:
     """The unit vector a yaw points along, exact at every right angle (so
     facing up the map moves exactly as the map keys do)."""
@@ -44,6 +60,12 @@ class Player:
         # R1c: which way the player faces in the first-person view, in
         # degrees on the map (x right, y down): -90 is up the map.
         self.yaw_deg = -90.0
+        # R1d-1.4: a body the shape of a person (across the shoulders, front
+        # to back, px) turned to the axis the player faces, or None for the
+        # plain square (width x height as given).
+        self.body: tuple[int, int] | None = None
+        self._square = (width, height)
+        self._facing_across = False  # facing left or right on the map
 
     @property
     def rect(self) -> pygame.Rect:
@@ -53,6 +75,42 @@ class Player:
             self.width,
             self.height,
         )
+
+    def set_body(self, body: tuple[int, int] | None) -> None:
+        """Take a person-shaped body (across, front to back) turned to the
+        way the player faces, or the plain square again (None); the centre
+        stays where it is."""
+        self.body = body
+        if body is not None:
+            self._facing_across = _faces_across(self.yaw_deg, None)
+        self._resize(*self._body_size())
+
+    def _body_size(self) -> tuple[int, int]:
+        if self.body is None:
+            return self._square
+        across, depth = self.body
+        return (depth, across) if self._facing_across else (across, depth)
+
+    def _resize(self, width: int, height: int) -> None:
+        centre = self.position + pygame.Vector2(self.width, self.height) / 2
+        self.width, self.height = width, height
+        self.position = centre - pygame.Vector2(width, height) / 2
+
+    def turn_body(self, game_map: GameMap, obstacles: Sequence[pygame.Rect] = ()) -> None:
+        """Turn a person-shaped body to the axis the player now faces
+        (R1d-1.4), about its centre, unless that would put it into a wall,
+        a door or someone; then it turns once there is room."""
+        if self.body is None:
+            return
+        across = _faces_across(self.yaw_deg, self._facing_across)
+        if across == self._facing_across:
+            return
+        before = (self.position.copy(), self.width, self.height, self._facing_across)
+        self._facing_across = across
+        self._resize(*self._body_size())
+        rect = self.rect
+        if game_map.blocks(rect) or rect.collidelist(list(obstacles)) >= 0:
+            self.position, self.width, self.height, self._facing_across = before
 
     def update(
         self,
@@ -78,6 +136,7 @@ class Player:
                 forward_x * ahead - forward_y * strafe,
                 forward_y * ahead + forward_x * strafe,
             )
+        self.turn_body(game_map, obstacles)
         if self.stagger_s > 0:
             self.stagger_s = max(0.0, self.stagger_s - max(0.0, dt))
             self.door_contacts = []

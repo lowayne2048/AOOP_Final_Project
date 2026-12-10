@@ -45,8 +45,8 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 | `map_data.py` | 所有座標常數：走廊、教室門、廁所、隔間、樓梯、NPC 走道與排隊位置；樓層與位置 ID（`hallway_id`、`restroom_id`、`floor_of`） |
 | `game_map.py`、`map_renderer.py`、`camera.py` | 地圖碰撞、繪圖、走廊鏡頭 |
 | `render_geometry.py`、`fp_camera.py`、`fp_renderer.py` | 第一人稱原型（R 系列，見 `docs/FPV_R0_EVALUATION.md`）：牆段（`GameMap.render_segments()`，含門板實際角度）、單條射線 `cast_ray`；相機與每欄深度緩衝投影 `project`；廁所第一人稱畫面（`--debug` 數字鍵 7；8／9 試視角與水平線）。朝向是 `Player.yaw_deg`（-90 朝北），第一人稱時 `Player.update(facing_deg=...)` 依視角移動（朝北時與地圖方向完全相同）；轉向用左鍵拖曳（`SceneManager.handle_event`）與方向鍵（`turn_view`，`game.py` 每幀以真實時間呼叫）；進廁所時朝向設為 `Door.arrival_yaw_deg`。WSLg 無法鎖定滑鼠，不要用 `set_grab` |
-| `layout_prototypes.py` | R1d 男廁布局原型 V1～V5（`docs/R1D_LAYOUTS.md`）：尺寸常數放在這個檔案（原型的例外，正式採用後才搬進 `map_data.py`），每個布局放在現有廁所範圍內，多出來的部分是實心牆。`SceneManager(layout=...)` 只替換該實例的 2F 男廁，不建立它的 NPC 交通（先抽亂數種子再跳過，其他廁所的 RNG 不變），開局直接站在入口，在原型裡玩家走路 70、跑步 250 px/s；`main.py --layout`。隔間的隔板與前板放在 `MapData.partitions`（正式廁所也是）：`GameMap.walls` 合併牆與隔板，碰撞不分；第一人稱只把牆與出口當成到天花板的面，隔板、門、設備在牆前方由遠到近畫，高度見 `FP_PARTITION_HEIGHTS`、`FP_FIXTURE_HEIGHTS` |
-| `player.py` | 玩家移動、推門、被 NPC 擋（`obstacles`） |
+| `layout_prototypes.py` | R1d 男廁布局原型 V1～V5（`docs/R1D_LAYOUTS.md`）：尺寸常數放在這個檔案（原型的例外，正式採用後才搬進 `map_data.py`），每個布局放在現有廁所範圍內，多出來的部分是實心牆。`SceneManager(layout=...)` 只替換該實例的 2F 男廁，不建立它的 NPC 交通（先抽亂數種子再跳過，其他廁所的 RNG 不變），開局直接站在入口，在原型裡玩家走路 70、跑步 250 px/s；`main.py --layout`。隔間的隔板與前板放在 `MapData.partitions`（正式廁所也是，隔板前端底下的金屬腳是 `partition_foot` 設備）：`GameMap.walls` 合併牆與隔板，碰撞不分；第一人稱只把牆與出口當成到天花板的面，隔板、門、設備在牆前方由遠到近畫，高度見 `FP_PARTITION_HEIGHTS`、`FP_FIXTURE_HEIGHTS` |
+| `player.py` | 玩家移動、推門、被 NPC 擋（`obstacles`）；原型裡的人形身體（`set_body`、`turn_body`，R1d-1.4，正式遊戲是 24 px 正方形） |
 | `collision.py` | `Bodies`：每幀建一次的角色碰撞快照（`blocker`、`ahead`、`path_clear`、`is_free`、`velocity_of`、`walker_of`） |
 | `npc.py`、`gender.py`、`behavior.py` | NPC → MaleNPC/FemaleNPC → 個性（Normal、Delinquent、Loner）；隔間內行為（一般、抽菸、吃東西）；台詞 |
 | `npc_walker.py` | `NPCWalker`：NPC 移動（走路線、前瞻繞行、讓路、穿過保險、`held_up_by_player`） |
@@ -55,7 +55,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 | `traffic_settings.py` | `TrafficSettings`、各樓層設定、男廁尖峰、`traffic_settings(restroom_id)` |
 | `stall.py`、`stall_door.py`、`stall_manager.py`、`stall_queue.py` | 隔間狀態、旋轉門物理、隔間管理、每間 FIFO 隊伍 |
 | `urgency.py`、`hud.py`、`game_session.py` | 便意、介面、角色與每局紀錄 |
-| `tests/` | pytest，約 740 個測試 |
+| `tests/` | pytest，約 790 個測試 |
 
 ## 實作慣例與陷阱
 

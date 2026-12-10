@@ -38,6 +38,7 @@ WALL_COLORS: dict[str, Color] = {
 FULL_HEIGHT_KINDS = frozenset({"wall", "exit"})
 FIXTURE_COLORS: dict[str, Color] = {
     "stall": (238, 240, 244),
+    "toilet_tank": (232, 236, 240),
     "sink": (214, 222, 230),
     "urinal": (230, 234, 238),
     "urinal_accessible": (226, 232, 238),
@@ -47,6 +48,13 @@ FIXTURE_COLORS: dict[str, Color] = {
     # Looks like any stall door (R1d-1.1).
     "closet_door": (176, 128, 86),
     "urinal_screen": (200, 206, 212),
+    # R1d-1.2: a screen between the sink and the accessible urinal, the
+    # metal feet under the partitions, a mirror (no reflection) over the
+    # sink, V5's low wall inside the entrance.
+    "sink_screen": (200, 206, 212),
+    "partition_foot": (140, 146, 154),
+    "mirror": (170, 190, 204),
+    "screen_wall": (196, 204, 212),
 }
 FIXTURE_COLOR = (225, 228, 232)
 # R1d-1: daylight through a window is not darkened by distance or angle.

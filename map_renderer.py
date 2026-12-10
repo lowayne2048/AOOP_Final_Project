@@ -165,8 +165,15 @@ class MapRenderer:
             "window": (205, 232, 245),
             "closet_door": (133, 91, 60),
             "urinal_screen": (150, 156, 164),
+            "sink_screen": (150, 156, 164),
+            "mirror": (170, 190, 204),
+            "screen_wall": (95, 99, 106),
         }
-        if min(rect.size) <= 4:
+        if fixture.kind in ("partition_foot", "toilet_tank"):
+            # Under a partition (R1d-1.2), part of the toilet (R1d-1.4):
+            # not drawn from above.
+            return
+        if min(rect.size) <= 4 or fixture.kind == "screen_wall":
             # Thin things on a wall (R1d-1): no outline, it would hide them.
             pygame.draw.rect(surface, colors[fixture.kind], rect)
             return

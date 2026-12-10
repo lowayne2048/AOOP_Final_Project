@@ -1,6 +1,7 @@
-"""R1d-1: candidate men's restroom layouts (layout_prototypes)."""
+"""R1d-1 to R1d-1.4: candidate men's restroom layouts (layout_prototypes)."""
 
 from collections import deque
+from dataclasses import replace
 
 import pygame
 import pytest
@@ -9,8 +10,10 @@ import map_data
 from fp_renderer import FIXTURE_COLORS
 from game_map import GameMap
 from layout_prototypes import (
+    BODIES,
     LAYOUTS,
     LAYOUTS_BY_NAME,
+    DOOR_MARGIN,
     PASSAGE,
     RUN_SPEED,
     SINK_USE_DEPTH,
@@ -24,6 +27,7 @@ from map_data import (
     MENS_RESTROOM_MAP,
     RESTROOM_BOTTOM_WALL_Y,
     RESTROOM_MAPS,
+    WOMENS_RESTROOM_MAP,
 )
 from map_renderer import MapRenderer
 from render_geometry import cast_ray
@@ -113,12 +117,20 @@ def test_a_layout_replaces_only_this_managers_mens_restroom() -> None:
     assert SceneManager(MapRenderer()).RESTROOM_MAPS["mens"] is MENS_RESTROOM_MAP
 
 
+def _assert_at_spawn(player, spawn) -> None:
+    """A spawn is the top-left of the 24 px square; a person-shaped body
+    (R1d-1.4) stands centred where that square would."""
+    x, y = spawn
+    assert abs(player.rect.centerx - (x + 12)) <= 1
+    assert abs(player.rect.centery - (y + 12)) <= 1
+
+
 @pytest.mark.parametrize("layout", LAYOUTS, ids=LAYOUT_IDS)
 def test_the_player_starts_inside_the_layout_at_its_entrance(layout) -> None:
     manager, scene = _start(layout)
 
     assert scene.game_map.data is layout.map
-    assert manager.player.rect.topleft == layout.map.spawn
+    _assert_at_spawn(manager.player, layout.map.spawn)
     assert manager.player.yaw_deg == -90.0
     assert not scene._touches_exit()
     entrance = pygame.Rect(layout.entrance)
@@ -145,7 +157,7 @@ def test_leaving_and_coming_back_uses_the_layouts_entrance() -> None:
 
     manager.enter_restroom_directly("mens")
 
-    assert manager.player.rect.topleft == layout.map.spawn
+    _assert_at_spawn(manager.player, layout.map.spawn)
 
 
 # --- Design rules from the user -----------------------------------------------------
@@ -202,8 +214,7 @@ def test_urinals_fill_their_wall_with_screens_only_between_neighbours(layout) ->
         # Each screen stands between two urinals, never on a corner
         # urinal's wall side.
         close = [rect for rect in neighbours if _gap(rect, screen) <= 16]
-        # (V3: the last one shields the accessible urinal round the corner.)
-        assert len(close) == 2 or (len(close) == 1 and _gap(accessible, screen) <= 48), screen
+        assert len(close) == 2, screen
     for index, urinal in enumerate(urinals[:-1]):
         following = urinals[index + 1]
         between = pygame.Rect(urinal).union(following)
@@ -225,9 +236,12 @@ def test_windows_are_on_the_far_wall_and_in_stalls_against_it(layout) -> None:
 
     assert windows
     assert all(window.top == room_top for window in windows)
-    # Wider than tall, 4:3, and above the stall partitions.
+    # Wider than tall, 4:3, just big enough for an adult to climb through
+    # (R1d-1.2: at least 0.6 x 0.45 m, no more than 0.7 m wide), its top
+    # just under the stall partitions'.
     assert all(window.width * 3 == (high - low) * 4 for window in windows)
-    assert low > FP_PARTITION_HEIGHTS[1]
+    assert all(30 <= window.width <= 35 for window in windows)
+    assert FP_PARTITION_HEIGHTS[1] - 10 <= high < FP_PARTITION_HEIGHTS[1]
     for stall in layout.map.stalls:
         interior = pygame.Rect(stall.interior_rect)
         if interior.top == room_top:
@@ -315,15 +329,19 @@ def test_the_player_can_push_in_shut_lock_and_use_every_stall(layout, index) -> 
     stall = scene.stall_manager.stalls[layout.map.stalls[index].stall_id]
     facing_north = stall.inward_direction == (0, -1)
     inward = pygame.K_w if facing_north else pygame.K_d
-    along = pygame.K_d if facing_north else pygame.K_s
     player = manager.player
-    player.position.update(
-        stall.interaction_point[0] - 12, stall.interaction_point[1] - 12
-    )
+    # Facing the way in (R1d-1.4: the body turns with the player), in the
+    # middle of the opening the door leaves when fully open (its panel
+    # takes 2 px on the hinge side).
+    player.yaw_deg = -90.0 if facing_north else 0.0
+    _run(manager, 1 / 60)
+    x, y = stall.interaction_point
+    x, y = (x + 2, y) if facing_north else (x, y + 2)
+    player.position.update(x - player.width / 2, y - player.height / 2)
 
-    _run(manager, 2.5, inward)  # pushes the door open, in up to the toilet
-    _run(manager, 1.0, along)   # past the toilet's front
-    _run(manager, 1.0, inward)  # to the back wall beside it
+    # Pushes the door open and walks straight in, up against the toilet in
+    # the middle of the stall (R1d-1.3); the door shuts behind.
+    _run(manager, 3.0, inward)
     _run(manager, 3.0)
 
     assert scene.current_stall() is stall
@@ -360,7 +378,8 @@ def test_a_window_is_seen_in_daylight_however_far() -> None:
 
     scene.render(pygame.Surface(map_data.SCREEN_SIZE))
 
-    assert manager.fp_renderer.view.get_at((160, 40))[:3] == FIXTURE_COLORS["window"]
+    column = [manager.fp_renderer.view.get_at((160, row))[:3] for row in range(90)]
+    assert FIXTURE_COLORS["window"] in column
 
 
 # --- main.py -----------------------------------------------------------------------------
@@ -444,3 +463,291 @@ def test_partitions_and_doors_leave_gaps_above_and_below() -> None:
     assert door == list(range(min(door), max(door) + 1))
     assert not brown(column[min(door) - 2])
     assert not brown(column[max(door) + 2])
+
+
+# --- R1d-1.2 ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("layout", LAYOUTS, ids=LAYOUT_IDS)
+def test_the_urinal_wall_runs_as_sketched_from_the_sink_up(layout) -> None:
+    """V.jpg: on one side wall, from the hallway end, the sink, the
+    accessible urinal, then the urinals; a screen (or a wall) stands
+    between the sink and the accessible urinal."""
+    room = pygame.Rect(layout.room)
+    (sink,) = _fixtures(layout, "sink")
+    (accessible,) = _fixtures(layout, "urinal_accessible")
+    urinals = _fixtures(layout, "urinal")
+    on_wall = [sink, accessible, *urinals]
+    if sink.left == room.left:
+        assert all(rect.left == room.left for rect in on_wall)
+    else:
+        assert all(rect.right == room.right for rect in on_wall)
+    assert room.bottom - sink.bottom <= 8
+    assert sink.top >= accessible.bottom
+    assert all(accessible.top >= urinal.bottom for urinal in urinals)
+
+    between = pygame.Rect(sink.left, accessible.bottom, sink.width, sink.top - accessible.bottom)
+    dividers = _fixtures(layout, "sink_screen") + _fixtures(layout, "screen_wall")
+    divider = next(rect for rect in dividers if rect.colliderect(between))
+    # It shields the whole sink, from the wall out.
+    assert divider.left <= sink.left and divider.right >= sink.right
+
+
+@pytest.mark.parametrize("layout", LAYOUTS, ids=LAYOUT_IDS)
+def test_a_mirror_hangs_over_the_sink(layout) -> None:
+    (sink,) = _fixtures(layout, "sink")
+    (mirror,) = _fixtures(layout, "mirror")
+    low, high = FP_FIXTURE_HEIGHTS["mirror"]
+
+    assert sink.contains(mirror)
+    # Flat on the wall, along the whole counter.
+    assert min(mirror.size) <= 2 and max(mirror.size) >= max(sink.size) - 4
+    assert low > FP_FIXTURE_HEIGHTS["sink"][1]
+    assert low < map_data.FP_EYE_HEIGHT < high
+
+
+def _feet(map_data_) -> list[pygame.Rect]:
+    return [pygame.Rect(f.rect) for f in map_data_.fixtures if f.kind == "partition_foot"]
+
+
+@pytest.mark.parametrize("layout", LAYOUTS, ids=LAYOUT_IDS)
+def test_partitions_stand_on_one_foot_per_divider(layout) -> None:
+    feet = _feet(layout.map)
+    cubicles = len(layout.map.stalls) + len(_fixtures(layout, "closet_door"))
+    partitions = [pygame.Rect(rect) for rect in layout.map.partitions]
+
+    # 0.16 to 2.2 m (R1d-1.2), a foot filling the gap under each.
+    assert FP_PARTITION_HEIGHTS == (8, 110)
+    assert FP_FIXTURE_HEIGHTS["partition_foot"] == (0, FP_PARTITION_HEIGHTS[0])
+    # Stalls side by side share the partition between them and its foot.
+    assert len(feet) == len(set(map(tuple, feet))) == cubicles + 1
+    for foot in feet:
+        assert any(partition.contains(foot) for partition in partitions)
+        # At the front end, where the door side is.
+        doors = [pygame.Rect(stall.door_rect) for stall in layout.map.stalls]
+        doors += _fixtures(layout, "closet_door")
+        assert any(_gap(foot, door) <= DOOR_MARGIN for door in doors)
+
+
+@pytest.mark.parametrize("map_data_", [MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP], ids=["mens", "womens"])
+def test_the_real_restrooms_partitions_stand_on_feet_too(map_data_) -> None:
+    feet = _feet(map_data_)
+    partitions = [pygame.Rect(rect) for rect in map_data_.partitions]
+    game_map = GameMap(map_data_)
+
+    assert len(feet) == len(map_data_.stalls) - 1
+    for foot in feet:
+        # Where a partition between two stalls meets the stall fronts.
+        assert sum(partition.contains(foot) for partition in partitions) == 2
+    # Inside the partitions, so nothing blocks anywhere new.
+    plain = GameMap(
+        replace(
+            map_data_,
+            fixtures=tuple(f for f in map_data_.fixtures if f.kind != "partition_foot"),
+        )
+    )
+    for x in range(60, 740, 6):
+        for y in range(60, 540, 6):
+            body = pygame.Rect(x, y, 24, 24)
+            assert game_map.blocks(body) == plain.blocks(body)
+
+
+def test_v5s_screen_wall_stops_short_of_the_ceiling_and_meets_the_wall() -> None:
+    layout = LAYOUTS_BY_NAME["V5"]
+    (screen,) = _fixtures(layout, "screen_wall")
+    room = pygame.Rect(layout.room)
+    low, high = FP_FIXTURE_HEIGHTS["screen_wall"]
+
+    assert (low, high) == (0, 120)
+    assert high < map_data.FP_CEILING_HEIGHT
+    assert screen.left == room.left
+    assert GameMap(layout.map).blocks(screen)
+    kinds = {
+        segment.kind
+        for segment in GameMap(layout.map).render_segments()
+        if pygame.Rect(screen).inflate(2, 2).collidepoint(segment.a)
+        and pygame.Rect(screen).inflate(2, 2).collidepoint(segment.b)
+    }
+    assert kinds == {"fixture"}
+
+
+
+# --- R1d-1.3 ----------------------------------------------------------------------------
+
+
+def _facing_the_door(config) -> float:
+    """The yaw of someone in the stall looking at its door."""
+    return 90.0 if config.inward_direction == (0, -1) else 180.0
+
+
+def _against_the_toilet(config, body) -> list[pygame.Rect]:
+    """Every place a ``body`` (across, front to back) facing the door can
+    stand against the toilet's front, inside the stall, from one side of
+    the toilet to the other."""
+    across, depth = body
+    toilet = pygame.Rect(config.toilet_rect)
+    interior = pygame.Rect(config.interior_rect)
+    bodies = []
+    if config.inward_direction == (0, -1):  # against the top wall
+        for x in range(toilet.left - across + 1, toilet.right):
+            bodies.append(pygame.Rect(x, toilet.bottom, across, depth))
+    else:  # against the right wall
+        for y in range(toilet.top - across + 1, toilet.bottom):
+            bodies.append(pygame.Rect(toilet.left - depth, y, depth, across))
+    return [rect for rect in bodies if interior.contains(rect)]
+
+
+def _door_hits(layout_map, config, body) -> bool:
+    stall = StallManager.from_map_data(layout_map).stalls[config.stall_id]
+    return any(stall.door.intersects_rect(body, angle_deg=angle) for angle in range(91))
+
+
+@pytest.mark.parametrize("layout", LAYOUTS, ids=LAYOUT_IDS)
+def test_the_toilet_stands_in_the_middle_of_its_stall(layout) -> None:
+    for config in layout.map.stalls:
+        toilet = pygame.Rect(config.toilet_rect)
+        interior = pygame.Rect(config.interior_rect)
+        if config.inward_direction == (0, -1):
+            assert abs(toilet.centerx - interior.centerx) <= 1
+            assert toilet.top == interior.top
+        else:
+            assert abs(toilet.centery - interior.centery) <= 1
+            assert toilet.right == interior.right
+        # Whoever uses it stands right in front of it.
+        use = pygame.Rect(0, 0, 24, 24)
+        use.center = config.npc_use_point
+        assert not use.colliderect(toilet) and _gap(use, toilet) <= 2
+
+
+@pytest.mark.parametrize("gender", ["male", "female"])
+@pytest.mark.parametrize("layout", LAYOUTS, ids=LAYOUT_IDS)
+def test_standing_against_the_toilet_is_clear_of_the_door(layout, gender) -> None:
+    """Boys and girls alike (the stalls are the same depth for both)."""
+    for config in layout.map.stalls:
+        bodies = _against_the_toilet(config, BODIES[gender])
+        assert len(bodies) >= 20
+        for body in bodies:
+            assert not _door_hits(layout.map, config, body), (config.stall_id, body)
+
+
+def test_the_stalls_are_no_deeper_than_that_needs(monkeypatch) -> None:
+    """2 px (4 cm) shallower, the door would hit someone at the toilet
+    (a girl: her body is the deeper one)."""
+    import layout_prototypes
+
+    depth = layout_prototypes.STALL_DEPTH - 2
+    monkeypatch.setattr(layout_prototypes, "STALL_DEPTH", depth)
+    monkeypatch.setattr(layout_prototypes, "STALL_ZONE", depth + layout_prototypes.PARTITION)
+    for build in (layout_prototypes._v1, layout_prototypes._v4):
+        shallow = build()
+        config = shallow.map.stalls[0]
+        assert any(
+            _door_hits(shallow.map, config, body)
+            for body in _against_the_toilet(config, BODIES["female"])
+        )
+
+
+@pytest.mark.parametrize("gender", ["male", "female"])
+@pytest.mark.parametrize("layout", LAYOUTS, ids=LAYOUT_IDS)
+def test_the_door_shuts_with_the_player_at_either_end_of_the_toilet(layout, gender) -> None:
+    manager, scene = _start(layout)
+    player = manager.player
+    for config in layout.map.stalls:
+        stall = scene.stall_manager.stalls[config.stall_id]
+        places = _against_the_toilet(config, BODIES[gender])
+        for body in (places[0], places[-1]):
+            stall.door.snap_open()
+            player.yaw_deg = _facing_the_door(config)
+            player.set_body(BODIES[gender])
+            player.position.update(body.x, body.y)
+            _run(manager, 3.0)
+            assert player.rect == body
+            assert stall.door.is_fully_closed, (config.stall_id, body)
+
+
+# --- R1d-1.4: a body the shape of a person ---------------------------------------------
+
+
+@pytest.mark.parametrize("gender", ["male", "female"])
+def test_in_a_layout_the_player_has_a_persons_body_turned_the_way_they_face(gender) -> None:
+    manager, scene = _start(LAYOUTS_BY_NAME["V4"])
+    manager.start_game(gender)
+    player = manager.player
+    across, depth = BODIES[gender]
+    assert player.yaw_deg == -90.0
+    assert player.rect.size == (across, depth)
+
+    centre = player.rect.center
+    for yaw, size in ((0.0, (depth, across)), (90.0, (across, depth)), (180.0, (depth, across))):
+        player.yaw_deg = yaw
+        _run(manager, 1 / 60)
+        assert player.rect.size == size, yaw
+        # It turns about its centre.
+        assert abs(player.rect.centerx - centre[0]) <= 1
+        assert abs(player.rect.centery - centre[1]) <= 1
+
+
+def test_the_body_does_not_flip_back_and_forth_near_a_diagonal() -> None:
+    manager, _ = _start(LAYOUTS_BY_NAME["V4"])
+    player = manager.player
+    across, depth = BODIES["male"]
+    player.yaw_deg = -50.0  # past the diagonal, within the margin
+    _run(manager, 1 / 60)
+    assert player.rect.size == (across, depth)
+    player.yaw_deg = -30.0
+    _run(manager, 1 / 60)
+    assert player.rect.size == (depth, across)
+    player.yaw_deg = -50.0
+    _run(manager, 1 / 60)
+    assert player.rect.size == (depth, across)
+
+
+def test_the_body_waits_to_turn_where_it_would_hit_a_wall() -> None:
+    layout = LAYOUTS_BY_NAME["V4"]
+    manager, scene = _start(layout)
+    player = manager.player
+    across, depth = BODIES["male"]
+    left, top, _, _ = layout.room
+    # Facing up, against the top wall in the open corner.
+    player.position.update(left + 80, top + 3)
+    _run(manager, 1 / 60)
+    assert scene.game_map.blocks(player.rect.move(0, -1))
+    player.yaw_deg = 0.0  # turned right: the body would reach into the wall
+    _run(manager, 0.2)
+    assert player.rect.size == (across, depth)
+    # A step away from the wall, and it turns.
+    player.position.y += 20
+    _run(manager, 1 / 60)
+    assert player.rect.size == (depth, across)
+
+
+def test_the_square_body_comes_back_outside_the_layout() -> None:
+    manager, _ = _start(LAYOUTS_BY_NAME["V4"])
+    assert manager.player.rect.size == BODIES["male"]
+    manager.return_to_hallway()
+    assert manager.player.rect.size == (24, 24)
+
+    plain = SceneManager(MapRenderer())
+    plain.start_game("male")
+    plain.enter_restroom_directly("mens")
+    assert plain.player.rect.size == (24, 24)
+    plain.player.yaw_deg = 0.0
+    _run(plain, 1 / 60)
+    assert plain.player.rect.size == (24, 24)
+
+
+
+@pytest.mark.parametrize("layout", LAYOUTS, ids=LAYOUT_IDS)
+def test_toilets_stand_on_the_floor_with_a_tank_behind(layout) -> None:
+    """R1d-1.4: as usual in Taiwan, 0.7 m deep in all with its tank."""
+    tanks = _fixtures(layout, "toilet_tank")
+    assert len(tanks) == len(layout.map.stalls)
+    for config in layout.map.stalls:
+        toilet = pygame.Rect(config.toilet_rect)
+        assert max(toilet.size) == 35  # 0.7 m out from the wall
+        (tank,) = [rect for rect in tanks if toilet.contains(rect)]
+        if config.inward_direction == (0, -1):
+            assert tank.top == toilet.top and tank.width == toilet.width
+        else:
+            assert tank.right == toilet.right and tank.height == toilet.height
+    assert FP_FIXTURE_HEIGHTS["toilet_tank"][1] > FP_FIXTURE_HEIGHTS["stall"][1]
