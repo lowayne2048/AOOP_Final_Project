@@ -9,8 +9,11 @@ import pygame
 from behavior import EatingBehavior, NormalUseBehavior, SmokingBehavior
 from camera import Camera
 from collision import Bodies
+from fp_camera import FirstPersonCamera
+from fp_renderer import VIEW_SIZE as FP_VIEW_SIZE, FirstPersonRenderer
 from game_session import Attempt, CharacterSession, FailureReason
 from game_map import GameMap
+from render_geometry import cast_ray
 from hud import (
     GameOverAction,
     GameOverPanel,
@@ -57,6 +60,13 @@ class GameState(Enum):
     RESTART_CONFIRM = auto()
     GAME_OVER = auto()
     SUCCESS = auto()
+
+
+# R1b: how fast the arrow keys turn the first-person view.
+FP_TURN_DEG_S = 150.0
+# R1b: the top-down map in a corner of the first-person view.
+FP_MINIMAP_SIZE = (240, 180)
+FP_MINIMAP_MARGIN = 8
 
 
 class SceneManager:
@@ -120,6 +130,12 @@ class SceneManager:
         # 07B-3a.2: how long the player has stood where they are (NPCs wait
         # for, rather than go round, someone who just stopped).
         self.player_still_s = 0.0
+        # R1b, debug only (key 7): restrooms are drawn in first person,
+        # looking along view_yaw_deg (-90 = up the map), which the arrow
+        # keys turn for now; R1c moves the facing to the player.
+        self.first_person = False
+        self.view_yaw_deg = -90.0
+        self.fp_renderer: FirstPersonRenderer | None = None
         self.current_scene: StartScene | HallwayScene | RestroomScene = StartScene(self)
 
     def handle_event(
@@ -226,6 +242,9 @@ class SceneManager:
             if self.scenario_run is not None:
                 self.scenario_run.update(self.attempt.elapsed_s)
         self._cool_down_bumps(dt)
+        if self.first_person:
+            turn = pressed_keys[pygame.K_RIGHT] - pressed_keys[pygame.K_LEFT]
+            self.view_yaw_deg = (self.view_yaw_deg + turn * FP_TURN_DEG_S * dt) % 360
         previous_position = self.player.position.copy()
         climbing = isinstance(self.transition, StairTransition)
         if self.transition is not None:
@@ -1058,8 +1077,11 @@ class RestroomScene:
         for npc in npcs:
             self.renderer.draw_npc(self.surface, npc.rect, npc.gender)
         self.player.draw(self.surface)
-        surface.fill((0, 0, 0))
-        surface.blit(self.surface, self.view_offset())
+        if self.manager.first_person:
+            self._draw_first_person(surface)
+        else:
+            surface.fill((0, 0, 0))
+            surface.blit(self.surface, self.view_offset())
 
         stall = self.nearby_stall()
         own_stall = self.current_stall()
@@ -1095,6 +1117,35 @@ class RestroomScene:
                 f"In line: {_ordinal(place)}",
                 SCREEN_SIZE[1] - 86,
             )
+
+    def fp_camera(self) -> FirstPersonCamera:
+        """The first-person view from the player's eyes (R1b)."""
+        return FirstPersonCamera(
+            self.player.rect.center, self.manager.view_yaw_deg, columns=FP_VIEW_SIZE[0]
+        )
+
+    def _draw_first_person(self, surface: pygame.Surface) -> None:
+        """The first-person view over the whole screen, and the top-down
+        map (already drawn on self.surface) small in the bottom right, with
+        the edges of the view on it."""
+        if self.manager.fp_renderer is None:
+            self.manager.fp_renderer = FirstPersonRenderer()
+        camera = self.fp_camera()
+        self.manager.fp_renderer.draw(surface, self.game_map, camera)
+        segments = self.game_map.render_segments()
+        eye = pygame.Vector2(camera.position)
+        for column in (0, camera.columns - 1):
+            direction = pygame.Vector2(camera.column_direction(column)).normalize()
+            hit = cast_ray(camera.position, direction, segments)
+            reach = hit.distance if hit is not None else 200.0
+            pygame.draw.line(self.surface, (230, 60, 60), eye, eye + direction * reach, 3)
+        minimap = pygame.transform.smoothscale(self.surface, FP_MINIMAP_SIZE)
+        place = (
+            SCREEN_SIZE[0] - FP_MINIMAP_SIZE[0] - FP_MINIMAP_MARGIN,
+            SCREEN_SIZE[1] - FP_MINIMAP_SIZE[1] - FP_MINIMAP_MARGIN,
+        )
+        surface.blit(minimap, place)
+        pygame.draw.rect(surface, (20, 20, 24), (*place, *FP_MINIMAP_SIZE), 2)
 
     @staticmethod
     def view_offset() -> tuple[int, int]:

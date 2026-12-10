@@ -24,12 +24,14 @@ SegmentKind = Literal["wall", "fixture", "door", "exit"]
 @dataclass(frozen=True)
 class Segment:
     """One vertical face, from ``a`` to ``b`` on the map. ``stall_id`` names
-    the stall a door face belongs to."""
+    the stall a door face belongs to, ``fixture`` the kind of fixture (as in
+    ``map_data.Fixture.kind``) a fixture face belongs to."""
 
     a: Point
     b: Point
     kind: SegmentKind
     stall_id: str | None = None
+    fixture: str | None = None
 
     @property
     def length(self) -> float:
@@ -48,18 +50,21 @@ class RayHit:
     point: Point
 
 
-def rect_segments(rect: RectData, kind: SegmentKind) -> tuple[Segment, ...]:
+def rect_segments(
+    rect: RectData, kind: SegmentKind, fixture: str | None = None
+) -> tuple[Segment, ...]:
     """The four faces of an axis-aligned ``(x, y, width, height)``,
     clockwise from the top-left corner (y grows downwards)."""
     x, y, width, height = rect
     corners = ((x, y), (x + width, y), (x + width, y + height), (x, y + height))
-    return polygon_segments(corners, kind)
+    return polygon_segments(corners, kind, fixture=fixture)
 
 
 def polygon_segments(
     corners: Sequence[Point],
     kind: SegmentKind,
     stall_id: str | None = None,
+    fixture: str | None = None,
 ) -> tuple[Segment, ...]:
     """The faces of a closed outline through ``corners``."""
     return tuple(
@@ -69,6 +74,7 @@ def polygon_segments(
              float(corners[(index + 1) % len(corners)][1])),
             kind,
             stall_id,
+            fixture,
         )
         for index in range(len(corners))
     )
@@ -86,7 +92,7 @@ def static_segments(data: MapData) -> tuple[Segment, ...]:
     for wall in data.walls:
         segments.extend(rect_segments(wall, "wall"))
     for fixture in data.fixtures:
-        segments.extend(rect_segments(fixture.rect, "fixture"))
+        segments.extend(rect_segments(fixture.rect, "fixture", fixture.kind))
     for door in data.doors:
         exit_face = _exit_face(door.rect, data.walkable_bounds)
         if exit_face is not None:

@@ -1,0 +1,152 @@
+"""First-person view of a restroom (R1b).
+
+Draws what ``fp_camera.project`` sees at a low internal resolution and
+scales it up. Walls, stall doors and the way out are opaque faces, one flat
+coloured line per screen column, darker with distance and on faces running
+across the map (so corners read). Fixtures are low boxes drawn over the
+wall behind them, far ones first, so the player sees over a toilet or sink.
+NPCs are not drawn yet (R2a).
+"""
+
+from __future__ import annotations
+
+from time import perf_counter
+
+import pygame
+
+from fp_camera import FirstPersonCamera, face_columns, project
+from game_map import GameMap
+from map_data import FP_CEILING_HEIGHT, FP_EYE_HEIGHT, FP_FIXTURE_HEIGHTS
+from render_geometry import Segment
+
+Color = tuple[int, int, int]
+
+VIEW_SIZE = (320, 180)
+WALL_COLORS: dict[str, Color] = {
+    "wall": (196, 204, 212),
+    "door": (176, 128, 86),
+    "exit": (244, 232, 170),
+}
+FIXTURE_COLORS: dict[str, Color] = {
+    "stall": (238, 240, 244),
+    "sink": (214, 222, 230),
+    "urinal": (230, 234, 238),
+}
+FIXTURE_COLOR = (225, 228, 232)
+CEILING_TOP, CEILING_HORIZON = (92, 98, 106), (150, 156, 164)
+FLOOR_HORIZON, FLOOR_BOTTOM = (118, 124, 120), (172, 178, 172)
+# Faces fade towards this darkness with distance (px): fully lit up close,
+# FAR_SHADE at FAR_DEPTH and beyond.
+FAR_DEPTH = 900.0
+FAR_SHADE = 0.4
+# Faces running along x (seen from above or below) are this much darker.
+CROSS_SHADE = 0.82
+# Where a face ends, this many screen columns are drawn darker (an outline).
+EDGE_COLUMNS = 1.0
+EDGE_SHADE = 0.55
+
+
+class FirstPersonRenderer:
+    def __init__(self) -> None:
+        self.view = pygame.Surface(VIEW_SIZE)
+        self._background = _background(VIEW_SIZE)
+        # How long the last draw took (ms), shown by the debug overlay.
+        self.last_draw_ms = 0.0
+
+    def draw(self, target: pygame.Surface, game_map: GameMap, camera: FirstPersonCamera) -> None:
+        """The view from ``camera`` (its ``columns`` must match VIEW_SIZE),
+        scaled over the whole of ``target``."""
+        started = perf_counter()
+        width, height = VIEW_SIZE
+        if camera.columns != width:
+            raise ValueError("the camera must have one column per view pixel")
+        horizon = height / 2
+        focal = camera.focal
+        segments = game_map.render_segments()
+        solid = [segment for segment in segments if segment.kind != "fixture"]
+        fixtures = [segment for segment in segments if segment.kind == "fixture"]
+        projection = project(camera, solid)
+
+        view = self.view
+        view.blit(self._background, (0, 0))
+        above_eye = FP_CEILING_HEIGHT - FP_EYE_HEIGHT
+        for column in range(width):
+            index = projection.segment[column]
+            if index < 0:
+                continue
+            depth = projection.depth[column]
+            segment = solid[index]
+            top = horizon - above_eye * focal / depth
+            bottom = horizon + FP_EYE_HEIGHT * focal / depth
+            color = _shade(
+                WALL_COLORS[segment.kind], segment, depth,
+                _at_edge(segment, projection.along[column], depth, focal),
+            )
+            _fill_column(view, column, top, bottom, height, color)
+
+        # Low fixtures in front of the wall in each column, far ones first.
+        pieces = []
+        for segment in fixtures:
+            for column, depth, along in face_columns(camera, segment):
+                if depth < projection.depth[column]:
+                    pieces.append((depth, column, along, segment))
+        pieces.sort(key=lambda piece: piece[0], reverse=True)
+        for depth, column, along, segment in pieces:
+            low, high = FP_FIXTURE_HEIGHTS.get(segment.fixture or "", (0, 30))
+            top = horizon - (high - FP_EYE_HEIGHT) * focal / depth
+            bottom = horizon - (low - FP_EYE_HEIGHT) * focal / depth
+            base = FIXTURE_COLORS.get(segment.fixture or "", FIXTURE_COLOR)
+            color = _shade(base, segment, depth, _at_edge(segment, along, depth, focal))
+            _fill_column(view, column, top, bottom, height, color)
+
+        pygame.transform.scale(view, target.get_size(), target)
+        self.last_draw_ms = (perf_counter() - started) * 1000
+
+
+def _fill_column(
+    view: pygame.Surface, column: int, top: float, bottom: float, height: int, color: Color
+) -> None:
+    top_row = max(0, int(top))
+    bottom_row = min(height, int(bottom) + 1)
+    if bottom_row > top_row:
+        view.fill(color, (column, top_row, 1, bottom_row - top_row))
+
+
+def _at_edge(segment: Segment, along: float, depth: float, focal: float) -> bool:
+    # How many screen columns away from either end of the face this is.
+    columns_per_px = focal / depth
+    return (
+        along * columns_per_px < EDGE_COLUMNS
+        or (segment.length - along) * columns_per_px < EDGE_COLUMNS
+    )
+
+
+def _shade(base: Color, segment: Segment, depth: float, edge: bool) -> Color:
+    factor = 1.0 - (1.0 - FAR_SHADE) * min(1.0, depth / FAR_DEPTH)
+    if segment.a[1] == segment.b[1]:
+        factor *= CROSS_SHADE
+    if edge:
+        factor *= EDGE_SHADE
+    return (int(base[0] * factor), int(base[1] * factor), int(base[2] * factor))
+
+
+def _background(size: tuple[int, int]) -> pygame.Surface:
+    """Ceiling above the horizon, floor below, each a vertical gradient."""
+    width, height = size
+    surface = pygame.Surface(size)
+    horizon = height // 2
+    for row in range(height):
+        if row < horizon:
+            color = _mix(CEILING_TOP, CEILING_HORIZON, row / max(1, horizon - 1))
+        else:
+            color = _mix(FLOOR_HORIZON, FLOOR_BOTTOM, (row - horizon) / max(1, height - horizon - 1))
+        surface.fill(color, (0, row, width, 1))
+    return surface
+
+
+def _mix(a: Color, b: Color, t: float) -> Color:
+    return (
+        round(a[0] + (b[0] - a[0]) * t),
+        round(a[1] + (b[1] - a[1]) * t),
+        round(a[2] + (b[2] - a[2]) * t),
+    )

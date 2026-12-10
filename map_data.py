@@ -81,6 +81,18 @@ class MapData:
 SCREEN_SIZE = (1280, 720)
 RESTROOM_VIEW_SIZE = (800, 600)
 
+# R1b, the first-person view: heights above the floor in map px (one px is
+# about 2 cm, a body of 24 px about 0.5 m). Walls, stall partitions and
+# doors reach the ceiling for now. Fixtures are low boxes, seen over: kind
+# -> (bottom, top). "stall" is a stall's toilet.
+FP_CEILING_HEIGHT = 150
+FP_EYE_HEIGHT = 80
+FP_FIXTURE_HEIGHTS = {
+    "stall": (0, 20),
+    "sink": (0, 42),
+    "urinal": (15, 60),
+}
+
 STALL_WALL_X = 450
 STALL_WALL_THICKNESS = 14
 STALL_RIGHT_X = 726

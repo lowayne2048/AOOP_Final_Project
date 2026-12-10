@@ -19,6 +19,7 @@ cannot keep up, time runs slower rather than skipping.
 from __future__ import annotations
 
 import itertools
+import time
 from typing import TYPE_CHECKING
 
 import pygame
@@ -116,6 +117,9 @@ class DebugTools:
         self.overlay = True
         self.freeze_urgency = False
         self._font: pygame.font.Font | None = None
+        # Drawn frames per second, smoothed (R1b).
+        self.fps = 0.0
+        self._last_draw: float | None = None
 
     def handle_key(self, key: int, manager: SceneManager) -> bool:
         """Act on a debug key; True if it was one (the game ignores it)."""
@@ -132,6 +136,8 @@ class DebugTools:
         elif key == pygame.K_6:
             self.freeze_urgency = not self.freeze_urgency
             manager.urgency_frozen = self.freeze_urgency
+        elif key == pygame.K_7:
+            manager.first_person = not manager.first_person
         else:
             return False
         return True
@@ -139,6 +145,11 @@ class DebugTools:
     # --- Drawing ------------------------------------------------------------
 
     def draw(self, surface: pygame.Surface, manager: SceneManager) -> None:
+        now = time.perf_counter()
+        if self._last_draw is not None and now > self._last_draw:
+            current = 1 / (now - self._last_draw)
+            self.fps = current if self.fps == 0 else self.fps * 0.9 + current * 0.1
+        self._last_draw = now
         if not self.overlay:
             return
         if self._font is None:
@@ -246,8 +257,16 @@ class DebugTools:
             f"seed={self.seed}  place={location}",
             f"overlaps now={overlaps}  pass-throughs={passes}",
             "urgency FROZEN" if self.freeze_urgency else "urgency running",
-            "1 overlay 2 pause 3 step 4/5 speed 6 urgency",
+            "1 overlay 2 pause 3 step 4/5 speed 6 urgency 7 first person",
         ]
+        if manager.first_person:
+            renderer = manager.fp_renderer
+            drawn = renderer.last_draw_ms if renderer is not None else 0.0
+            lines.insert(
+                -1,
+                f"first person  yaw={manager.view_yaw_deg:5.1f}  fps={self.fps:5.1f}  "
+                f"view {drawn:4.1f} ms  (arrows turn)",
+            )
         if manager.scenario is not None:
             lines.insert(0, f"scenario: {manager.scenario.name}")
         width = max(self._font.size(line)[0] for line in lines) + 12

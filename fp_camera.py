@@ -13,7 +13,7 @@ R2a) read the result.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from math import ceil, cos, floor, inf, radians, sin, tan
 
@@ -96,43 +96,48 @@ class Projection:
 
 def project(camera: FirstPersonCamera, segments: Sequence[Segment]) -> Projection:
     """The nearest face in every screen column (see the module docstring)."""
-    columns = camera.columns
-    half = columns / 2
-    focal = camera.focal
-    depth = [inf] * columns
-    nearest = [-1] * columns
-    along = [0.0] * columns
+    depth = [inf] * camera.columns
+    nearest = [-1] * camera.columns
+    along = [0.0] * camera.columns
     for index, segment in enumerate(segments):
-        clipped = _clip_to_near(camera, segment)
-        if clipped is None:
-            continue
-        (lateral_a, depth_a, along_a), (lateral_b, depth_b, along_b) = clipped
-        x_a = half + lateral_a / depth_a * focal
-        x_b = half + lateral_b / depth_b * focal
-        if x_a > x_b:
-            x_a, x_b = x_b, x_a
-            depth_a, depth_b = depth_b, depth_a
-            along_a, along_b = along_b, along_a
-        first = max(0, ceil(x_a - 0.5))
-        last = min(columns - 1, floor(x_b - 0.5))
-        if last < first:
-            continue
-        span = x_b - x_a
-        inverse_a, inverse_b = 1 / depth_a, 1 / depth_b
-        along_over_a, along_over_b = along_a / depth_a, along_b / depth_b
-        for column in range(first, last + 1):
-            # Inverse depth (and anything divided by depth) is linear across
-            # the screen, which keeps the result exact for a flat face.
-            t = (column + 0.5 - x_a) / span if span else 0.0
-            inverse = inverse_a + (inverse_b - inverse_a) * t
-            column_depth = 1 / inverse
+        for column, column_depth, column_along in face_columns(camera, segment):
             if column_depth < depth[column]:
                 depth[column] = column_depth
                 nearest[column] = index
-                along[column] = (
-                    along_over_a + (along_over_b - along_over_a) * t
-                ) * column_depth
+                along[column] = column_along
     return Projection(depth, nearest, along)
+
+
+def face_columns(
+    camera: FirstPersonCamera, segment: Segment
+) -> Iterator[tuple[int, float, float]]:
+    """Every screen column a face covers, as ``(column, depth, along)``:
+    its depth there and how far from the face's ``a`` end it is (px)."""
+    clipped = _clip_to_near(camera, segment)
+    if clipped is None:
+        return
+    half = camera.columns / 2
+    focal = camera.focal
+    (lateral_a, depth_a, along_a), (lateral_b, depth_b, along_b) = clipped
+    x_a = half + lateral_a / depth_a * focal
+    x_b = half + lateral_b / depth_b * focal
+    if x_a > x_b:
+        x_a, x_b = x_b, x_a
+        depth_a, depth_b = depth_b, depth_a
+        along_a, along_b = along_b, along_a
+    first = max(0, ceil(x_a - 0.5))
+    last = min(camera.columns - 1, floor(x_b - 0.5))
+    span = x_b - x_a
+    inverse_a, inverse_b = 1 / depth_a, 1 / depth_b
+    along_over_a, along_over_b = along_a / depth_a, along_b / depth_b
+    for column in range(first, last + 1):
+        # Inverse depth (and anything divided by depth) is linear across
+        # the screen, which keeps the result exact for a flat face.
+        t = (column + 0.5 - x_a) / span if span else 0.0
+        column_depth = 1 / (inverse_a + (inverse_b - inverse_a) * t)
+        yield column, column_depth, (
+            along_over_a + (along_over_b - along_over_a) * t
+        ) * column_depth
 
 
 def _clip_to_near(

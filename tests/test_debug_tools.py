@@ -94,7 +94,8 @@ def test_number_keys_work_the_tools_and_other_keys_go_to_the_game() -> None:
     assert tools.handle_key(pygame.K_4, manager) and tools.clock.speed == 1
     assert tools.handle_key(pygame.K_6, manager) and manager.urgency_frozen
     assert tools.handle_key(pygame.K_6, manager) and not manager.urgency_frozen
-    for key in (pygame.K_w, pygame.K_e, pygame.K_ESCAPE, pygame.K_7):
+    # R1b: 7 switches the first-person view (tests/test_fp_view.py).
+    for key in (pygame.K_w, pygame.K_e, pygame.K_ESCAPE, pygame.K_8):
         assert not tools.handle_key(key, manager)
 
 

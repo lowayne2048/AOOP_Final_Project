@@ -153,6 +153,7 @@ python main.py --help               # 列出所有選項
 | 3 | 暫停時前進一幀 |
 | 4／5 | 變慢／變快（×1、×2、×4、×8） |
 | 6 | 凍結便意（不會失敗） |
+| 7 | 廁所裡切換第一人稱畫面（原型，R1b）；第一人稱時方向鍵 ← → 轉鏡頭，右下角為俯視小地圖（紅線是視野邊緣），除錯顯示多一行 FPS 與畫面繪製時間。走廊維持俯視 |
 
 除錯顯示：每個 NPC 頭上的編號與狀態（`QUE` 排隊、`STL` 走向隔間、`EXT` 走向出口等），藍線是路線、橘線是繞路、紅線連到擋住它的人並標出卡住秒數，紅框表示正在穿過別人；廁所裡另有上下行走道（灰線）、隊伍位置（綠點）與隊伍讓出的空隙（橘圈）。左下角顯示時間、速度、種子、目前重疊數與累計穿過次數。
 
@@ -182,6 +183,7 @@ python main.py --help               # 列出所有選項
 | `scenarios.py` | NPC 固定情境（開發工具與自動檢查用） |
 | `scenes.py` | 場景管理（開始、走廊、廁所）與遊戲狀態 |
 | `map_data.py`、`game_map.py`、`map_renderer.py`、`camera.py` | 地圖資料、碰撞、繪圖、走廊鏡頭 |
+| `render_geometry.py`、`fp_camera.py`、`fp_renderer.py` | 第一人稱原型：牆段與射線、相機與投影、廁所第一人稱畫面 |
 | `player.py`、`urgency.py`、`hud.py`、`game_session.py` | 玩家移動與推門、便意系統、介面、角色與每局紀錄 |
 | `stall.py`、`stall_door.py`、`stall_manager.py`、`stall_queue.py` | 隔間狀態、會旋轉的門、隔間管理、排隊 |
 | `npc.py`、`behavior.py`、`gender.py` | NPC 類別（性別 → 個性）與在隔間內的行為（一般、抽菸、吃東西） |
