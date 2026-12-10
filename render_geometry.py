@@ -18,7 +18,7 @@ from map_data import MapData, RectData
 from stall_manager import StallManager
 
 Point = tuple[float, float]
-SegmentKind = Literal["wall", "fixture", "door", "exit"]
+SegmentKind = Literal["wall", "partition", "fixture", "door", "exit"]
 
 
 @dataclass(frozen=True)
@@ -81,7 +81,8 @@ def polygon_segments(
 
 
 def static_segments(data: MapData) -> tuple[Segment, ...]:
-    """Every face that does not move: walls, fixtures, and the way out.
+    """Every face that does not move: walls, stall partitions, fixtures,
+    and the way out.
 
     A map door (such as a restroom's exit) is a gap in the walls with
     nothing behind it, so the side of its rect on the edge of the walkable
@@ -91,6 +92,8 @@ def static_segments(data: MapData) -> tuple[Segment, ...]:
     segments: list[Segment] = []
     for wall in data.walls:
         segments.extend(rect_segments(wall, "wall"))
+    for partition in data.partitions:
+        segments.extend(rect_segments(partition, "partition"))
     for fixture in data.fixtures:
         segments.extend(rect_segments(fixture.rect, "fixture", fixture.kind))
     for door in data.doors:

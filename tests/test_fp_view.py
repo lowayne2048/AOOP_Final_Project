@@ -108,6 +108,27 @@ def test_a_shut_door_fills_the_view_and_an_open_one_shows_the_stall() -> None:
     assert not _is_door_colour(open_)
 
 
+def test_stall_doors_and_partitions_stop_short_of_floor_and_ceiling() -> None:
+    """R1d-1.1: from the aisle a stall door is seen whole, with the stall
+    behind it showing above and under it; partitions block like walls."""
+    manager = _game()
+    manager.first_person = True
+    scene = manager.current_scene
+    stall = scene.stall_manager.get_stall("mens-2")
+    door_x, door_y, _, door_height = stall.door_rect
+    # 4 m back, so the whole door is in view.
+    view = _look(manager, (door_x - 200, door_y + door_height / 2), 0)
+
+    rows = [row for row in range(180) if _is_door_colour(view.get_at((160, row)))]
+    assert rows and rows == list(range(rows[0], rows[-1] + 1))
+    assert 0 < rows[0] and rows[-1] < 179
+    assert not _is_door_colour(view.get_at((160, rows[0] - 2)))
+    assert not _is_door_colour(view.get_at((160, rows[-1] + 2)))
+    data = scene.game_map.data
+    assert data.partitions
+    assert all(scene.game_map.blocks(pygame.Rect(rect)) for rect in data.partitions)
+
+
 def test_fixtures_are_low_so_the_wall_behind_shows_above_them() -> None:
     manager = _game()
     manager.first_person = True

@@ -6,6 +6,7 @@ import argparse
 from collections.abc import Sequence
 
 from debug_tools import SPEEDS
+from layout_prototypes import LAYOUTS_BY_NAME, list_layouts
 from scenarios import SCENARIOS, SCENARIOS_BY_NAME
 
 
@@ -38,8 +39,28 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="list the scenarios and exit",
     )
+    parser.add_argument(
+        "--layout",
+        choices=sorted(LAYOUTS_BY_NAME),
+        default=None,
+        metavar="NAME",
+        help="R1d: start in a candidate men's restroom layout (no NPCs in it, "
+        "first person; turns on --debug); see --list-layouts",
+    )
+    parser.add_argument(
+        "--list-layouts",
+        action="store_true",
+        help="list the candidate restroom layouts and exit",
+    )
     args = parser.parse_args(argv)
-    args.debug = args.debug or args.speed != 1 or args.scenario is not None
+    if args.layout is not None and args.scenario is not None:
+        parser.error("--layout and --scenario cannot be used together")
+    args.debug = (
+        args.debug
+        or args.speed != 1
+        or args.scenario is not None
+        or args.layout is not None
+    )
     return args
 
 
@@ -57,12 +78,20 @@ def main(argv: Sequence[str] | None = None) -> None:
     if args.list_scenarios:
         print(list_scenarios())
         return
+    if args.list_layouts:
+        print(list_layouts())
+        return
 
     from game import Game
 
     scenario = SCENARIOS_BY_NAME[args.scenario] if args.scenario else None
+    layout = LAYOUTS_BY_NAME[args.layout] if args.layout else None
     Game(
-        debug=args.debug, seed=args.seed, speed=args.speed, scenario=scenario
+        debug=args.debug,
+        seed=args.seed,
+        speed=args.speed,
+        scenario=scenario,
+        layout=layout,
     ).run()
 
 

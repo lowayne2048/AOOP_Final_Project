@@ -80,21 +80,37 @@ class MapData:
     gender: Gender | None = None
     # Ways onto the stairs (hallways only).
     stairs: tuple[StairEntrance, ...] = ()
+    # R1d-1.1: stall partitions and front panels. They block like walls,
+    # but in first person they stand on a gap and stop short of the ceiling
+    # (FP_PARTITION_HEIGHTS), so the room is seen over and under them.
+    partitions: tuple[RectData, ...] = ()
 
 
 SCREEN_SIZE = (1280, 720)
 RESTROOM_VIEW_SIZE = (800, 600)
 
 # R1b, the first-person view: heights above the floor in map px (one px is
-# about 2 cm, a body of 24 px about 0.5 m). Walls, stall partitions and
-# doors reach the ceiling for now. Fixtures are low boxes, seen over: kind
-# -> (bottom, top). "stall" is a stall's toilet.
+# about 2 cm, a body of 24 px about 0.5 m). Walls reach the ceiling; stall
+# partitions and doors stand between FP_PARTITION_HEIGHTS (R1d-1.1).
+# Fixtures are boxes between two heights, seen over: kind -> (bottom, top).
+# "stall" is a stall's toilet.
 FP_CEILING_HEIGHT = 150
 FP_EYE_HEIGHT = 80
+# R1d-1.1: stall partitions, front panels and doors (stall doors and the
+# tool closet's): from 16 cm off the floor to 2.0 m.
+FP_PARTITION_HEIGHTS = (8, 100)
 FP_FIXTURE_HEIGHTS = {
     "stall": (0, 20),
     "sink": (0, 42),
     "urinal": (15, 60),
+    # R1d-1 (layout prototypes). A window is a thin box just off the wall,
+    # seen on it: 0.96 x 0.72 m, high up (R1d-1.1).
+    "urinal_accessible": (5, 62),
+    "urinal_screen": (15, 75),
+    "rail": (35, 60),
+    "faucet": (42, 50),
+    "window": (102, 138),
+    "closet_door": FP_PARTITION_HEIGHTS,
 }
 
 STALL_WALL_X = 450
@@ -160,6 +176,7 @@ EXTERIOR_MAP = MapData(
 
 
 def _restroom_walls(stall_count: int) -> tuple[RectData, ...]:
+    """The outer walls, and the block closing the last stall: full height."""
     walls: list[RectData] = [
         (60, 60, 680, 14),
         (60, 60, 14, 480),
@@ -167,7 +184,17 @@ def _restroom_walls(stall_count: int) -> tuple[RectData, ...]:
         (60, RESTROOM_BOTTOM_WALL_Y, 280, 14),
         (460, RESTROOM_BOTTOM_WALL_Y, 280, 14),
     ]
+    return tuple(walls) + (_stall_walls(stall_count)[1],)
 
+
+def _restroom_partitions(stall_count: int) -> tuple[RectData, ...]:
+    """The stall fronts and the partitions between stalls (R1d-1.1)."""
+    return tuple(_stall_walls(stall_count)[0])
+
+
+def _stall_walls(stall_count: int) -> tuple[list[RectData], RectData]:
+    """The stall fronts and partitions, and the block below the last stall."""
+    walls: list[RectData] = []
     start_y = 75
     stall_height = 405 // stall_count
     for index in range(stall_count):
@@ -188,20 +215,17 @@ def _restroom_walls(stall_count: int) -> tuple[RectData, ...]:
         )
         if index < stall_count - 1:
             walls.append((STALL_WALL_X, bottom, STALL_RIGHT_X - STALL_WALL_X, 12))
-        else:
-            # Close the last stall: fill from its bottom down to the outer
-            # wall, so the doorway is the only way in and no dead-end pocket
-            # is left under the stall row.
-            walls.append(
-                (
-                    STALL_WALL_X,
-                    bottom,
-                    STALL_RIGHT_X - STALL_WALL_X,
-                    RESTROOM_BOTTOM_WALL_Y - bottom,
-                )
-            )
-
-    return tuple(walls)
+    # Close the last stall: fill from its bottom down to the outer wall, so
+    # the doorway is the only way in and no dead-end pocket is left under
+    # the stall row.
+    bottom = start_y + stall_count * stall_height
+    fill = (
+        STALL_WALL_X,
+        bottom,
+        STALL_RIGHT_X - STALL_WALL_X,
+        RESTROOM_BOTTOM_WALL_Y - bottom,
+    )
+    return walls, fill
 
 
 def _stall_configs(restroom_id: str, stall_count: int) -> tuple[StallConfig, ...]:
@@ -307,6 +331,7 @@ def _restroom_map(kind: str, floor: int) -> MapData:
             background=(198, 218, 228),
             walkable_bounds=(60, 60, 680, 480),
             walls=_restroom_walls(3),
+            partitions=_restroom_partitions(3),
             fixtures=(
                 *_stalls(3),
                 Fixture("urinal", (105, 145, 38, 42), "Urinal"),
@@ -327,6 +352,7 @@ def _restroom_map(kind: str, floor: int) -> MapData:
         background=(235, 211, 221),
         walkable_bounds=(60, 60, 680, 480),
         walls=_restroom_walls(4),
+        partitions=_restroom_partitions(4),
         fixtures=(
             *_stalls(4),
             Fixture("sink", (105, 390, 55, 32), "Sink"),

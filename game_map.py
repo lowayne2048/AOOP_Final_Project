@@ -23,7 +23,9 @@ class GameMap:
         self.data = data
         self.stall_manager = stall_manager
         self.walkable_bounds = pygame.Rect(data.walkable_bounds)
-        self.walls = [pygame.Rect(wall) for wall in data.walls]
+        # Stall partitions block like walls (R1d-1.1: only the first-person
+        # view tells them apart).
+        self.walls = [pygame.Rect(wall) for wall in (*data.walls, *data.partitions)]
         self.fixtures = [pygame.Rect(fixture.rect) for fixture in data.fixtures]
         self._static_segments = static_segments(data)
 

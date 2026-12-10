@@ -14,6 +14,9 @@ from fp_renderer import VIEW_SIZE as FP_VIEW_SIZE, FirstPersonRenderer
 from game_session import Attempt, CharacterSession, FailureReason
 from game_map import GameMap
 from render_geometry import cast_ray
+from layout_prototypes import RUN_SPEED as LAYOUT_RUN_SPEED
+from layout_prototypes import WALK_SPEED as LAYOUT_WALK_SPEED
+from layout_prototypes import LayoutPrototype
 from hud import (
     GameOverAction,
     GameOverPanel,
@@ -31,6 +34,7 @@ from map_data import (
     RESTROOM_KINDS,
     RESTROOM_MAPS,
     MapData,
+    PLAYER_SIZE,
     RESTROOM_VIEW_SIZE,
     SCREEN_SIZE,
     Door,
@@ -102,9 +106,17 @@ class SceneManager:
         npc_traffic: bool = False,
         rng_seed: int | None = None,
         scenario: Scenario | None = None,
+        layout: LayoutPrototype | None = None,
     ) -> None:
         self.renderer = renderer
         self.debug_stalls = debug_stalls
+        # R1d-1: a candidate layout standing in for the player's men's
+        # restroom, with no NPCs in it; the player starts inside.
+        self.layout = layout
+        # The player's speeds before entering a layout prototype.
+        self._speeds_outside: tuple[float, float] | None = None
+        if layout is not None:
+            self.RESTROOM_MAPS = {**RESTROOM_MAPS, layout.room_id: layout.map}
         # 07T-2b: a scenario to set up at the start of every attempt (it
         # brings its own NPCs, so the traffic runs).
         self.scenario = scenario
@@ -397,6 +409,8 @@ class SceneManager:
         if self.scenario is not None:
             self.scenario_run = ScenarioRun(self.scenario, self)
             self.scenario_run.set_up()
+        if self.layout is not None:
+            self.enter_restroom_directly(self.layout.room_id)
 
     def start_game(self, gender: str) -> None:
         self.start_new_character(gender)
@@ -533,7 +547,14 @@ class SceneManager:
             restroom_map = self.RESTROOM_MAPS[door.destination]
         except KeyError:
             raise ValueError(f"Unsupported restroom destination: {door.destination}") from None
-        self.player.position.update(door.spawn)
+        # A layout prototype has its own entrance (the hallway door's spawn
+        # is the real restroom's).
+        spawn = restroom_map.spawn if self.is_layout_room(door.destination) else door.spawn
+        self.player.position.update(spawn)
+        if self.is_layout_room(door.destination):
+            # R1d-1.1: real walking and running speeds in a prototype only.
+            self._speeds_outside = (self.player.speed, self.player.run_speed)
+            self.player.speed, self.player.run_speed = LAYOUT_WALK_SPEED, LAYOUT_RUN_SPEED
         self.player.yaw_deg = door.arrival_yaw_deg
         stall_manager = self._stall_manager_for(restroom_map)
         self.current_scene = RestroomScene(
@@ -544,9 +565,15 @@ class SceneManager:
             stall_manager,
         )
 
+    def is_layout_room(self, location: str | None) -> bool:
+        return self.layout is not None and location == self.layout.room_id
+
     def return_to_hallway(self) -> None:
         if self.player is None or self.hallway_scene is None:
             return
+        if self._speeds_outside is not None:
+            self.player.speed, self.player.run_speed = self._speeds_outside
+            self._speeds_outside = None
         if self.return_position is not None:
             self.player.position.update(self.return_position)
         self.current_scene = self.hallway_scene
@@ -576,10 +603,15 @@ class SceneManager:
     def _start_traffic_for(self, restroom_map: MapData, *, populate: bool = True) -> None:
         """The NPC traffic of one restroom; ``populate`` False (07T-2b, a
         scenario without background traffic) leaves its stalls empty."""
+        # Drawn first, so a layout prototype (no NPCs) leaves the other
+        # restrooms' random numbers as they were.
+        seed = self.rng.randrange(2**32)
+        if self.is_layout_room(restroom_map.stalls[0].restroom_id):
+            return
         stall_manager = self._stall_manager_for(restroom_map)
         traffic = RestroomTraffic(
             stall_manager,
-            Random(self.rng.randrange(2**32)),
+            Random(seed),
             traffic_settings(stall_manager.restroom_id),
         )
         if populate:
@@ -1124,6 +1156,8 @@ class RestroomScene:
             npcs.append(own_stall.occupant)
         for npc in npcs:
             self.renderer.draw_npc(self.surface, npc.rect, npc.gender)
+        if self.manager.is_layout_room(self.stall_manager.restroom_id):
+            self._draw_layout_spots()
         self.player.draw(self.surface)
         if self.manager.first_person:
             self._draw_first_person(surface)
@@ -1165,6 +1199,13 @@ class RestroomScene:
                 f"In line: {_ordinal(place)}",
                 SCREEN_SIZE[1] - 86,
             )
+
+    def _draw_layout_spots(self) -> None:
+        """R1d-1: where the lines of a layout prototype would stand."""
+        assert self.manager.layout is not None
+        for line in self.manager.layout.queue_spots:
+            for spot in line:
+                pygame.draw.circle(self.surface, (90, 120, 150), spot, PLAYER_SIZE // 2, 1)
 
     def fp_camera(self) -> FirstPersonCamera:
         """The first-person view from the player's eyes (R1b)."""

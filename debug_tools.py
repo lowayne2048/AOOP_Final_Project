@@ -169,7 +169,8 @@ class DebugTools:
         scene = manager.current_scene
         if location is not None and hasattr(scene, "view_offset"):
             offset = pygame.Vector2(scene.view_offset())
-            if not is_hallway(location):
+            # R1d-1: a layout prototype has no NPC lanes.
+            if not is_hallway(location) and not manager.is_layout_room(location):
                 self._draw_lanes(surface, offset)
                 self._draw_lines(surface, manager, location, offset)
             self._draw_npcs(surface, manager, location, offset)

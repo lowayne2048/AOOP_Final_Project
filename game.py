@@ -3,6 +3,7 @@ import time
 import pygame
 
 from debug_tools import FRAME_S, DebugTools
+from layout_prototypes import LayoutPrototype
 from map_data import SCREEN_SIZE
 from map_renderer import MapRenderer
 from scenarios import Scenario
@@ -43,6 +44,7 @@ class Game:
         seed: int | None = None,
         speed: int = 1,
         scenario: Scenario | None = None,
+        layout: LayoutPrototype | None = None,
     ) -> None:
         pygame.init()
         self.screen = pygame.display.set_mode(SCREEN_SIZE, pygame.RESIZABLE)
@@ -59,6 +61,7 @@ class Game:
             npc_traffic=True,
             rng_seed=seed,
             scenario=scenario,
+            layout=layout,
         )
         # 07T-2a: developer tools, only when asked for.
         self.debug = DebugTools(seed=seed, speed=speed) if debug else None
@@ -68,6 +71,14 @@ class Game:
             if self.debug is not None:
                 self.debug.freeze_urgency = True
             self.scene_manager.start_game(scenario.gender)
+        if layout is not None:
+            # R1d-1: straight into the layout, in first person, urgency
+            # frozen (key 6 turns it back on).
+            self.scene_manager.urgency_frozen = True
+            if self.debug is not None:
+                self.debug.freeze_urgency = True
+            self.scene_manager.first_person = True
+            self.scene_manager.start_game("male")
         self.running = True
         # R1c: the window's size before the player started dragging its
         # edge, and when they last moved it (None when not resizing).

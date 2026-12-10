@@ -68,7 +68,8 @@ class MapRenderer:
             for door in data.doors:
                 self._text(surface, "E", door.rect_center, (55, 45, 25))
         else:
-            self._text(surface, "EXIT", (400, 520), (55, 45, 25))
+            for door in data.doors:
+                self._text(surface, "EXIT", (door.rect_center[0], 520), (55, 45, 25))
 
     def draw_npc(self, surface: pygame.Surface, rect: pygame.Rect, gender: Gender) -> None:
         """An NPC: a lighter square than the player, with an outline."""
@@ -158,7 +159,17 @@ class MapRenderer:
             "stall": (220, 220, 210),
             "sink": (135, 195, 205),
             "urinal": (225, 230, 230),
+            "urinal_accessible": (225, 230, 230),
+            "rail": (150, 156, 164),
+            "faucet": (160, 166, 172),
+            "window": (205, 232, 245),
+            "closet_door": (133, 91, 60),
+            "urinal_screen": (150, 156, 164),
         }
+        if min(rect.size) <= 4:
+            # Thin things on a wall (R1d-1): no outline, it would hide them.
+            pygame.draw.rect(surface, colors[fixture.kind], rect)
+            return
         pygame.draw.rect(surface, colors[fixture.kind], rect, border_radius=4)
         pygame.draw.rect(surface, (75, 80, 85), rect, 2, border_radius=4)
         if fixture.kind == "stall":

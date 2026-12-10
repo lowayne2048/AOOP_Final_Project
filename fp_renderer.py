@@ -1,11 +1,12 @@
 """First-person view of a restroom (R1b).
 
 Draws what ``fp_camera.project`` sees at a low internal resolution and
-scales it up. Walls, stall doors and the way out are opaque faces, one flat
-coloured line per screen column, darker with distance and on faces running
-across the map (so corners read). Fixtures are low boxes drawn over the
-wall behind them, far ones first, so the player sees over a toilet or sink.
-NPCs are not drawn yet (R2a).
+scales it up. Walls and the way out are opaque faces from floor to ceiling,
+one flat coloured line per screen column, darker with distance and on faces
+running across the map (so corners read). Everything else stands between
+two heights and is drawn over the wall behind it, far pieces first, so the
+player sees over a toilet or sink, and over and under a stall partition or
+door (R1d-1.1). NPCs are not drawn yet (R2a).
 """
 
 from __future__ import annotations
@@ -16,7 +17,12 @@ import pygame
 
 from fp_camera import FirstPersonCamera, face_columns, project
 from game_map import GameMap
-from map_data import FP_CEILING_HEIGHT, FP_EYE_HEIGHT, FP_FIXTURE_HEIGHTS
+from map_data import (
+    FP_CEILING_HEIGHT,
+    FP_EYE_HEIGHT,
+    FP_FIXTURE_HEIGHTS,
+    FP_PARTITION_HEIGHTS,
+)
 from render_geometry import Segment
 
 Color = tuple[int, int, int]
@@ -24,15 +30,27 @@ Color = tuple[int, int, int]
 VIEW_SIZE = (320, 180)
 WALL_COLORS: dict[str, Color] = {
     "wall": (196, 204, 212),
+    "partition": (182, 190, 200),
     "door": (176, 128, 86),
     "exit": (244, 232, 170),
 }
+# Faces from floor to ceiling, which hide whatever is behind them.
+FULL_HEIGHT_KINDS = frozenset({"wall", "exit"})
 FIXTURE_COLORS: dict[str, Color] = {
     "stall": (238, 240, 244),
     "sink": (214, 222, 230),
     "urinal": (230, 234, 238),
+    "urinal_accessible": (226, 232, 238),
+    "rail": (150, 156, 164),
+    "faucet": (168, 174, 182),
+    "window": (236, 244, 248),
+    # Looks like any stall door (R1d-1.1).
+    "closet_door": (176, 128, 86),
+    "urinal_screen": (200, 206, 212),
 }
 FIXTURE_COLOR = (225, 228, 232)
+# R1d-1: daylight through a window is not darkened by distance or angle.
+LIT_FIXTURES = frozenset({"window"})
 CEILING_TOP, CEILING_HORIZON = (92, 98, 106), (150, 156, 164)
 FLOOR_HORIZON, FLOOR_BOTTOM = (118, 124, 120), (172, 178, 172)
 # Faces fade towards this darkness with distance (px): fully lit up close,
@@ -64,8 +82,8 @@ class FirstPersonRenderer:
         horizon = height * camera.horizon
         focal = camera.focal
         segments = game_map.render_segments()
-        solid = [segment for segment in segments if segment.kind != "fixture"]
-        fixtures = [segment for segment in segments if segment.kind == "fixture"]
+        solid = [segment for segment in segments if segment.kind in FULL_HEIGHT_KINDS]
+        raised = [segment for segment in segments if segment.kind not in FULL_HEIGHT_KINDS]
         projection = project(camera, solid)
 
         view = self.view
@@ -88,23 +106,41 @@ class FirstPersonRenderer:
             )
             _fill_column(view, column, top, bottom, height, color)
 
-        # Low fixtures in front of the wall in each column, far ones first.
+        # Fixtures, partitions and doors in front of the wall in each
+        # column, far ones first.
         pieces = []
-        for segment in fixtures:
+        for segment in raised:
             for column, depth, along in face_columns(camera, segment):
                 if depth < projection.depth[column]:
                     pieces.append((depth, column, along, segment))
         pieces.sort(key=lambda piece: piece[0], reverse=True)
         for depth, column, along, segment in pieces:
-            low, high = FP_FIXTURE_HEIGHTS.get(segment.fixture or "", (0, 30))
+            low, high = _heights(segment)
             top = horizon - (high - FP_EYE_HEIGHT) * focal / depth
             bottom = horizon - (low - FP_EYE_HEIGHT) * focal / depth
-            base = FIXTURE_COLORS.get(segment.fixture or "", FIXTURE_COLOR)
-            color = _shade(base, segment, depth, _at_edge(segment, along, depth, focal))
+            base = _color(segment)
+            edge = _at_edge(segment, along, depth, focal)
+            if segment.fixture in LIT_FIXTURES:
+                factor = EDGE_SHADE if edge else 1.0
+                color = (int(base[0] * factor), int(base[1] * factor), int(base[2] * factor))
+            else:
+                color = _shade(base, segment, depth, edge)
             _fill_column(view, column, top, bottom, height, color)
 
         pygame.transform.scale(view, target.get_size(), target)
         self.last_draw_ms = (perf_counter() - started) * 1000
+
+
+def _heights(segment: Segment) -> tuple[int, int]:
+    if segment.kind == "fixture":
+        return FP_FIXTURE_HEIGHTS.get(segment.fixture or "", (0, 30))
+    return FP_PARTITION_HEIGHTS
+
+
+def _color(segment: Segment) -> Color:
+    if segment.kind == "fixture":
+        return FIXTURE_COLORS.get(segment.fixture or "", FIXTURE_COLOR)
+    return WALL_COLORS[segment.kind]
 
 
 def _fill_column(

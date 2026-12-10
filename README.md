@@ -141,6 +141,8 @@ python main.py --seed 3             # 固定亂數種子：每次的 NPC 都一�
 python main.py --seed 3 --speed 4   # 從 4 倍速開始（會自動開啟開發工具）
 python main.py --list-scenarios     # 列出固定情境（07T-2b）
 python main.py --scenario between-aisles --speed 2   # 從固定情境開始（會自動開啟開發工具）
+python main.py --list-layouts       # 列出男廁布局原型（R1d）
+python main.py --layout V4          # 站在 2F 男廁布局原型的入口（第一人稱、沒有 NPC、便意凍結；會自動開啟開發工具）
 python main.py --help               # 列出所有選項
 ```
 
@@ -185,6 +187,7 @@ python main.py --help               # 列出所有選項
 | `scenes.py` | 場景管理（開始、走廊、廁所）與遊戲狀態 |
 | `map_data.py`、`game_map.py`、`map_renderer.py`、`camera.py` | 地圖資料、碰撞、繪圖、走廊鏡頭 |
 | `render_geometry.py`、`fp_camera.py`、`fp_renderer.py` | 第一人稱原型：牆段與射線、相機與投影、廁所第一人稱畫面 |
+| `layout_prototypes.py` | 男廁布局原型 V1～V5（說明見 `docs/R1D_LAYOUTS.md`） |
 | `player.py`、`urgency.py`、`hud.py`、`game_session.py` | 玩家移動與推門、便意系統、介面、角色與每局紀錄 |
 | `stall.py`、`stall_door.py`、`stall_manager.py`、`stall_queue.py` | 隔間狀態、會旋轉的門、隔間管理、排隊 |
 | `npc.py`、`behavior.py`、`gender.py` | NPC 類別（性別 → 個性）與在隔間內的行為（一般、抽菸、吃東西） |
