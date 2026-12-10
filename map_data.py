@@ -39,6 +39,10 @@ class Door:
     destination: str
     spawn: Point
     label: str
+    # R1c: which way the player faces on arriving through this door (first
+    # person; degrees on the map, -90 = up). Restroom entrances are at the
+    # bottom, so up faces into the room.
+    arrival_yaw_deg: float = -90.0
 
     @property
     def rect_center(self) -> Point:

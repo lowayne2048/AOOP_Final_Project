@@ -44,7 +44,7 @@ def _look(manager: SceneManager, centre, yaw: float) -> pygame.Surface:
     return the first-person view (before it is scaled up)."""
     player = manager.player
     player.position.update(centre[0] - player.width // 2, centre[1] - player.height // 2)
-    manager.view_yaw_deg = yaw
+    player.yaw_deg = yaw
     manager.render(pygame.Surface((1280, 720)))
     return manager.fp_renderer.view
 
@@ -77,15 +77,15 @@ def test_the_hallway_stays_top_down() -> None:
 
 def test_the_arrow_keys_turn_the_first_person_view_only() -> None:
     manager = _game()
-    manager.update(1.0, _keys(RIGHT=True))
-    assert manager.view_yaw_deg == -90
+    manager.turn_view(1.0, _keys(RIGHT=True))
+    assert manager.player.yaw_deg == -90
 
     manager.first_person = True
     start = manager.player.position.copy()
-    manager.update(1.0, _keys(RIGHT=True))
+    manager.turn_view(1.0, _keys(RIGHT=True))
 
-    assert manager.view_yaw_deg == pytest.approx((-90 + FP_TURN_DEG_S) % 360)
-    assert manager.view_yaw_deg != pytest.approx(-90 % 360)
+    assert manager.player.yaw_deg == pytest.approx(-90 + FP_TURN_DEG_S)
+    assert manager.player.yaw_deg != pytest.approx(-90)
     assert manager.player.position == start
 
 

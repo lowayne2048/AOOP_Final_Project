@@ -1,3 +1,5 @@
+import time
+
 import pygame
 
 from debug_tools import FRAME_S, DebugTools
@@ -5,6 +7,31 @@ from map_data import SCREEN_SIZE
 from map_renderer import MapRenderer
 from scenarios import Scenario
 from scenes import SceneManager
+
+# R1c: after the player stops dragging the window's edge for this long, the
+# window is brought to the screen's shape (16:9). Not while dragging: it
+# would fight the window manager.
+ASPECT_SETTLE_S = 0.25
+# The window is never made smaller than this.
+MIN_WINDOW_SIZE = (320, 180)
+
+
+def aspect_locked_size(
+    size: tuple[int, int], before: tuple[int, int]
+) -> tuple[int, int]:
+    """The 16:9 size nearest to what the player dragged the window to:
+    the side they changed more (relative to ``before``) is kept."""
+    width, height = size
+    ratio = SCREEN_SIZE[0] / SCREEN_SIZE[1]
+    width_change = abs(width - before[0]) / max(1, before[0])
+    height_change = abs(height - before[1]) / max(1, before[1])
+    if width_change >= height_change:
+        height = round(width / ratio)
+    else:
+        width = round(height * ratio)
+    if width < MIN_WINDOW_SIZE[0] or height < MIN_WINDOW_SIZE[1]:
+        return MIN_WINDOW_SIZE
+    return (width, height)
 
 
 class Game:
@@ -42,6 +69,11 @@ class Game:
                 self.debug.freeze_urgency = True
             self.scene_manager.start_game(scenario.gender)
         self.running = True
+        # R1c: the window's size before the player started dragging its
+        # edge, and when they last moved it (None when not resizing).
+        self._resize_from: tuple[int, int] | None = None
+        self._resized_at = 0.0
+        self._maximized = False
 
     def run(self) -> None:
         while self.running:
@@ -49,7 +81,14 @@ class Game:
                 if event.type == pygame.QUIT:
                     self.running = False
                 elif event.type == pygame.VIDEORESIZE:
+                    if self._resize_from is None:
+                        self._resize_from = self.screen.get_size()
+                    self._resized_at = time.monotonic()
                     self.screen = pygame.display.set_mode(event.size, pygame.RESIZABLE)
+                elif event.type == pygame.WINDOWMAXIMIZED:
+                    self._maximized = True
+                elif event.type == pygame.WINDOWRESTORED:
+                    self._maximized = False
                 elif event.type == pygame.MOUSEBUTTONDOWN:
                     self.scene_manager.handle_event(
                         event,
@@ -67,6 +106,10 @@ class Game:
             dt = self.clock.tick(60) / 1000
             logical_mouse_position = self._logical_mouse_position(pygame.mouse.get_pos())
             pressed_keys = pygame.key.get_pressed()
+            self._settle_window_shape()
+            # R1c: turning runs on real time, also while the debug clock
+            # is paused.
+            self.scene_manager.turn_view(dt, pressed_keys)
             if self.debug is None:
                 self.scene_manager.update(dt, pressed_keys, logical_mouse_position)
             else:
@@ -83,6 +126,21 @@ class Game:
             pygame.display.flip()
 
         pygame.quit()
+
+    def _settle_window_shape(self) -> None:
+        """Bring a window the player has finished resizing to 16:9 (R1c).
+        A maximized window keeps the screen's size (black bars)."""
+        if self._resize_from is None:
+            return
+        if time.monotonic() - self._resized_at < ASPECT_SETTLE_S:
+            return
+        before, self._resize_from = self._resize_from, None
+        if self._maximized:
+            return
+        size = self.screen.get_size()
+        locked = aspect_locked_size(size, before)
+        if locked != size:
+            self.screen = pygame.display.set_mode(locked, pygame.RESIZABLE)
 
     def _logical_mouse_position(self, position: tuple[int, int]) -> tuple[int, int]:
         width, height = self.screen.get_size()

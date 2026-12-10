@@ -49,7 +49,8 @@ EDGE_SHADE = 0.55
 class FirstPersonRenderer:
     def __init__(self) -> None:
         self.view = pygame.Surface(VIEW_SIZE)
-        self._background = _background(VIEW_SIZE)
+        # Ceiling and floor, one per horizon row.
+        self._backgrounds: dict[int, pygame.Surface] = {}
         # How long the last draw took (ms), shown by the debug overlay.
         self.last_draw_ms = 0.0
 
@@ -60,7 +61,7 @@ class FirstPersonRenderer:
         width, height = VIEW_SIZE
         if camera.columns != width:
             raise ValueError("the camera must have one column per view pixel")
-        horizon = height / 2
+        horizon = height * camera.horizon
         focal = camera.focal
         segments = game_map.render_segments()
         solid = [segment for segment in segments if segment.kind != "fixture"]
@@ -68,7 +69,10 @@ class FirstPersonRenderer:
         projection = project(camera, solid)
 
         view = self.view
-        view.blit(self._background, (0, 0))
+        horizon_row = round(horizon)
+        if horizon_row not in self._backgrounds:
+            self._backgrounds[horizon_row] = _background(VIEW_SIZE, horizon_row)
+        view.blit(self._backgrounds[horizon_row], (0, 0))
         above_eye = FP_CEILING_HEIGHT - FP_EYE_HEIGHT
         for column in range(width):
             index = projection.segment[column]
@@ -130,11 +134,10 @@ def _shade(base: Color, segment: Segment, depth: float, edge: bool) -> Color:
     return (int(base[0] * factor), int(base[1] * factor), int(base[2] * factor))
 
 
-def _background(size: tuple[int, int]) -> pygame.Surface:
-    """Ceiling above the horizon, floor below, each a vertical gradient."""
+def _background(size: tuple[int, int], horizon: int) -> pygame.Surface:
+    """Ceiling above the horizon row, floor below, each a gradient."""
     width, height = size
     surface = pygame.Surface(size)
-    horizon = height // 2
     for row in range(height):
         if row < horizon:
             color = _mix(CEILING_TOP, CEILING_HORIZON, row / max(1, horizon - 1))

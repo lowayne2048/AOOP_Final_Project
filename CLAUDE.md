@@ -44,7 +44,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 | `transition.py` | `Transition` 基底（中點呼叫 `on_switch`）、`FadeTransition`（0.5 秒）、`StairTransition`（2 秒，期間便意用 STAIRS）。過場中玩家輸入被擋，其餘照常運作 |
 | `map_data.py` | 所有座標常數：走廊、教室門、廁所、隔間、樓梯、NPC 走道與排隊位置；樓層與位置 ID（`hallway_id`、`restroom_id`、`floor_of`） |
 | `game_map.py`、`map_renderer.py`、`camera.py` | 地圖碰撞、繪圖、走廊鏡頭 |
-| `render_geometry.py`、`fp_camera.py`、`fp_renderer.py` | 第一人稱原型（R 系列，見 `docs/FPV_R0_EVALUATION.md`）：牆段（`GameMap.render_segments()`，含門板實際角度）、單條射線 `cast_ray`；相機與每欄深度緩衝投影 `project`；廁所第一人稱畫面（`--debug` 數字鍵 7，方向鍵暫時轉鏡頭） |
+| `render_geometry.py`、`fp_camera.py`、`fp_renderer.py` | 第一人稱原型（R 系列，見 `docs/FPV_R0_EVALUATION.md`）：牆段（`GameMap.render_segments()`，含門板實際角度）、單條射線 `cast_ray`；相機與每欄深度緩衝投影 `project`；廁所第一人稱畫面（`--debug` 數字鍵 7；8／9 試視角與水平線）。朝向是 `Player.yaw_deg`（-90 朝北），第一人稱時 `Player.update(facing_deg=...)` 依視角移動（朝北時與地圖方向完全相同）；轉向用左鍵拖曳（`SceneManager.handle_event`）與方向鍵（`turn_view`，`game.py` 每幀以真實時間呼叫）；進廁所時朝向設為 `Door.arrival_yaw_deg`。WSLg 無法鎖定滑鼠，不要用 `set_grab` |
 | `player.py` | 玩家移動、推門、被 NPC 擋（`obstacles`） |
 | `collision.py` | `Bodies`：每幀建一次的角色碰撞快照（`blocker`、`ahead`、`path_clear`、`is_free`、`velocity_of`、`walker_of`） |
 | `npc.py`、`gender.py`、`behavior.py` | NPC → MaleNPC/FemaleNPC → 個性（Normal、Delinquent、Loner）；隔間內行為（一般、抽菸、吃東西）；台詞 |

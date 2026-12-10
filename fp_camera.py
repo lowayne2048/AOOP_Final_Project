@@ -20,6 +20,11 @@ from math import ceil, cos, floor, inf, radians, sin, tan
 from render_geometry import Point, Segment
 
 DEFAULT_FOV_DEG = 70.0
+# R1c, debug keys 8 and 9: the view's width and where the horizon sits
+# (fraction of the height from the top; higher looks a little down), tried
+# out by hand before one pair becomes the default.
+FP_FOV_CHOICES = (70.0, 80.0, 90.0)
+FP_HORIZON_CHOICES = (0.5, 0.42, 0.35)
 DEFAULT_COLUMNS = 320
 # Faces closer than this (px, straight ahead) are cut off. Collision keeps
 # the player's centre 12 px from walls, so nothing visible is ever closer.
@@ -32,6 +37,9 @@ class FirstPersonCamera:
     yaw_deg: float = -90.0
     fov_deg: float = DEFAULT_FOV_DEG
     columns: int = DEFAULT_COLUMNS
+    # Where eye level sits on the screen, as a fraction of its height from
+    # the top (R1c). Above the middle looks a little down at the floor.
+    horizon: float = 0.5
 
     @property
     def forward(self) -> Point:

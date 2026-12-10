@@ -6,6 +6,16 @@ import pygame
 from game_map import GameMap
 
 
+def facing_vector(yaw_deg: float) -> tuple[float, float]:
+    """The unit vector a yaw points along, exact at every right angle (so
+    facing up the map moves exactly as the map keys do)."""
+    turns = yaw_deg / 90.0
+    if turns == round(turns):
+        return ((1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0))[round(turns) % 4]
+    angle = math.radians(yaw_deg)
+    return (math.cos(angle), math.sin(angle))
+
+
 class Player:
     def __init__(
         self,
@@ -31,6 +41,9 @@ class Player:
         self.bumped: list[int] = []
         # 07C-3: seconds left reeling from walking into someone (no moving).
         self.stagger_s = 0.0
+        # R1c: which way the player faces in the first-person view, in
+        # degrees on the map (x right, y down): -90 is up the map.
+        self.yaw_deg = -90.0
 
     @property
     def rect(self) -> pygame.Rect:
@@ -49,11 +62,22 @@ class Player:
         *,
         running: bool = False,
         obstacles: Sequence[pygame.Rect] = (),
+        facing_deg: float | None = None,
     ) -> None:
-        direction = pygame.Vector2(
-            float(pressed_keys[pygame.K_d]) - float(pressed_keys[pygame.K_a]),
-            float(pressed_keys[pygame.K_s]) - float(pressed_keys[pygame.K_w]),
-        )
+        """Move by WASD. With ``facing_deg`` (R1c, first person) the keys
+        move relative to that facing: W forward, S back, A and D sideways;
+        without it they move along the map (W up, D right). Facing up the
+        map (-90) both give the same move."""
+        strafe = float(pressed_keys[pygame.K_d]) - float(pressed_keys[pygame.K_a])
+        ahead = float(pressed_keys[pygame.K_w]) - float(pressed_keys[pygame.K_s])
+        if facing_deg is None:
+            direction = pygame.Vector2(strafe, -ahead)
+        else:
+            forward_x, forward_y = facing_vector(facing_deg)
+            direction = pygame.Vector2(
+                forward_x * ahead - forward_y * strafe,
+                forward_y * ahead + forward_x * strafe,
+            )
         if self.stagger_s > 0:
             self.stagger_s = max(0.0, self.stagger_s - max(0.0, dt))
             self.door_contacts = []

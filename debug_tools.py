@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING
 
 import pygame
 
+from fp_camera import FP_FOV_CHOICES, FP_HORIZON_CHOICES
 from map_data import (
     RESTROOM_BOTTOM_WALL_Y,
     RESTROOM_NPC_DOWN_X,
@@ -63,6 +64,12 @@ _SPOT = (40, 160, 90)
 _GAP = (230, 140, 20)
 _TEXT = (20, 20, 20)
 _PANEL = (255, 255, 255)
+
+
+def _next(choices: tuple[float, ...], current: float) -> float:
+    """The choice after ``current``, round to the first."""
+    index = choices.index(current) if current in choices else -1
+    return choices[(index + 1) % len(choices)]
 
 
 class DebugClock:
@@ -138,6 +145,10 @@ class DebugTools:
             manager.urgency_frozen = self.freeze_urgency
         elif key == pygame.K_7:
             manager.first_person = not manager.first_person
+        elif key == pygame.K_8:
+            manager.fp_fov_deg = _next(FP_FOV_CHOICES, manager.fp_fov_deg)
+        elif key == pygame.K_9:
+            manager.fp_horizon = _next(FP_HORIZON_CHOICES, manager.fp_horizon)
         else:
             return False
         return True
@@ -257,15 +268,16 @@ class DebugTools:
             f"seed={self.seed}  place={location}",
             f"overlaps now={overlaps}  pass-throughs={passes}",
             "urgency FROZEN" if self.freeze_urgency else "urgency running",
-            "1 overlay 2 pause 3 step 4/5 speed 6 urgency 7 first person",
+            "1 overlay 2 pause 3 step 4/5 speed 6 urgency 7 first person 8 fov 9 horizon",
         ]
         if manager.first_person:
             renderer = manager.fp_renderer
             drawn = renderer.last_draw_ms if renderer is not None else 0.0
+            yaw = manager.player.yaw_deg if manager.player is not None else 0.0
             lines.insert(
                 -1,
-                f"first person  yaw={manager.view_yaw_deg:5.1f}  fps={self.fps:5.1f}  "
-                f"view {drawn:4.1f} ms  (arrows turn)",
+                f"first person  yaw={yaw:6.1f}  fov={manager.fp_fov_deg:.0f}  "
+                f"horizon={manager.fp_horizon:.2f}  fps={self.fps:5.1f}  view {drawn:4.1f} ms",
             )
         if manager.scenario is not None:
             lines.insert(0, f"scenario: {manager.scenario.name}")

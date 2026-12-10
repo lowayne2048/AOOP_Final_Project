@@ -9,7 +9,7 @@ import pygame
 from behavior import EatingBehavior, NormalUseBehavior, SmokingBehavior
 from camera import Camera
 from collision import Bodies
-from fp_camera import FirstPersonCamera
+from fp_camera import FP_FOV_CHOICES, FP_HORIZON_CHOICES, FirstPersonCamera
 from fp_renderer import VIEW_SIZE as FP_VIEW_SIZE, FirstPersonRenderer
 from game_session import Attempt, CharacterSession, FailureReason
 from game_map import GameMap
@@ -62,11 +62,25 @@ class GameState(Enum):
     SUCCESS = auto()
 
 
-# R1b: how fast the arrow keys turn the first-person view.
+# R1b, R1c: how fast the arrow keys turn the first-person view.
 FP_TURN_DEG_S = 150.0
+# R1c: dragging with the left button turns this much per px across; one
+# move bigger than FP_DRAG_MAX_REL_PX is a glitch of the pointer (seen under
+# WSLg) and is ignored.
+FP_DRAG_DEG_PER_PX = 0.25
+FP_DRAG_MAX_REL_PX = 150
 # R1b: the top-down map in a corner of the first-person view.
 FP_MINIMAP_SIZE = (240, 180)
 FP_MINIMAP_MARGIN = 8
+
+
+def _held(pressed_keys: Sequence[bool], key: int) -> bool:
+    """Whether ``key`` is held. A key the mapping does not list is not held
+    (tests pass a dict of only the keys they use)."""
+    try:
+        return bool(pressed_keys[key])
+    except (KeyError, IndexError):
+        return False
 
 
 class SceneManager:
@@ -131,10 +145,10 @@ class SceneManager:
         # for, rather than go round, someone who just stopped).
         self.player_still_s = 0.0
         # R1b, debug only (key 7): restrooms are drawn in first person,
-        # looking along view_yaw_deg (-90 = up the map), which the arrow
-        # keys turn for now; R1c moves the facing to the player.
+        # looking where the player faces (Player.yaw_deg, R1c).
         self.first_person = False
-        self.view_yaw_deg = -90.0
+        self.fp_fov_deg = FP_FOV_CHOICES[0]
+        self.fp_horizon = FP_HORIZON_CHOICES[0]
         self.fp_renderer: FirstPersonRenderer | None = None
         self.current_scene: StartScene | HallwayScene | RestroomScene = StartScene(self)
 
@@ -148,6 +162,12 @@ class SceneManager:
             and logical_mouse_position is not None
         ):
             self.mouse_position = logical_mouse_position
+
+        if event.type == pygame.MOUSEMOTION:
+            # R1c: dragging with the left button turns the first-person view.
+            if event.buttons[0] and abs(event.rel[0]) <= FP_DRAG_MAX_REL_PX:
+                self._turn(event.rel[0] * FP_DRAG_DEG_PER_PX)
+            return
 
         if event.type == pygame.KEYDOWN:
             if self.state is GameState.PLAYING and event.key == pygame.K_ESCAPE:
@@ -242,9 +262,6 @@ class SceneManager:
             if self.scenario_run is not None:
                 self.scenario_run.update(self.attempt.elapsed_s)
         self._cool_down_bumps(dt)
-        if self.first_person:
-            turn = pressed_keys[pygame.K_RIGHT] - pressed_keys[pygame.K_LEFT]
-            self.view_yaw_deg = (self.view_yaw_deg + turn * FP_TURN_DEG_S * dt) % 360
         previous_position = self.player.position.copy()
         climbing = isinstance(self.transition, StairTransition)
         if self.transition is not None:
@@ -299,6 +316,32 @@ class SceneManager:
                     self.character_session,
                     self.attempt,
                 )
+
+    @property
+    def first_person_controls(self) -> bool:
+        """Whether the player is seen and moved in first person (R1c): only
+        in a restroom, the hallway has no first-person view yet."""
+        return self.first_person and isinstance(self.current_scene, RestroomScene)
+
+    def turn_view(self, dt: float, pressed_keys: Sequence[bool]) -> None:
+        """Turn with the arrow keys (R1c). Called once per drawn frame with
+        real time, apart from the game's update, so the view also turns
+        while the debug clock is paused."""
+        if not self.first_person_controls:
+            return
+        turn = _held(pressed_keys, pygame.K_RIGHT) - _held(pressed_keys, pygame.K_LEFT)
+        if turn:
+            self._turn(turn * FP_TURN_DEG_S * max(0.0, dt))
+
+    def _turn(self, degrees: float) -> None:
+        if (
+            not self.first_person_controls
+            or self.state is not GameState.PLAYING
+            or self.transition is not None
+            or self.player is None
+        ):
+            return
+        self.player.yaw_deg = (self.player.yaw_deg + degrees + 180.0) % 360.0 - 180.0
 
     def start_new_character(self, gender: str) -> None:
         if gender not in ("male", "female"):
@@ -491,6 +534,7 @@ class SceneManager:
         except KeyError:
             raise ValueError(f"Unsupported restroom destination: {door.destination}") from None
         self.player.position.update(door.spawn)
+        self.player.yaw_deg = door.arrival_yaw_deg
         stall_manager = self._stall_manager_for(restroom_map)
         self.current_scene = RestroomScene(
             self,
@@ -1041,7 +1085,11 @@ class RestroomScene:
                 dt,
                 pressed_keys,
                 self.game_map,
+                # R1c: the player can run in a restroom too.
+                running=_held(pressed_keys, pygame.K_LSHIFT)
+                or _held(pressed_keys, pygame.K_RSHIFT),
                 obstacles=[npc.rect for npc in npcs],
+                facing_deg=self.player.yaw_deg if self.manager.first_person else None,
             )
             for line in self.manager.player_bumped([npcs[i] for i in self.player.bumped]):
                 self._show_message(line)
@@ -1121,7 +1169,11 @@ class RestroomScene:
     def fp_camera(self) -> FirstPersonCamera:
         """The first-person view from the player's eyes (R1b)."""
         return FirstPersonCamera(
-            self.player.rect.center, self.manager.view_yaw_deg, columns=FP_VIEW_SIZE[0]
+            self.player.rect.center,
+            self.player.yaw_deg,
+            fov_deg=self.manager.fp_fov_deg,
+            columns=FP_VIEW_SIZE[0],
+            horizon=self.manager.fp_horizon,
         )
 
     def _draw_first_person(self, surface: pygame.Surface) -> None:
