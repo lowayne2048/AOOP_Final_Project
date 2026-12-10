@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from gender import Gender
+from restroom_layout import Lane, QueueLine, RestroomLayout, queue_line_for
 
 
 RectData = tuple[int, int, int, int]
@@ -31,6 +32,8 @@ class StallConfig:
     # Where an NPC stands (centre) while using the stall: beside the toilet
     # and clear of the door's swing, so the door can close behind it.
     npc_use_point: Point | None = None
+    # R1d-2: the line of people waiting for this stall (None: no NPCs).
+    queue: QueueLine | None = None
 
 
 @dataclass(frozen=True)
@@ -84,6 +87,8 @@ class MapData:
     # but in first person they stand on a gap and stop short of the ceiling
     # (FP_PARTITION_HEIGHTS), so the room is seen over and under them.
     partitions: tuple[RectData, ...] = ()
+    # R1d-2: where NPCs walk in a restroom (None: no NPCs here).
+    npc_layout: RestroomLayout | None = None
 
 
 SCREEN_SIZE = (1280, 720)
@@ -157,6 +162,46 @@ STALL_QUEUE_APPROACH_OFFSET = 26
 STALL_QUEUE_CAPACITY = 4
 # Half the height of the strip in front of a stall counted as its queue.
 STALL_QUEUE_LANE_HALF_HEIGHT = 20
+
+
+def _stall_queue_line(interaction_point: Point) -> QueueLine:
+    """R1d-2: the line in front of a real restroom's stall: running left
+    from STALL_QUEUE_FRONT_X, level with the stall's interaction point;
+    people walk round it below (towards the entrance)."""
+    return queue_line_for(
+        interaction_point,
+        front=(STALL_WALL_X, interaction_point[1]),
+        direction=(-1, 0),
+        side=(0, 1),
+        head_distance=STALL_WALL_X - STALL_QUEUE_FRONT_X,
+        spacing=STALL_QUEUE_SPACING,
+        capacity=STALL_QUEUE_CAPACITY,
+        approach_offset=STALL_QUEUE_APPROACH_OFFSET,
+        half_width=STALL_QUEUE_LANE_HALF_HEIGHT,
+    )
+
+
+# R1d-2: the real restrooms' ways for NPCs (both alike): the lanes run up
+# from the bottom wall to just under the top wall (the top wall is 14 px
+# thick from y 60, and 16 px more is left clear).
+RESTROOM_NPC_LAYOUT = RestroomLayout(
+    up_lane=Lane(
+        (RESTROOM_NPC_UP_X, RESTROOM_BOTTOM_WALL_Y),
+        (RESTROOM_NPC_UP_X, 74 + 16),
+        RESTROOM_NPC_LANE_HALF_WIDTH,
+    ),
+    down_lane=Lane(
+        (RESTROOM_NPC_DOWN_X, RESTROOM_BOTTOM_WALL_Y),
+        (RESTROOM_NPC_DOWN_X, 74 + 16),
+        RESTROOM_NPC_LANE_HALF_WIDTH,
+    ),
+    entry=RESTROOM_NPC_ENTRY,
+    exit=RESTROOM_NPC_EXIT,
+    exit_span=(
+        (RESTROOM_EXIT_SPAN[0], RESTROOM_NPC_EXIT[1]),
+        (RESTROOM_EXIT_SPAN[1], RESTROOM_NPC_EXIT[1]),
+    ),
+)
 
 EXTERIOR_MAP = MapData(
     name="Exploration",
@@ -260,6 +305,7 @@ def _stall_configs(restroom_id: str, stall_count: int) -> tuple[StallConfig, ...
         door_start = top + (bottom - top - STALL_DOOR_WIDTH) // 2
         door_center_y = door_start + STALL_DOOR_WIDTH // 2
         hinge_line_x = STALL_WALL_X + STALL_WALL_THICKNESS // 2
+        interaction_point = (RESTROOM_NPC_DOWN_X, door_center_y)
         configs.append(
             StallConfig(
                 stall_id=f"{restroom_id}-{index + 1}",
@@ -270,7 +316,7 @@ def _stall_configs(restroom_id: str, stall_count: int) -> tuple[StallConfig, ...
                     STALL_WALL_THICKNESS,
                     STALL_DOOR_WIDTH,
                 ),
-                interaction_point=(RESTROOM_NPC_DOWN_X, door_center_y),
+                interaction_point=interaction_point,
                 inside_interaction_point=(
                     STALL_WALL_X
                     + STALL_WALL_THICKNESS
@@ -285,6 +331,7 @@ def _stall_configs(restroom_id: str, stall_count: int) -> tuple[StallConfig, ...
                 ),
                 toilet_rect=_toilet_rect(index, stall_count),
                 npc_use_point=(STALL_NPC_USE_X, door_center_y),
+                queue=_stall_queue_line(interaction_point),
             )
         )
     return tuple(configs)
@@ -369,6 +416,7 @@ def _restroom_map(kind: str, floor: int) -> MapData:
             spawn=(352, 464),
             stalls=_stall_configs(room_id, 3),
             gender=Gender.MALE,
+            npc_layout=RESTROOM_NPC_LAYOUT,
         )
     return MapData(
         name="Women's restroom",
@@ -387,6 +435,7 @@ def _restroom_map(kind: str, floor: int) -> MapData:
         spawn=(352, 464),
         stalls=_stall_configs(room_id, 4),
         gender=Gender.FEMALE,
+        npc_layout=RESTROOM_NPC_LAYOUT,
     )
 
 

@@ -13,14 +13,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Union
 
-from map_data import (
-    STALL_QUEUE_CAPACITY,
-    STALL_QUEUE_FRONT_X,
-    STALL_QUEUE_LANE_HALF_HEIGHT,
-    STALL_QUEUE_SPACING,
-    STALL_WALL_X,
-    Point,
-)
+from map_data import Point
+from restroom_layout import QueueLine
 
 if TYPE_CHECKING:
     from npc import NPC
@@ -40,10 +34,19 @@ QueueMember = Union["NPC", _PlayerMarker]
 
 
 class StallQueue:
-    def __init__(self, stall: Stall, capacity: int = STALL_QUEUE_CAPACITY) -> None:
+    """Who waits for one stall, in order. Where they stand is the stall's
+    line (``Stall.queue_line``, R1d-2), whichever way it runs."""
+
+    def __init__(self, stall: Stall, capacity: int | None = None) -> None:
+        line = stall.queue_line
+        if line is None:
+            raise ValueError(f"Stall {stall.stall_id!r} has no queue line")
+        if capacity is None:
+            capacity = line.capacity
         if capacity < 1:
             raise ValueError("capacity must be at least 1")
         self._stall = stall
+        self._line: QueueLine = line
         self._capacity = capacity
         self._members: list[QueueMember] = []
         # 07B-3a: the member a gap is open in front of, if any.
@@ -52,6 +55,10 @@ class StallQueue:
     @property
     def stall(self) -> Stall:
         return self._stall
+
+    @property
+    def line(self) -> QueueLine:
+        return self._line
 
     @property
     def capacity(self) -> int:
@@ -148,17 +155,8 @@ class StallQueue:
         return self._place_point(index)
 
     def _place_point(self, place: int) -> Point:
-        return (
-            STALL_QUEUE_FRONT_X - place * STALL_QUEUE_SPACING,
-            self._stall.interaction_point[1],
-        )
+        return self._line.place(place)
 
     def lane_contains(self, position: Point) -> bool:
         """Whether ``position`` is in the strip in front of the stall door."""
-        x, y = position
-        left = self._place_point(self._capacity - 1)[0] - STALL_QUEUE_SPACING // 2
-        _, lane_y = self._stall.interaction_point
-        return (
-            left <= x < STALL_WALL_X
-            and abs(y - lane_y) <= STALL_QUEUE_LANE_HALF_HEIGHT
-        )
+        return self._line.strip_contains(position, self._capacity)

@@ -7,6 +7,7 @@ from math import hypot
 from typing import TYPE_CHECKING
 
 from map_data import Point, StallConfig
+from restroom_layout import QueueLine
 from stall_door import DEFAULT_STALL_DOOR_SETTINGS, DoorMotionState, StallDoor
 
 if TYPE_CHECKING:
@@ -128,6 +129,7 @@ class Stall:
         self._inward_direction = config.inward_direction
         self._toilet_rect = config.toilet_rect
         self._npc_use_point = config.npc_use_point
+        self._queue_line = config.queue
 
     @property
     def stall_id(self) -> str:
@@ -197,6 +199,11 @@ class Stall:
     def inward_direction(self) -> Point:
         """The way the door swings open, into the stall."""
         return self._inward_direction
+
+    @property
+    def queue_line(self) -> QueueLine | None:
+        """R1d-2: where people wait for this stall (None: no NPCs here)."""
+        return self._queue_line
 
     @property
     def npc_use_point(self) -> Point | None:

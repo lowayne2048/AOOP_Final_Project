@@ -25,19 +25,21 @@ from typing import TYPE_CHECKING
 import pygame
 
 from fp_camera import FP_FOV_CHOICES, FP_HORIZON_CHOICES
-from map_data import (
-    RESTROOM_BOTTOM_WALL_Y,
-    RESTROOM_NPC_DOWN_X,
-    RESTROOM_NPC_UP_X,
-    is_hallway,
-)
+from map_data import is_hallway
 from npc_trip import TripPhase
+from restroom_layout import RestroomLayout
 from stall_queue import PLAYER
 
 if TYPE_CHECKING:
     from scenes import SceneManager
 
 FRAME_S = 1 / 60
+
+
+def _npc_layout(scene: object) -> RestroomLayout | None:
+    """The ways NPCs take in the restroom ``scene`` shows (R1d-2), if any."""
+    game_map = getattr(scene, "game_map", None)
+    return None if game_map is None else game_map.data.npc_layout
 SPEEDS = (1, 2, 4, 8)
 # Running behind, at most this many frames of catching up per drawn frame
 # (for each step of speed); the rest of the lag is dropped.
@@ -169,19 +171,21 @@ class DebugTools:
         scene = manager.current_scene
         if location is not None and hasattr(scene, "view_offset"):
             offset = pygame.Vector2(scene.view_offset())
-            # R1d-1: a layout prototype has no NPC lanes.
-            if not is_hallway(location) and not manager.is_layout_room(location):
-                self._draw_lanes(surface, offset)
+            # R1d-1: a layout prototype has no NPC lanes (R1d-2: its map has
+            # no npc_layout).
+            ways = None if is_hallway(location) else _npc_layout(scene)
+            if ways is not None:
+                self._draw_lanes(surface, ways, offset)
                 self._draw_lines(surface, manager, location, offset)
             self._draw_npcs(surface, manager, location, offset)
         self._draw_panel(surface, manager, location)
 
-    def _draw_lanes(self, surface: pygame.Surface, offset: pygame.Vector2) -> None:
-        # Inside the walls (the top wall is 14 px thick from y 60).
-        top, bottom = 74 + 16 + offset.y, RESTROOM_BOTTOM_WALL_Y + offset.y
-        for x in (RESTROOM_NPC_UP_X, RESTROOM_NPC_DOWN_X):
+    def _draw_lanes(
+        self, surface: pygame.Surface, ways: RestroomLayout, offset: pygame.Vector2
+    ) -> None:
+        for lane in (ways.up_lane, ways.down_lane):
             pygame.draw.line(
-                surface, _LANE, (x + offset.x, top), (x + offset.x, bottom), 1
+                surface, _LANE, lane.end + offset, lane.start + offset, 1
             )
 
     def _draw_lines(
