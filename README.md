@@ -189,9 +189,9 @@ python main.py --help               # 列出所有選項
 | `render_geometry.py`、`fp_camera.py`、`fp_renderer.py` | 第一人稱原型：牆段與射線、相機與投影、廁所第一人稱畫面 |
 | `restroom_layout.py` | NPC 在廁所走與排的幾何（隊伍、走道、出入口），地圖座標、方向跟著設施、可平移 |
 | `layout_prototypes.py` | 男廁布局原型 V1～V5（說明見 `docs/R1D_LAYOUTS.md`） |
-| `player.py`、`urgency.py`、`hud.py`、`game_session.py` | 玩家移動與推門、便意系統、介面、角色與每局紀錄 |
+| `player.py`、`body_shape.py`、`urgency.py`、`hud.py`、`game_session.py` | 玩家移動與推門、玩家與 NPC 共用的身體方向規則、便意系統、介面、角色與每局紀錄 |
 | `stall.py`、`stall_door.py`、`stall_manager.py`、`stall_queue.py` | 隔間狀態、會旋轉的門、隔間管理、排隊 |
-| `npc.py`、`behavior.py`、`gender.py` | NPC 類別（性別 → 個性）與在隔間內的行為（一般、抽菸、吃東西） |
+| `npc.py`、`behavior.py`、`gender.py` | NPC 類別（性別 → 個性）與在隔間內的行為（一般、抽菸、吃東西）；原型裡的人形身體（R1d-3a） |
 | `npc_trip.py`、`restroom_traffic.py` | NPC 行程狀態機（狀態圖見 `docs/diagrams/npc_trip_states.md`）；出發、選隔間、推門、排隊、使用、離開 |
 | `npc_walker.py`、`collision.py` | NPC 走路、繞過別人、讓路；角色碰撞 |
 | `traffic_settings.py` | 各樓層、男女廁的 NPC 人流設定 |

@@ -243,7 +243,10 @@ class NPCWalker:
                 elif not self.detour:
                     # Round them: back onto the route, past what is behind.
                     self._rejoin(targets, bodies)
-        if bodies is None or npc.position == start:
+        if npc.position == start:
+            return
+        if bodies is None:
+            npc.turn_body(npc.position - start, lambda rect: True)
             return
 
         blocker = bodies.blocker(
@@ -251,6 +254,7 @@ class NPCWalker:
         )
         off_route = bool(saved_detour) and bodies.blocked_by_map(npc.location, npc.rect)
         if blocker is None and not off_route:
+            self._turn_body(npc.position - start, bodies)
             self._moved(bodies)
             # 07B-3a.2: walking a way round is not being stuck.
             if not saved_detour:
@@ -459,6 +463,19 @@ class NPCWalker:
             self.stuck_s = 0.0
         else:
             self.stuck_s += dt
+
+    def _turn_body(self, moved: pygame.Vector2, bodies: Bodies) -> None:
+        """R1d-3a: a person-shaped body turns to the way it walked, unless
+        turned it would be in a wall or newly in someone."""
+        npc = self.npc
+        if npc.body is None:
+            return
+        before = npc.rect
+        npc.turn_body(
+            moved,
+            lambda rect: not bodies.blocked_by_map(npc.location, rect)
+            and bodies.blocker(npc, rect, before, ignore_npcs=self.passing_through) is None,
+        )
 
     def _moved(self, bodies: Bodies) -> None:
         self.blocked_s = 0.0

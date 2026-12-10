@@ -597,6 +597,15 @@ def _against_the_toilet(config, body) -> list[pygame.Rect]:
     return [rect for rect in bodies if interior.contains(rect)]
 
 
+def _person_at_the_toilet(config, body) -> pygame.Rect:
+    """A person's ``body`` facing the door, centred on the NPC's use point."""
+    across, depth = body
+    size = (across, depth) if config.inward_direction == (0, -1) else (depth, across)
+    rect = pygame.Rect((0, 0), size)
+    rect.center = config.npc_use_point
+    return rect
+
+
 def _door_hits(layout_map, config, body) -> bool:
     stall = StallManager.from_map_data(layout_map).stalls[config.stall_id]
     return any(stall.door.intersects_rect(body, angle_deg=angle) for angle in range(91))
@@ -613,10 +622,11 @@ def test_the_toilet_stands_in_the_middle_of_its_stall(layout) -> None:
         else:
             assert abs(toilet.centery - interior.centery) <= 1
             assert toilet.right == interior.right
-        # Whoever uses it stands right in front of it.
-        use = pygame.Rect(0, 0, 24, 24)
-        use.center = config.npc_use_point
-        assert not use.colliderect(toilet) and _gap(use, toilet) <= 2
+        # Whoever uses it stands right in front of it (R1d-3a: an NPC with
+        # a person's body, boy or girl, facing the door).
+        for body in BODIES.values():
+            use = _person_at_the_toilet(config, body)
+            assert not use.colliderect(toilet) and _gap(use, toilet) <= 2
 
 
 @pytest.mark.parametrize("gender", ["male", "female"])

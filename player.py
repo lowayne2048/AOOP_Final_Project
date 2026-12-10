@@ -3,23 +3,8 @@ from collections.abc import Sequence
 
 import pygame
 
+from body_shape import body_size, faces_across as _faces_across
 from game_map import GameMap
-
-
-# R1d-1.4: a body turns to the other axis only past 45 degrees by this
-# much, so looking about near a diagonal does not flip it back and forth.
-BODY_TURN_MARGIN_DEG = 10.0
-
-
-def _faces_across(yaw_deg: float, now_across: bool | None) -> bool:
-    """Whether a body facing ``yaw_deg`` lies across the map (facing left or
-    right). ``now_across`` is how it lies now (None: no margin)."""
-    off_horizontal = abs((yaw_deg + 90.0) % 180.0 - 90.0)  # 0 facing left/right
-    if now_across is None:
-        return off_horizontal < 45.0
-    if now_across:
-        return off_horizontal < 45.0 + BODY_TURN_MARGIN_DEG
-    return off_horizontal < 45.0 - BODY_TURN_MARGIN_DEG
 
 
 def facing_vector(yaw_deg: float) -> tuple[float, float]:
@@ -88,8 +73,7 @@ class Player:
     def _body_size(self) -> tuple[int, int]:
         if self.body is None:
             return self._square
-        across, depth = self.body
-        return (depth, across) if self._facing_across else (across, depth)
+        return body_size(self.body, self._facing_across)
 
     def _resize(self, width: int, height: int) -> None:
         centre = self.position + pygame.Vector2(self.width, self.height) / 2

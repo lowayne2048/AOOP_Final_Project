@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from random import Random
 from typing import TYPE_CHECKING
 
@@ -15,6 +15,7 @@ from behavior import (
     NormalUseBehavior,
     SmokingBehavior,
 )
+from body_shape import Body, body_size, faces_across, yaw_of
 from gender import Gender
 from stall import NPCReaction, NPCReactionCode
 
@@ -41,7 +42,8 @@ class NPC:
     EXCUSE_LINE = "借過一下。"
     # 07C-3: said when the player walks into this NPC.
     BUMP_LINE = "不好意思。"
-    # Body size in pixels, the same as the player's.
+    # Body size in pixels, the same as the player's: a square, unless given
+    # a person's body (``set_body``, R1d-3a, the layout prototypes only).
     SIZE = 24
     DEFAULT_WALK_SPEED = 170.0
 
@@ -78,6 +80,11 @@ class NPC:
         # in the world. ``position`` is the centre of its body there.
         self.location: str | None = None
         self.position = pygame.Vector2()
+        # R1d-3a: a body the shape of a person (across the shoulders, front
+        # to back, px) lying along the axis the NPC last walked, or None for
+        # the plain SIZE square.
+        self.body: Body | None = None
+        self._facing_across = False  # walking left or right on the map
         self._current_behavior = NormalUseBehavior()
         initial_behavior = (
             behavior if behavior is not None else NormalUseBehavior()
@@ -116,9 +123,49 @@ class NPC:
 
     @property
     def rect(self) -> pygame.Rect:
-        rect = pygame.Rect(0, 0, self.SIZE, self.SIZE)
+        if self.body is None:
+            rect = pygame.Rect(0, 0, self.SIZE, self.SIZE)
+        else:
+            rect = pygame.Rect((0, 0), body_size(self.body, self._facing_across))
         rect.center = (round(self.position.x), round(self.position.y))
         return rect
+
+    def set_body(self, body: Body | None) -> None:
+        """Take a person-shaped body (across, front to back), or the plain
+        square again (None); the centre stays where it is."""
+        self.body = body
+
+    def body_size_facing(self, heading: tuple[float, float]) -> tuple[int, int]:
+        """Width and height of the body once turned to walk along
+        ``heading`` (as it lies now for no heading)."""
+        if self.body is None:
+            return (self.SIZE, self.SIZE)
+        if heading[0] == 0 and heading[1] == 0:
+            return body_size(self.body, self._facing_across)
+        return body_size(self.body, faces_across(yaw_of(*heading), None))
+
+    def face(self, heading: tuple[float, float]) -> None:
+        """Turn the body to face along ``heading`` straight away (someone
+        placed where they stand, e.g. at a toilet facing the door)."""
+        if heading[0] != 0 or heading[1] != 0:
+            self._facing_across = faces_across(yaw_of(*heading), None)
+
+    def turn_body(
+        self,
+        heading: tuple[float, float],
+        fits: Callable[[pygame.Rect], bool],
+    ) -> None:
+        """Turn a person-shaped body to the axis of ``heading`` (the way it
+        walks), about its centre, unless ``fits`` says the turned body would
+        not fit there; then it turns later, once it does (as the player)."""
+        if self.body is None or (heading[0] == 0 and heading[1] == 0):
+            return
+        across = faces_across(yaw_of(*heading), self._facing_across)
+        if across == self._facing_across:
+            return
+        self._facing_across = across
+        if not fits(self.rect):
+            self._facing_across = not across
 
     def place(self, location: str, position: tuple[float, float]) -> None:
         self.location = location

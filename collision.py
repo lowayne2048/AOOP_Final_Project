@@ -1,6 +1,8 @@
 """Who is in whose way (Tasks 06C-1 and 06C-3).
 
-Everyone is a 24x24 body. ``Bodies`` answers, for one NPC, whether a step
+Everyone is a 24x24 body, except NPCs and the player given a person's body
+in the layout prototypes (R1d-1.4, R1d-3a: a rect lying along an axis).
+``Bodies`` answers, for one NPC, whether a step
 runs into another NPC at the same place or into the player, who stands in
 its way a few steps ahead, and whether a way round them is clear of people,
 walls and fixtures. It is built once a frame from everyone present and reads
@@ -32,6 +34,18 @@ Blocker = Union["NPC", _PlayerMarker]
 _PATH_STEP = 6
 # Pixels of rounding allowed when telling whether someone is to the side.
 _LATERAL_SLACK = 0.01
+
+
+def _side_by_side(rect: pygame.Rect, other: pygame.Rect, right: pygame.Vector2) -> float:
+    """How far apart, square to a heading (``right``), the centres of two
+    rects along the axes are when they just touch side by side."""
+    half_width = (rect.width + other.width) / 2
+    half_height = (rect.height + other.height) / 2
+    if half_width == half_height:
+        # Two squares the same size (everyone but in the prototypes): as
+        # before R1d-3a, to the last bit.
+        return half_width * (abs(right.x) + abs(right.y))
+    return half_width * abs(right.x) + half_height * abs(right.y)
 
 
 class Bodies:
@@ -129,15 +143,13 @@ class Bodies:
         Anyone already overlapped is left out (they are being stepped away
         from).
 
-        07B-3a.2: bodies are squares, so on a slant someone further to the
-        side than a body's width is still in the way (up to about 34 px at
-        45 degrees): how far counts goes by the heading."""
+        07B-3a.2: bodies are rects along the axes, so on a slant someone
+        further to the side than a body's width is still in the way (up to
+        about 34 px at 45 degrees for two squares): how far counts goes by
+        the heading and (R1d-3a) by the two bodies' shapes."""
         right = pygame.Vector2(-heading.y, heading.x)
         here = pygame.Vector2(mover.position)
         rect = mover.rect
-        size = rect.width
-        # Two squares side by side along ``heading`` touch this far apart.
-        clear = size * (abs(right.x) + abs(right.y)) - _LATERAL_SLACK
         nearest = None
         candidates: list[tuple[Blocker, pygame.Vector2, pygame.Rect]] = []
         player = self.player_rect_at(mover.location)
@@ -155,6 +167,7 @@ class Bodies:
             lateral = offset.dot(right)
             # Far enough to the side is out of the way, give or take the
             # rounding in ``heading`` (07B-3a.1).
+            clear = _side_by_side(rect, other_rect, right) - _LATERAL_SLACK
             if abs(lateral) >= clear or rect.colliderect(other_rect):
                 continue
             if nearest is None or along < nearest[1]:
@@ -175,7 +188,6 @@ class Bodies:
         """Whether ``mover`` could walk along ``points`` without touching a
         wall, a fixture or anyone other than ``ignore``."""
         location = mover.location
-        size = mover.rect.width
         player = self.player_rect_at(location)
         if ignore is PLAYER:
             player = None
@@ -192,9 +204,11 @@ class Bodies:
         for start, end in zip(points, points[1:]):
             stretch = pygame.Vector2(end) - pygame.Vector2(start)
             steps = max(1, int(stretch.length() // _PATH_STEP))
+            # R1d-3a: a person's body turns to walk along the stretch.
+            size = mover.body_size_facing((stretch.x, stretch.y))
             for step in range(1, steps + 1):
                 point = pygame.Vector2(start) + stretch * (step / steps)
-                rect = pygame.Rect(0, 0, size, size)
+                rect = pygame.Rect((0, 0), size)
                 rect.center = (round(point.x), round(point.y))
                 if self.blocked_by_map(location, rect):
                     return False

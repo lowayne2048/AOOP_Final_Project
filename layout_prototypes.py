@@ -90,9 +90,10 @@ TOILET_U = round((STALL_PITCH - TOILET[0]) / 2)
 # A metal foot under each partition's front end, shared by the stalls
 # either side (R1d-1.2): how far it runs along the partition.
 FOOT = 8
-# Inside a stall, where the user stands (a body's centre): right in front
-# of the toilet, clear of the door's swing.
-STALL_USE_SPOT = (STALL_PITCH // 2, TOILET[1] + PLAYER_SIZE // 2 + 1)
+# Inside a stall, where an NPC using it stands (a body's centre, R1d-3a: a
+# person's body, facing the door): right in front of the toilet, the deeper
+# (a girl's) body touching it, so either is clear of the door's swing.
+STALL_USE_SPOT = (STALL_PITCH // 2, TOILET[1] + max(depth for _, depth in BODIES.values()) // 2)
 
 # Lines (queue spots are body centres, head first).
 DOOR_AISLE = 50           # 1.0 m between a stall door and its line
