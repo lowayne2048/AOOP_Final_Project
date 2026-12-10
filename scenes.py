@@ -619,6 +619,7 @@ class SceneManager:
             stall_manager,
             Random(seed),
             traffic_settings(stall_manager.restroom_id),
+            layout=restroom_map.npc_layout,
         )
         if populate:
             traffic.populate_initial()

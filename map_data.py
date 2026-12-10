@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from gender import Gender
@@ -9,11 +9,37 @@ RectData = tuple[int, int, int, int]
 Point = tuple[int, int]
 
 
+# R1d-2b: every piece of a map can be moved (``translated``) as it is, for
+# the one big map to come. Directions (a door's ``inward_direction``, a
+# door's ``arrival_yaw_deg``) stay; points that belong to another map (where
+# a door or a stair takes you) stay too.
+
+
+def _moved_point(point: Point, dx: int, dy: int) -> Point:
+    return (point[0] + dx, point[1] + dy)
+
+
+def _moved_rect(rect: RectData, dx: int, dy: int) -> RectData:
+    x, y, width, height = rect
+    return (x + dx, y + dy, width, height)
+
+
+def _moved_optional_point(point: Point | None, dx: int, dy: int) -> Point | None:
+    return None if point is None else _moved_point(point, dx, dy)
+
+
+def _moved_optional_rect(rect: RectData | None, dx: int, dy: int) -> RectData | None:
+    return None if rect is None else _moved_rect(rect, dx, dy)
+
+
 @dataclass(frozen=True)
 class Fixture:
     kind: str
     rect: RectData
     label: str = ""
+
+    def translated(self, dx: int, dy: int) -> "Fixture":
+        return replace(self, rect=_moved_rect(self.rect, dx, dy))
 
 
 @dataclass(frozen=True)
@@ -35,6 +61,21 @@ class StallConfig:
     # R1d-2: the line of people waiting for this stall (None: no NPCs).
     queue: QueueLine | None = None
 
+    def translated(self, dx: int, dy: int) -> "StallConfig":
+        return replace(
+            self,
+            door_rect=_moved_rect(self.door_rect, dx, dy),
+            interaction_point=_moved_point(self.interaction_point, dx, dy),
+            hinge_position=_moved_optional_point(self.hinge_position, dx, dy),
+            inside_interaction_point=_moved_optional_point(
+                self.inside_interaction_point, dx, dy
+            ),
+            interior_rect=_moved_optional_rect(self.interior_rect, dx, dy),
+            toilet_rect=_moved_optional_rect(self.toilet_rect, dx, dy),
+            npc_use_point=_moved_optional_point(self.npc_use_point, dx, dy),
+            queue=None if self.queue is None else self.queue.translated(dx, dy),
+        )
+
 
 @dataclass(frozen=True)
 class Door:
@@ -52,6 +93,10 @@ class Door:
         x, y, width, height = self.rect
         return (x + width // 2, y + height // 2)
 
+    def translated(self, dx: int, dy: int) -> "Door":
+        """Moved; ``spawn`` is in the destination's map and stays."""
+        return replace(self, rect=_moved_rect(self.rect, dx, dy))
+
 
 @dataclass(frozen=True)
 class StairEntrance:
@@ -67,6 +112,10 @@ class StairEntrance:
     @property
     def goes_up(self) -> bool:
         return self.to_floor > self.from_floor
+
+    def translated(self, dx: int, dy: int) -> "StairEntrance":
+        """Moved; ``arrival`` is on the other floor and stays."""
+        return replace(self, rect=_moved_rect(self.rect, dx, dy))
 
 
 @dataclass(frozen=True)
@@ -89,6 +138,23 @@ class MapData:
     partitions: tuple[RectData, ...] = ()
     # R1d-2: where NPCs walk in a restroom (None: no NPCs here).
     npc_layout: RestroomLayout | None = None
+
+    def translated(self, dx: int, dy: int) -> "MapData":
+        """The same map ``dx``, ``dy`` further on (R1d-2b)."""
+        return replace(
+            self,
+            walkable_bounds=_moved_rect(self.walkable_bounds, dx, dy),
+            walls=tuple(_moved_rect(wall, dx, dy) for wall in self.walls),
+            fixtures=tuple(fixture.translated(dx, dy) for fixture in self.fixtures),
+            doors=tuple(door.translated(dx, dy) for door in self.doors),
+            spawn=_moved_point(self.spawn, dx, dy),
+            stalls=tuple(stall.translated(dx, dy) for stall in self.stalls),
+            stairs=tuple(stair.translated(dx, dy) for stair in self.stairs),
+            partitions=tuple(_moved_rect(part, dx, dy) for part in self.partitions),
+            npc_layout=(
+                None if self.npc_layout is None else self.npc_layout.translated(dx, dy)
+            ),
+        )
 
 
 SCREEN_SIZE = (1280, 720)
@@ -178,6 +244,7 @@ def _stall_queue_line(interaction_point: Point) -> QueueLine:
         capacity=STALL_QUEUE_CAPACITY,
         approach_offset=STALL_QUEUE_APPROACH_OFFSET,
         half_width=STALL_QUEUE_LANE_HALF_HEIGHT,
+        front_thickness=STALL_WALL_THICKNESS,
     )
 
 

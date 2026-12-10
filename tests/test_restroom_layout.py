@@ -17,9 +17,10 @@ from map_data import (
     STALL_QUEUE_FRONT_X,
     STALL_QUEUE_LANE_HALF_HEIGHT,
     STALL_QUEUE_SPACING,
+    STALL_WALL_THICKNESS,
     STALL_WALL_X,
 )
-from restroom_layout import Lane, QueueLine, queue_line_for
+from restroom_layout import Lane, QueueLine, RestroomLayout, compose, dot, queue_line_for
 from stall_manager import StallManager
 from stall_queue import StallQueue
 
@@ -179,3 +180,63 @@ def test_moving_a_restroom_moves_its_lines_and_lanes_with_it(offset) -> None:
     assert moved_ways.entry == (ways.entry[0] + dx, ways.entry[1] + dy)
     assert moved_ways.exit == (ways.exit[0] + dx, ways.exit[1] + dy)
     assert moved_ways.exit_span == tuple((x + dx, y + dy) for x, y in ways.exit_span)
+
+
+# --- R1d-2b: going back from projections to the map ------------------------------
+
+AXES = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+SQUARE_PAIRS = [(d, s) for d in AXES for s in AXES if d[0] * s[0] + d[1] * s[1] == 0]
+
+
+@pytest.mark.parametrize(("direction", "side"), SQUARE_PAIRS)
+def test_compose_undoes_the_projections_exactly(direction, side) -> None:
+    for point in [(0.1, 7.3), (404, 526), (-3.75, 1e6 / 3), (1000.5, -2.25)]:
+        along, across = dot(point, direction), dot(point, side)
+        assert compose(along, direction, across, side) == point
+    whole = compose(dot((404, 526), direction), direction, dot((404, 526), side), side)
+    assert all(isinstance(value, int) for value in whole)
+
+
+@pytest.mark.parametrize("config", REAL_STALLS)
+def test_a_line_finds_the_point_from_along_and_across(config) -> None:
+    line = config.queue
+    for point in GRID[::97]:
+        assert line.point(line.along(point), line.across(point)) == point
+    assert line.front_thickness == STALL_WALL_THICKNESS
+
+
+@pytest.mark.parametrize("direction", [(1, 0), (-1, 0), (0, 1), (0, -1)])
+def test_a_lane_finds_the_point_level_with_another(direction) -> None:
+    start = (300, 200)
+    lane = Lane(start, (start[0] + 50 * direction[0], start[1] + 50 * direction[1]), 13)
+    for point in [(310.5, 260.25), (100, 90), (300, 200)]:
+        level = lane.level_with(point)
+        assert lane.offset(level) == 0
+        assert lane.depth(level) == lane.depth(point)
+
+
+def test_the_real_lanes_and_exit_give_the_old_points() -> None:
+    ways = MAPS["mens"].npc_layout
+    for y in (90, 142.5, 300.25, 526):
+        assert ways.up_lane.level_with((123, y)) == (RESTROOM_NPC_UP_X, y)
+        assert ways.down_lane.level_with((456.5, y)) == (RESTROOM_NPC_DOWN_X, y)
+    assert ways.lanes_side == 1
+    assert ways.exit_direction == (1, 0)
+    for x in (352.0, 380, 428.5, 448.0):
+        assert ways.exit_point(x) == (x, RESTROOM_NPC_EXIT[1])
+
+
+def test_the_lanes_must_run_side_by_side_the_same_way() -> None:
+    up = Lane((404, 526), (404, 90), 13)
+    with pytest.raises(ValueError):
+        RestroomLayout(up, Lane((430, 90), (430, 526), 13), (404, 500), (430, 514),
+                       ((340, 514), (460, 514)))
+    with pytest.raises(ValueError):
+        RestroomLayout(up, up, (404, 500), (430, 514), ((340, 514), (460, 514)))
+    mirrored = RestroomLayout(
+        up, Lane((378, 526), (378, 90), 13), (404, 500), (378, 514),
+        ((460, 514), (340, 514)),
+    )
+    assert mirrored.lanes_side == -1
+    assert mirrored.exit_direction == (-1, 0)
+    assert mirrored.exit_point(-400) == (400, 514)
