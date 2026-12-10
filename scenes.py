@@ -9,7 +9,7 @@ import pygame
 from behavior import EatingBehavior, NormalUseBehavior, SmokingBehavior
 from camera import Camera
 from collision import Bodies
-from fp_camera import FP_FOV_CHOICES, FP_HORIZON_CHOICES, FirstPersonCamera
+from fp_camera import DEFAULT_FOV_DEG, DEFAULT_HORIZON, FirstPersonCamera
 from fp_renderer import VIEW_SIZE as FP_VIEW_SIZE, FirstPersonRenderer
 from game_session import Attempt, CharacterSession, FailureReason
 from game_map import GameMap
@@ -147,8 +147,8 @@ class SceneManager:
         # R1b, debug only (key 7): restrooms are drawn in first person,
         # looking where the player faces (Player.yaw_deg, R1c).
         self.first_person = False
-        self.fp_fov_deg = FP_FOV_CHOICES[0]
-        self.fp_horizon = FP_HORIZON_CHOICES[0]
+        self.fp_fov_deg = DEFAULT_FOV_DEG
+        self.fp_horizon = DEFAULT_HORIZON
         self.fp_renderer: FirstPersonRenderer | None = None
         self.current_scene: StartScene | HallwayScene | RestroomScene = StartScene(self)
 

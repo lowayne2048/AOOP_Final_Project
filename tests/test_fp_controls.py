@@ -224,6 +224,8 @@ def test_keys_8_and_9_go_round_the_view_settings() -> None:
     manager = _game()
     tools = DebugTools()
 
+    # R1c.1: the user's choice is the default.
+    assert (manager.fp_fov_deg, manager.fp_horizon) == (80.0, 0.42)
     fovs = [manager.fp_fov_deg]
     horizons = [manager.fp_horizon]
     for _ in range(3):
@@ -232,8 +234,12 @@ def test_keys_8_and_9_go_round_the_view_settings() -> None:
         fovs.append(manager.fp_fov_deg)
         horizons.append(manager.fp_horizon)
 
-    assert fovs == [*FP_FOV_CHOICES, FP_FOV_CHOICES[0]]
-    assert horizons == [*FP_HORIZON_CHOICES, FP_HORIZON_CHOICES[0]]
+    def round_from(choices, first):
+        start = choices.index(first)
+        return [choices[(start + step) % len(choices)] for step in range(len(choices) + 1)]
+
+    assert fovs == round_from(FP_FOV_CHOICES, 80.0)
+    assert horizons == round_from(FP_HORIZON_CHOICES, 0.42)
 
 
 def test_a_higher_horizon_shows_more_floor() -> None:
@@ -244,6 +250,7 @@ def test_a_higher_horizon_shows_more_floor() -> None:
     player.position.update(300 - player.width // 2, 300 - player.height // 2)
     surface = pygame.Surface((1280, 720))
     seen = {}
+    manager.fp_fov_deg = 70.0  # the view the rows above were worked out for
     for horizon in (0.5, 0.35):
         manager.fp_horizon = horizon
         manager.render(surface)

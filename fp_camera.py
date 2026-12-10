@@ -19,7 +19,10 @@ from math import ceil, cos, floor, inf, radians, sin, tan
 
 from render_geometry import Point, Segment
 
-DEFAULT_FOV_DEG = 70.0
+# R1c.1: chosen by the user after trying keys 8 and 9 (a settings menu may
+# later let players choose).
+DEFAULT_FOV_DEG = 80.0
+DEFAULT_HORIZON = 0.42
 # R1c, debug keys 8 and 9: the view's width and where the horizon sits
 # (fraction of the height from the top; higher looks a little down), tried
 # out by hand before one pair becomes the default.
@@ -39,7 +42,7 @@ class FirstPersonCamera:
     columns: int = DEFAULT_COLUMNS
     # Where eye level sits on the screen, as a fraction of its height from
     # the top (R1c). Above the middle looks a little down at the floor.
-    horizon: float = 0.5
+    horizon: float = DEFAULT_HORIZON
 
     @property
     def forward(self) -> Point:

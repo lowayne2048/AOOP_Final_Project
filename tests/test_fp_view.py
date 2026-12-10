@@ -45,6 +45,8 @@ def _look(manager: SceneManager, centre, yaw: float) -> pygame.Surface:
     player = manager.player
     player.position.update(centre[0] - player.width // 2, centre[1] - player.height // 2)
     player.yaw_deg = yaw
+    # The view the pixel rows below were worked out for.
+    manager.fp_fov_deg, manager.fp_horizon = 70.0, 0.5
     manager.render(pygame.Surface((1280, 720)))
     return manager.fp_renderer.view
 
