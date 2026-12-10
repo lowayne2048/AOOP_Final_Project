@@ -1,6 +1,6 @@
 # 開發進度與待辦
 
-最後更新：2026-12-11（R1d-3a 待人工驗收）。新對話先讀本檔與 `CLAUDE.md`，再依使用者指示決定下一階段。詢問下一階段時，依下方「待辦」的優先級列出選項。
+最後更新：2026-12-11（R1d-3a 完成，下一步 R1d-3b）。新對話先讀本檔與 `CLAUDE.md`，再依使用者指示決定下一階段。詢問下一階段時，依下方「待辦」的優先級列出選項。
 
 ## 下一步（使用者已確認的順序）
 
@@ -17,7 +17,7 @@
      - 動線 A「從隊尾排隊」：V5 隔間門前不需要兩條單向走道（舊廁所的兩條走道是為了給出去的人留走向出口的空間，V5 沒有這個需要）。NPC 繞過擋牆後才看得到隔間、在那裡選；有人排就直接走到隊尾，隊伍空著就沿那一列走到門口；出去沿門前走道往左、下左側通道、繞過擋牆。進出路線在玄關與擋牆末端不交叉：入口左半邊出、右半邊進。
      - NPC 人形身體只在原型裡（男 25×13、女 20×14，跟著方向轉）；正式遊戲仍是 24 px 正方形。
      - 洗手與 NPC 速度見「使用者的設計決策」。
-     - 拆成 **R1d-3a**（NPC 人形身體，只在原型；舊廁所逐幀不變；完成，待人工驗收）→ **R1d-3b**（V5 跑 NPC：V5 的 NPC 路線資料、`RestroomTraffic` 把「怎麼走」拆成可覆寫的方法、V5 用子類別；`SceneManager(layout=V5)` 建立人流；原型裡的 NPC 速度 120～160 px/s 與玩家速度 140／500 px/s）→ **R1d-3c**（出去時洗手：最多兩人同時、其他人排隊、有些人不洗）→ **R1d-3d**（V5 與現有 2F 男廁數據對照、文件）。
+     - 拆成 **R1d-3a**（NPC 人形身體，只在原型；舊廁所逐幀不變；完成，人工驗收通過）→ **R1d-3b**（V5 跑 NPC：V5 的 NPC 路線資料、`RestroomTraffic` 把「怎麼走」拆成可覆寫的方法、V5 用子類別；`SceneManager(layout=V5)` 建立人流；原型裡的 NPC 速度 120～160 px/s 與玩家速度 140／500 px/s）→ **R1d-3c**（出去時洗手：最多兩人同時、其他人排隊、有些人不洗）→ **R1d-3d**（V5 與現有 2F 男廁數據對照、文件）。
 6. **R2a** NPC Billboard、距離縮放、遮擋 → **R2b** NPC 面向、走路與站立。
 7. **人工試玩檢查點**：使用者決定是否繼續 R3。
 8. **大地圖**（使用者決定，2026-12-11）：最後廁所、走廊、教室、樓梯要連成一張大地圖，不用過場。**R1d 完成後、開始大地圖相關工作前，提醒使用者決定以下參數**：
@@ -59,7 +59,7 @@
 | 07C-1.2 | 53b6e07 | 回教室時，先遇到的門入口（門口那一格或門正下方的轉角點）有玩家或站著不動的 NPC、另一扇沒人擋，就改走另一扇（走出廁所時、途中被擋 0.5 秒時判斷）；被擋在門前 26 px 內直接進教室。2F、16 個玩家位置 × 6 種子：卡超過 5 秒 211 → 147 次（門口那一格 33 → 0）、回到教室 1073 → 1131 人，重疊與穿過不變 |
 | 07C-2 | — | NPC 太近時減速：試做後撤回，延到 07B（見 P3-2） |
 | 07C-3 | ce357b6 | 玩家撞到 NPC：台詞、暫時性便意 +3%／+6%（跑）、踉蹌 0.3 秒；每個 NPC 冷卻 1.5 秒 |
-| R1d-3a | — | NPC 人形身體（只在原型用；正式遊戲 `NPC.body` 是 None，仍是 24 px 正方形）：`body_shape.py`（`faces_across`、`body_size`，玩家與 NPC 共用，從 `player.py` 搬出）；`NPC.set_body`、`face`、`turn_body`、`body_size_facing`，`rect` 依身體與方向；`NPCWalker` 走成功後把身體轉向前進方向，轉了會撞牆或撞人就先不轉。`collision.Bodies.ahead` 依兩個身體的形狀算側向是否擋路（兩個同大小正方形時算式與之前完全相同），`path_clear` 依每段路的方向用轉好的身體檢查。原型隔間的 NPC 使用位置改成人形身體貼著馬桶（`STALL_USE_SPOT`，原本以 24 px 正方形計，現在會擋到門）。新測試 `tests/test_npc_body.py`（20 個）；修改 `test_layout_prototypes.py::test_the_toilet_stands_in_the_middle_of_its_stall`（使用位置的檢查從 24 px 正方形改成男女人形身體）。新舊對照（同 R1d-2a 腳本）32/32 逐幀相同、RNG 相同 |
+| R1d-3a | `1b73018` | NPC 人形身體（只在原型用；正式遊戲 `NPC.body` 是 None，仍是 24 px 正方形）：`body_shape.py`（`faces_across`、`body_size`，玩家與 NPC 共用，從 `player.py` 搬出）；`NPC.set_body`、`face`、`turn_body`、`body_size_facing`，`rect` 依身體與方向；`NPCWalker` 走成功後把身體轉向前進方向，轉了會撞牆或撞人就先不轉。`collision.Bodies.ahead` 依兩個身體的形狀算側向是否擋路（兩個同大小正方形時算式與之前完全相同），`path_clear` 依每段路的方向用轉好的身體檢查。原型隔間的 NPC 使用位置改成人形身體貼著馬桶（`STALL_USE_SPOT`，原本以 24 px 正方形計，現在會擋到門）。新測試 `tests/test_npc_body.py`（20 個）；修改 `test_layout_prototypes.py::test_the_toilet_stands_in_the_middle_of_its_stall`（使用位置的檢查從 24 px 正方形改成男女人形身體）。新舊對照（同 R1d-2a 腳本）32/32 逐幀相同、RNG 相同 |
 | R1d-2b | `e4d1e76` | `restroom_traffic.py` 的廁所幾何全部改從布局物件讀（`self._ways` = `map.npc_layout`、`queue.line`），不再 import `RESTROOM_NPC_*`、`STALL_QUEUE_*`、`STALL_WALL_*`；判斷都用原始投影比較（只換號或換軸，浮點精確）。`RestroomTraffic(..., layout=)`（省略時依廁所 ID 查 `RESTROOM_MAPS`）；`restroom_layout` 加 `compose`、`QueueLine.point`、`front_thickness`、`Lane.depth`／`side_of`／`at_depth`／`level_with`、`RestroomLayout.lanes_side`／`exit_direction`／`exit_point`，`dot` 改成按軸取值；`MapData`、`StallConfig`、`Fixture`、`Door`、`StairEntrance` 加 `translated`（門的 `spawn`、樓梯的 `arrival` 屬於目的地，不動）。新測試 `tests/test_restroom_translation.py`：廁所平移 (1000, 700) 後 NPC 逐幀相同（男廁、女廁、3F 男廁，含玩家站在隔間門前與從洗手台離開）。新舊對照（同 R1d-2a 腳本）32/32 逐幀相同、RNG 相同；重疊 8、穿過 2、回到教室 3051、卡超過 5 秒 14 |
 | R1d-2a | 8eb9af6 | `restroom_layout.py`（`QueueLine`、`Lane`、`RestroomLayout`，地圖座標、方向跟著設施、`translated`）；`StallConfig.queue`、`MapData.npc_layout`；`StallQueue`、`scenarios.py`、除錯走道改從布局物件讀。新舊對照（全遊戲、8 種子 × 4 玩家位置、200 秒、便意凍結）32/32 逐幀相同、RNG 相同；重疊 8、穿過 2、回到教室 3051、卡超過 5 秒 14，前後一樣。V5 方向的隊伍站位與原型一致 |
 | R1d-1.4 | 8f66928 | 原型裡玩家身體改成人的比例並隨朝向轉 90°（`Player.set_body`／`turn_body`；男 0.5 × 0.26 m、女 0.4 × 0.28 m；10° 緩衝；轉了會卡就先不轉），離開原型恢復 24 px 正方形；馬桶改成落地含水箱 0.7 m；隔間深改為 1.74 m（男女一致，女生最小 1.72 m 再多 2 cm）；房間 V1 7.9 × 7.3、V2 6.3 × 7.5、V3 7.9 × 7.1、V4 7.5 × 7.5、V5 7.5 × 8.7 m |
