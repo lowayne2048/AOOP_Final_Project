@@ -3,6 +3,7 @@ from collections.abc import Iterable
 import pygame
 
 from map_data import EXTERIOR_MAP, MapData
+from render_geometry import Segment, door_segments, static_segments
 from stall import InteractionResult, Stall
 from stall_manager import StallManager
 
@@ -24,6 +25,12 @@ class GameMap:
         self.walkable_bounds = pygame.Rect(data.walkable_bounds)
         self.walls = [pygame.Rect(wall) for wall in data.walls]
         self.fixtures = [pygame.Rect(fixture.rect) for fixture in data.fixtures]
+        self._static_segments = static_segments(data)
+
+    def render_segments(self) -> tuple[Segment, ...]:
+        """Every face the first-person view can see (R1a): walls, fixtures
+        and the way out, then each stall door at its current angle."""
+        return self._static_segments + door_segments(self.stall_manager)
 
     def blocks(
         self,
