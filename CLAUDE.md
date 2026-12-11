@@ -54,10 +54,11 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 | `npc_trip.py` | `TripPhase`、`TRANSITIONS`、`NPCTrip`（行程狀態機，`trip.walker` 負責移動）；狀態圖 `docs/diagrams/npc_trip_states.md` |
 | `restroom_traffic.py` | `RestroomTraffic`：出發、選隔間、推門、排隊、使用、離開；每個狀態一個 `_step_*`（`_steps` 對照表）。「怎麼走」可由子類別覆寫（`_arrive`、`_route_to_line`、`_route_to_door`、`_exit_route`、`_rethink_exit`、`_must_wait_to_cross`，以及 `_walk_speed_range`、`_dress`） |
 | `tail_join_traffic.py` | `TailJoinTraffic(RestroomTraffic)`（R1d-3b）：V5 照使用者動線圖 `docs/art_references/V5動線圖.jpg` 走：繞過擋牆到觀察點才選隔間、沿底部到隊伍那一列往上接隊尾或直走到門口、出隔間沿自己隊伍右側往下、從入口左半邊出去；隊伍依實際站的順序（`StallQueue.swap`）；人形身體與原型速度。07B-3a 的繞隊伍、繞整排在這裡關閉 |
+| `walk_grid.py`、`queue_space.py`、`routing_walker.py` | R1d-3c（只在 V5）：被擋時用 A* 找另一條路。`WalkGrid`（4 px 格子，牆與設施預先算、身體直放／橫放各一份）、`Obstacles`（每次搜尋疊上人、門、成本）、`find_path`、`smooth`；`QueueSpace` 收集隊伍佔的空間（A* 穿過成本高）；`Router`（每間廁所一個）與 `RoutingWalker(NPCWalker)`：被擋 0.5 秒或擋路的人已站定才找，找不到等 1 秒再試，繞過後接回原路線；進度依「沿路線還剩多遠」。`NPCWalker._find_another_way` 是掛勾（預設不做事），`RestroomTraffic._walker_for` 決定用哪種 walker |
 | `traffic_settings.py` | `TrafficSettings`、各樓層設定、男廁尖峰、`traffic_settings(restroom_id)` |
 | `stall.py`、`stall_door.py`、`stall_manager.py`、`stall_queue.py` | 隔間狀態、旋轉門物理、隔間管理、每間 FIFO 隊伍 |
 | `urgency.py`、`hud.py`、`game_session.py` | 便意、介面、角色與每局紀錄 |
-| `tests/` | pytest，約 940 個測試 |
+| `tests/` | pytest，約 970 個測試 |
 
 ## 實作慣例與陷阱
 

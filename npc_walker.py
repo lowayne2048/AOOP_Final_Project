@@ -345,6 +345,8 @@ class NPCWalker:
             and self._gives_way_to(blocker, bodies)
         ):
             self._step_aside(blocker, saved[0] if saved else None, bodies)
+        if self._find_another_way(blocker, bodies, may_detour=may_detour):
+            return
         if (
             blocker is not PLAYER
             and may_pass_through
@@ -354,6 +356,14 @@ class NPCWalker:
         ):
             self.passing_through = True
             self.pass_throughs += 1
+
+    def _find_another_way(
+        self, blocker: object, bodies: Bodies, *, may_detour: bool
+    ) -> bool:
+        """R1d-3c: a way round ``blocker`` other than going round it right
+        here, taken; True if one was (nothing else to do this frame). None
+        here: the routing walker (V5) has one."""
+        return False
 
     def _drop_passed(self, targets: list[Point]) -> None:
         """Drop route points already passed (after going round someone)."""

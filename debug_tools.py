@@ -60,6 +60,8 @@ PHASE_LABELS = {
 
 _ROUTE = (70, 120, 230)
 _DETOUR = (230, 140, 20)
+_FOUND_WAY = (160, 40, 200)  # R1d-3c: a way found round someone (A*)
+_QUEUE_SPACE = (200, 170, 60)  # R1d-3c: the room the lines take up
 _BLOCKED = (220, 30, 30)
 _LANE = (150, 150, 150)
 _SPOT = (40, 160, 90)
@@ -176,6 +178,7 @@ class DebugTools:
             ways = None if is_hallway(location) else _npc_layout(scene)
             if ways is not None:
                 self._draw_lanes(surface, ways, offset)
+                self._draw_queue_space(surface, manager, location, offset)
                 self._draw_lines(surface, manager, location, offset)
             self._draw_npcs(surface, manager, location, offset)
         self._draw_panel(surface, manager, location)
@@ -189,6 +192,20 @@ class DebugTools:
                 pygame.draw.line(surface, _LANE, drawn[0], drawn[1], 1)
             else:
                 pygame.draw.lines(surface, _LANE, False, drawn, 1)
+
+    def _draw_queue_space(
+        self,
+        surface: pygame.Surface,
+        manager: SceneManager,
+        location: str,
+        offset: pygame.Vector2,
+    ) -> None:
+        """R1d-3c (V5): the room the lines take up, dear for A* to cross."""
+        space = getattr(manager.traffic.get(location), "queue_space", None)
+        if space is None:
+            return
+        for rect in space.rects():
+            pygame.draw.rect(surface, _QUEUE_SPACE, rect.move(offset), 1)
 
     def _draw_lines(
         self,
@@ -235,7 +252,11 @@ class DebugTools:
                     pygame.Vector2(point) + offset for point in walker.waypoints
                 ]
                 if len(route) > 1:
-                    pygame.draw.lines(surface, _ROUTE, False, route, 1)
+                    # R1d-3c: a way found round someone (A*) stands out.
+                    found = getattr(walker, "on_found_way", False)
+                    pygame.draw.lines(
+                        surface, _FOUND_WAY if found else _ROUTE, False, route, 2 if found else 1
+                    )
                 blocker = walker.blocked_by
                 if blocker is not None:
                     if blocker is PLAYER and player is not None:

@@ -14,7 +14,9 @@ using a stall) is RestroomTraffic's: this subclass only says which way to
 walk, and gives its NPCs a person's body and the prototype's speeds. Its
 helpers for getting past a line or a row of people standing at a door
 (07B-3a) work on lanes running across the lines, which this restroom does
-not have: they are off here; R1d-3c brings A* for getting round people.
+not have: they are off here. R1d-3c: held up, its NPCs find another way
+with A* instead (routing_walker), round the lines people stand in
+(queue_space) when they can.
 """
 
 from __future__ import annotations
@@ -25,11 +27,15 @@ from random import Random
 import pygame
 
 from body_shape import Body
+from collision import Bodies
 from map_data import Point
 from npc import NPC
-from npc_trip import NPCTrip
+from npc_trip import NPCTrip, TripPhase
+from npc_walker import NPCWalker
+from queue_space import QueueSpace
 from restroom_layout import Lane, QueueLine, TailJoinLayout
 from restroom_traffic import RestroomTraffic, StallFilter, _rect_between, _without_repeats
+from routing_walker import Router, RoutingWalker
 from stall import Stall
 from stall_manager import StallManager
 from stall_queue import PLAYER, StallQueue
@@ -58,6 +64,19 @@ class TailJoinTraffic(RestroomTraffic):
         self._speed_scale = speed_scale
         super().__init__(stall_manager, rng, settings, layout=layout)
         self._ways: TailJoinLayout = layout
+        # R1d-3c: held up, its NPCs find another way with A*.
+        self.queue_space = QueueSpace(self._queues.values())
+        self.router = Router(self.restroom_id, self.queue_space)
+
+    def update(
+        self,
+        dt: float,
+        is_reserved: StallFilter = lambda stall: False,
+        bodies: Bodies | None = None,
+    ) -> None:
+        if bodies is not None:
+            self.router.prepare(self._person_bodies.values(), bodies)
+        super().update(dt, is_reserved, bodies)
 
     # --- Who walks in ----------------------------------------------------------
 
@@ -68,6 +87,26 @@ class TailJoinTraffic(RestroomTraffic):
         # A new body lies across the way up and down the map: someone placed
         # at a toilet straight away faces V5's doors (the top wall).
         npc.set_body(self._person_bodies[npc.gender])
+
+    def _walker_for(self, npc: NPC) -> NPCWalker | None:
+        return RoutingWalker(npc, self.router)
+
+    def _new_trip(self) -> NPCTrip:
+        trip = super()._new_trip()
+        walker = trip.walker
+        assert isinstance(walker, RoutingWalker)
+        walker.heading_on = lambda: self._beyond_route(trip)
+        return trip
+
+    @staticmethod
+    def _beyond_route(trip: NPCTrip) -> Point | None:
+        """Where ``trip`` goes once its route ends: on the way to its line,
+        its place in it (the route ends at the line's foot)."""
+        queue = trip.queue
+        if trip.phase is not TripPhase.QUEUED or queue is None:
+            return None
+        index = queue.position_of(trip.npc)
+        return None if index is None else queue.spot(index)
 
     # --- Which way to walk -----------------------------------------------------
 
@@ -215,7 +254,7 @@ class TailJoinTraffic(RestroomTraffic):
         )
 
     def _get_past_a_line(self, trip: NPCTrip) -> None:
-        """Off (see the module): A* in R1d-3c."""
+        """Off (see the module): A* instead (R1d-3c)."""
 
     def _get_past_a_blocked_row(self, trip: NPCTrip) -> None:
-        """Off (see the module): A* in R1d-3c."""
+        """Off (see the module): A* instead (R1d-3c)."""

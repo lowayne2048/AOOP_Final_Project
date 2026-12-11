@@ -45,7 +45,7 @@ from map_data import (
 )
 from npc import NPC
 from npc_trip import NPCTrip, TripPhase
-from npc_walker import EXCUSE_AFTER_S, LOOK_AHEAD, STILL_SPEED
+from npc_walker import EXCUSE_AFTER_S, LOOK_AHEAD, STILL_SPEED, NPCWalker
 from restroom_layout import NpcLayout, QueueLine, RestroomLayout, dot
 from stall import Availability, DoorState, LockState, ResultCode, Stall
 from stall_manager import StallManager
@@ -1478,7 +1478,7 @@ class RestroomTraffic:
         )
         self._dress(npc)
         class_number = self._rng.choice(CLASSROOM_CENTERS)[0]
-        trip = NPCTrip(npc, class_number)
+        trip = NPCTrip(npc, class_number, self._walker_for(npc))
         self._trips.append(trip)
         if self._bodies is not None:
             self._bodies.include(npc)
@@ -1490,6 +1490,10 @@ class RestroomTraffic:
 
     def _dress(self, npc: NPC) -> None:
         """Anything a new NPC needs before it sets off (nothing here)."""
+
+    def _walker_for(self, npc: NPC) -> NPCWalker | None:
+        """How a new NPC walks (R1d-3c): None for the usual NPCWalker."""
+        return None
 
     def _pick_npc_type(self) -> type[NPC]:
         types = [npc_type for npc_type, _ in self._npc_types]

@@ -174,6 +174,14 @@ class Bodies:
                 nearest = (who, along, lateral)
         return nearest
 
+    def map_at(self, location: str | None) -> GameMap | None:
+        """The walls, fixtures and doors of ``location`` (R1d-3c)."""
+        return self._maps.get(location) if location is not None else None
+
+    def npcs_at(self, location: str | None) -> list[NPC]:
+        """Every NPC at ``location`` (R1d-3c)."""
+        return [npc for npc in self._npcs if npc.location == location]
+
     def blocked_by_map(self, location: str | None, rect: pygame.Rect) -> bool:
         game_map = self._maps.get(location) if location is not None else None
         return game_map is not None and game_map.blocks(rect)

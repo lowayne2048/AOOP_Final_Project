@@ -69,10 +69,13 @@ class InvalidTransition(RuntimeError):
 class NPCTrip:
     """One NPC's way from its classroom to a stall and back."""
 
-    def __init__(self, npc: NPC, class_number: int) -> None:
+    def __init__(
+        self, npc: NPC, class_number: int, walker: NPCWalker | None = None
+    ) -> None:
         self.npc = npc
         self.class_number = class_number
-        self.walker = NPCWalker(npc)
+        # R1d-3c: V5 walks its NPCs with a walker of its own.
+        self.walker = NPCWalker(npc) if walker is None else walker
         self._phase = TripPhase.TO_RESTROOM
         self.stall: Stall | None = None
         self.queue: StallQueue | None = None
