@@ -9,7 +9,7 @@ import pygame
 from behavior import EatingBehavior, NormalUseBehavior, SmokingBehavior
 from camera import Camera
 from collision import Bodies
-from fp_camera import DEFAULT_FOV_DEG, DEFAULT_HORIZON, FirstPersonCamera
+from fp_camera import DEFAULT_FOV_DEG, DEFAULT_HORIZON, FP_PITCH_LIMIT_DEG, FirstPersonCamera
 from fp_renderer import VIEW_SIZE as FP_VIEW_SIZE, FirstPersonRenderer
 from game_session import Attempt, CharacterSession, FailureReason
 from game_map import GameMap
@@ -77,6 +77,9 @@ FP_TURN_DEG_S = 150.0
 # WSLg) and is ignored.
 FP_DRAG_DEG_PER_PX = 0.25
 FP_DRAG_MAX_REL_PX = 150
+# M1a: the up and down arrow keys tilt the view this fast (dragging up and
+# down tilts it FP_DRAG_DEG_PER_PX per px, as across turns it).
+FP_PITCH_DEG_S = 90.0
 # R1b: the top-down map in a corner of the first-person view.
 FP_MINIMAP_SIZE = (240, 180)
 FP_MINIMAP_MARGIN = 8
@@ -180,9 +183,11 @@ class SceneManager:
             self.mouse_position = logical_mouse_position
 
         if event.type == pygame.MOUSEMOTION:
-            # R1c: dragging with the left button turns the first-person view.
-            if event.buttons[0] and abs(event.rel[0]) <= FP_DRAG_MAX_REL_PX:
+            # R1c: dragging with the left button turns the first-person view;
+            # M1a: up and down, it looks up and down (drag up, look up).
+            if event.buttons[0] and max(abs(event.rel[0]), abs(event.rel[1])) <= FP_DRAG_MAX_REL_PX:
                 self._turn(event.rel[0] * FP_DRAG_DEG_PER_PX)
+                self._tilt(-event.rel[1] * FP_DRAG_DEG_PER_PX)
             return
 
         if event.type == pygame.KEYDOWN:
@@ -348,6 +353,9 @@ class SceneManager:
         turn = _held(pressed_keys, pygame.K_RIGHT) - _held(pressed_keys, pygame.K_LEFT)
         if turn:
             self._turn(turn * FP_TURN_DEG_S * max(0.0, dt))
+        tilt = _held(pressed_keys, pygame.K_UP) - _held(pressed_keys, pygame.K_DOWN)
+        if tilt:
+            self._tilt(tilt * FP_PITCH_DEG_S * max(0.0, dt))
 
     def _turn(self, degrees: float) -> None:
         if (
@@ -358,6 +366,19 @@ class SceneManager:
         ):
             return
         self.player.yaw_deg = (self.player.yaw_deg + degrees + 180.0) % 360.0 - 180.0
+
+    def _tilt(self, degrees: float) -> None:
+        """M1a: look up (positive) or down, as far as FP_PITCH_LIMIT_DEG."""
+        if (
+            not degrees
+            or not self.first_person_controls
+            or self.state is not GameState.PLAYING
+            or self.transition is not None
+            or self.player is None
+        ):
+            return
+        pitch = self.player.pitch_deg + degrees
+        self.player.pitch_deg = max(-FP_PITCH_LIMIT_DEG, min(FP_PITCH_LIMIT_DEG, pitch))
 
     def start_new_character(self, gender: str) -> None:
         if gender not in ("male", "female"):
@@ -561,6 +582,7 @@ class SceneManager:
             self._speeds_outside = (self.player.speed, self.player.run_speed)
             self.player.speed, self.player.run_speed = LAYOUT_WALK_SPEED, LAYOUT_RUN_SPEED
         self.player.yaw_deg = door.arrival_yaw_deg
+        self.player.pitch_deg = 0.0  # M1a: walking in, looking ahead
         if self.is_layout_room(door.destination):
             # R1d-1.4: and a body the shape of a person.
             self.player.set_body(LAYOUT_BODIES[self.player.gender or "male"])
@@ -1245,6 +1267,7 @@ class RestroomScene:
             fov_deg=self.manager.fp_fov_deg,
             columns=FP_VIEW_SIZE[0],
             horizon=self.manager.fp_horizon,
+            pitch_deg=self.player.pitch_deg,
         )
 
     def _draw_first_person(self, surface: pygame.Surface) -> None:

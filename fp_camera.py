@@ -28,6 +28,10 @@ DEFAULT_HORIZON = 0.42
 # out by hand before one pair becomes the default.
 FP_FOV_CHOICES = (70.0, 80.0, 90.0)
 FP_HORIZON_CHOICES = (0.5, 0.42, 0.35)
+# M1a: how far the view looks up or down (degrees either way). The view is
+# sheared (the horizon moves, walls stay upright), which bends it more the
+# further it looks; past this it shows.
+FP_PITCH_LIMIT_DEG = 35.0
 DEFAULT_COLUMNS = 320
 # Faces closer than this (px, straight ahead) are cut off. Collision keeps
 # the player's centre 12 px from walls, so nothing visible is ever closer.
@@ -43,6 +47,15 @@ class FirstPersonCamera:
     # Where eye level sits on the screen, as a fraction of its height from
     # the top (R1c). Above the middle looks a little down at the floor.
     horizon: float = DEFAULT_HORIZON
+    # M1a: looking up (positive) or down (negative), degrees.
+    pitch_deg: float = 0.0
+
+    def horizon_row(self, height: int) -> float:
+        """Where eye level is on a view ``height`` rows high: ``horizon``
+        of the way down looking straight ahead, lower looking up and higher
+        looking down (M1a; it may leave the view). Rows are as wide as
+        columns, so the vertical scale is ``focal`` too."""
+        return height * self.horizon + self.focal * tan(radians(self.pitch_deg))
 
     @property
     def forward(self) -> Point:

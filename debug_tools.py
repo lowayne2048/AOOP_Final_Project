@@ -302,9 +302,10 @@ class DebugTools:
             renderer = manager.fp_renderer
             drawn = renderer.last_draw_ms if renderer is not None else 0.0
             yaw = manager.player.yaw_deg if manager.player is not None else 0.0
+            pitch = manager.player.pitch_deg if manager.player is not None else 0.0
             lines.insert(
                 -1,
-                f"first person  yaw={yaw:6.1f}  fov={manager.fp_fov_deg:.0f}  "
+                f"first person  yaw={yaw:6.1f}  pitch={pitch:5.1f}  fov={manager.fp_fov_deg:.0f}  "
                 f"horizon={manager.fp_horizon:.2f}  fps={self.fps:5.1f}  view {drawn:4.1f} ms",
             )
         if manager.scenario is not None:

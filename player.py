@@ -45,6 +45,9 @@ class Player:
         # R1c: which way the player faces in the first-person view, in
         # degrees on the map (x right, y down): -90 is up the map.
         self.yaw_deg = -90.0
+        # M1a: how far up (positive) or down the player looks, in degrees
+        # (first person only).
+        self.pitch_deg = 0.0
         # R1d-1.4: a body the shape of a person (across the shoulders, front
         # to back, px) turned to the axis the player faces, or None for the
         # plain square (width x height as given).

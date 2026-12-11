@@ -70,6 +70,9 @@ CROSS_SHADE = 0.82
 # Where a face ends, this many screen columns are drawn darker (an outline).
 EDGE_COLUMNS = 1.0
 EDGE_SHADE = 0.55
+# M1a: ceiling and floor backgrounds kept, one per horizon row (each is a
+# whole view; looking up and down passes through many rows).
+MAX_BACKGROUNDS = 32
 
 
 class FirstPersonRenderer:
@@ -87,7 +90,7 @@ class FirstPersonRenderer:
         width, height = VIEW_SIZE
         if camera.columns != width:
             raise ValueError("the camera must have one column per view pixel")
-        horizon = height * camera.horizon
+        horizon = camera.horizon_row(height)
         focal = camera.focal
         segments = game_map.render_segments()
         solid = [segment for segment in segments if segment.kind in FULL_HEIGHT_KINDS]
@@ -97,6 +100,8 @@ class FirstPersonRenderer:
         view = self.view
         horizon_row = round(horizon)
         if horizon_row not in self._backgrounds:
+            if len(self._backgrounds) >= MAX_BACKGROUNDS:
+                self._backgrounds.clear()  # looking up and down (M1a)
             self._backgrounds[horizon_row] = _background(VIEW_SIZE, horizon_row)
         view.blit(self._backgrounds[horizon_row], (0, 0))
         above_eye = FP_CEILING_HEIGHT - FP_EYE_HEIGHT

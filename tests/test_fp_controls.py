@@ -6,13 +6,13 @@ import pygame
 import pytest
 
 from debug_tools import FRAME_S, DebugTools
-from fp_camera import FP_FOV_CHOICES, FP_HORIZON_CHOICES
+from fp_camera import FP_FOV_CHOICES, FP_HORIZON_CHOICES, FP_PITCH_LIMIT_DEG, FirstPersonCamera
 from game import MIN_WINDOW_SIZE, aspect_locked_size
 from game_map import GameMap
 from map_data import HALLWAY_MAP, MENS_RESTROOM_MAP, STALL_WALL_X
 from map_renderer import MapRenderer
 from player import Player
-from scenes import FP_DRAG_DEG_PER_PX, FP_DRAG_MAX_REL_PX, GameState, SceneManager
+from scenes import FP_DRAG_DEG_PER_PX, FP_DRAG_MAX_REL_PX, FP_PITCH_DEG_S, GameState, SceneManager
 
 
 @pytest.fixture(autouse=True)
@@ -26,6 +26,7 @@ def _keys(**held) -> dict[int, bool]:
         for key in (
             pygame.K_a, pygame.K_d, pygame.K_w, pygame.K_s,
             pygame.K_LSHIFT, pygame.K_RSHIFT, pygame.K_LEFT, pygame.K_RIGHT,
+            pygame.K_UP, pygame.K_DOWN,
         )
     }
     for name, down in held.items():
@@ -44,10 +45,10 @@ def _game(where: str = "mens", *, first_person: bool = True) -> SceneManager:
     return manager
 
 
-def _drag(manager: SceneManager, rel_x: int, *, held: bool = True) -> None:
+def _drag(manager: SceneManager, rel_x: int, *, held: bool = True, rel_y: int = 0) -> None:
     manager.handle_event(
         pygame.event.Event(
-            pygame.MOUSEMOTION, pos=(600, 300), rel=(rel_x, 0),
+            pygame.MOUSEMOTION, pos=(600, 300), rel=(rel_x, rel_y),
             buttons=(1 if held else 0, 0, 0),
         )
     )
@@ -215,6 +216,101 @@ def test_arriving_in_a_restroom_faces_the_way_its_door_says() -> None:
     manager.enter_restroom(door)
 
     assert manager.player.yaw_deg == door.arrival_yaw_deg == -90
+
+
+# --- Looking up and down (M1a) ----------------------------------------------------
+
+
+def test_dragging_up_and_down_looks_up_and_down_as_far_as_the_limit() -> None:
+    manager = _game()
+    assert manager.player.pitch_deg == 0
+
+    _drag(manager, 0, rel_y=-40)  # the pointer goes up: look up
+    assert manager.player.pitch_deg == pytest.approx(40 * FP_DRAG_DEG_PER_PX)
+    _drag(manager, 0, rel_y=80)
+    assert manager.player.pitch_deg == pytest.approx(-40 * FP_DRAG_DEG_PER_PX)
+    _drag(manager, 0, rel_y=40, held=False)
+    assert manager.player.pitch_deg == pytest.approx(-40 * FP_DRAG_DEG_PER_PX)
+    for _ in range(10):
+        _drag(manager, 0, rel_y=100)
+    assert manager.player.pitch_deg == -FP_PITCH_LIMIT_DEG
+    for _ in range(20):
+        _drag(manager, 0, rel_y=-100)
+    assert manager.player.pitch_deg == FP_PITCH_LIMIT_DEG
+    # A leap of the pointer up or down is a glitch too (and turns nothing).
+    _drag(manager, 10, rel_y=400)
+    assert manager.player.pitch_deg == FP_PITCH_LIMIT_DEG
+    assert manager.player.yaw_deg == -90
+
+
+def test_the_up_and_down_keys_look_up_and_down() -> None:
+    manager = _game()
+
+    manager.turn_view(0.1, _keys(UP=True))
+    assert manager.player.pitch_deg == pytest.approx(0.1 * FP_PITCH_DEG_S)
+    manager.turn_view(0.3, _keys(DOWN=True))
+    assert manager.player.pitch_deg == pytest.approx(-0.2 * FP_PITCH_DEG_S)
+    manager.turn_view(5.0, _keys(DOWN=True))
+    assert manager.player.pitch_deg == -FP_PITCH_LIMIT_DEG
+
+
+@pytest.mark.parametrize("why", ["top-down", "hallway", "paused", "transition"])
+def test_no_looking_up_or_down_when_not_playing_in_first_person(why) -> None:
+    manager = _game(
+        "hallway" if why == "hallway" else "mens", first_person=why != "top-down"
+    )
+    if why == "paused":
+        manager.state = GameState.PAUSED
+    if why == "transition":
+        manager.transition = object()
+
+    _drag(manager, 0, rel_y=-40)
+    manager.turn_view(1.0, _keys(UP=True))
+
+    assert manager.player.pitch_deg == 0
+
+
+def test_walking_into_a_restroom_looks_straight_ahead() -> None:
+    manager = _game()
+    door = next(d for d in HALLWAY_MAP.doors if d.destination == "mens")
+    _drag(manager, 0, rel_y=60)
+    assert manager.player.pitch_deg != 0
+
+    manager.return_to_hallway()
+    manager.enter_restroom(door)
+
+    assert manager.player.pitch_deg == 0
+
+
+def test_looking_up_lowers_the_horizon_and_looking_down_raises_it() -> None:
+    level = FirstPersonCamera((0, 0), horizon=0.42)
+    up = FirstPersonCamera((0, 0), horizon=0.42, pitch_deg=20)
+    down = FirstPersonCamera((0, 0), horizon=0.42, pitch_deg=-20)
+
+    assert level.horizon_row(180) == pytest.approx(180 * 0.42)
+    assert up.horizon_row(180) - level.horizon_row(180) == pytest.approx(level.focal * 0.36397, rel=1e-4)
+    assert level.horizon_row(180) - down.horizon_row(180) == pytest.approx(level.focal * 0.36397, rel=1e-4)
+
+
+def test_looking_down_shows_the_floor_in_front() -> None:
+    manager = _game()
+    player = manager.player
+    # As test_a_higher_horizon_shows_more_floor: facing the top wall, 226
+    # px off, its foot about 81 rows under the horizon.
+    player.position.update(300 - player.width // 2, 300 - player.height // 2)
+    surface = pygame.Surface((1280, 720))
+    manager.fp_fov_deg = 70.0
+    manager.fp_horizon = 0.5
+    seen = {}
+    for pitch in (0.0, -20.0):
+        player.pitch_deg = pitch
+        manager.render(surface)
+        renderer = manager.fp_renderer
+        horizon = round(manager.current_scene.fp_camera().horizon_row(180))
+        floor = renderer._backgrounds[horizon]
+        seen[pitch] = renderer.view.get_at((160, 160)) == floor.get_at((160, 160))
+
+    assert seen == {0.0: False, -20.0: True}
 
 
 # --- View settings and the window ------------------------------------------------
