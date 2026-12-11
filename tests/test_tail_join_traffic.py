@@ -8,6 +8,7 @@ Out of a stall down beside its own line, along the bottom of the room and
 out by the left half of the entrance.
 """
 
+import math
 from collections import defaultdict
 from random import Random
 
@@ -25,7 +26,14 @@ from restroom_layout import TailJoinLayout
 from scenes import RestroomScene, SceneManager, update_stall_doors
 from stall_queue import PLAYER
 from stall_manager import StallManager
-from tail_join_traffic import MOVE_UP_AFTER, MOVE_UP_PACE, PLAYER_HOLD_S, TailJoinTraffic
+from tail_join_traffic import (
+    MOVE_UP_AFTER,
+    MOVE_UP_GRACE_S,
+    MOVE_UP_PACE,
+    PLAYER_HOLD_S,
+    PLAYER_SPOT_RADIUS,
+    TailJoinTraffic,
+)
 from traffic_settings import traffic_settings
 
 V5 = LAYOUTS_BY_NAME["V5"]
@@ -661,19 +669,52 @@ def test_standing_in_a_line_off_its_circle_the_player_is_not_in_it() -> None:
     assert queue.position_of(PLAYER) == 1
 
 
-def test_in_line_the_circle_shows_only_where_to_move_up_to() -> None:
+def test_in_line_the_circle_glows_behind_the_player_and_where_to_move_up_to() -> None:
     run, traffic = _lines_for_the_player()
     queue = run.queue(1)
     traffic.update_player(queue.spot(1))
-    others = [other.spot(len(other)) for other in traffic.queues if other is not queue]
-    assert traffic.player_spots() == others
+    # R1d-3c-2e (the user's manual test): the next place, behind the player.
+    assert sorted(traffic.player_spots()) == sorted(other.spot(len(other)) for other in traffic.queues)
+    assert queue.spot(1) not in traffic.player_spots()
     # The one ahead goes in: the place they left glows until stood on.
     ahead = queue.members[0]
     queue.remove(ahead)
     traffic.update_player(queue.spot(1))
     assert queue.spot(0) in traffic.player_spots()
     traffic.update_player(queue.spot(0))
-    assert traffic.player_spots() == others
+    assert queue.spot(0) not in traffic.player_spots()
+    assert queue.spot(1) in traffic.player_spots()
+
+
+def test_the_circle_moves_on_only_once_someone_stands_in_it() -> None:
+    # R1d-3c-2e: not as soon as an NPC picks the line on its way to it.
+    run, traffic = _lines_for_the_player()
+    queue = run.queue(1)
+    trip = traffic._new_trip()
+    trip.npc.place(ROOM, (150.0, 450.0))
+    queue.join(trip.npc)
+    trip.queue = queue
+    trip._phase = TripPhase.QUEUED
+    run.step()
+    assert queue.spot(1) in traffic.player_spots()
+    trip.npc.place(ROOM, queue.spot(1))
+    run.step()
+    assert queue.spot(1) not in traffic.player_spots()
+    assert queue.spot(2) in traffic.player_spots()
+
+
+def test_into_the_circle_before_the_one_on_their_way_the_player_is_ahead() -> None:
+    run, traffic = _lines_for_the_player()
+    queue = run.queue(1)
+    trip = traffic._new_trip()
+    trip.npc.place(ROOM, (150.0, 450.0))
+    queue.join(trip.npc)
+    trip.queue = queue
+    trip._phase = TripPhase.QUEUED
+    run.step()
+    traffic.update_player(queue.spot(1))
+    assert queue.position_of(PLAYER) == 1
+    assert queue.position_of(trip.npc) == 2
 
 
 def test_out_of_line_the_circle_glows_again() -> None:
@@ -691,6 +732,164 @@ def test_into_another_lines_circle_the_player_moves_to_that_line() -> None:
     traffic.update_player(run.queue(2).spot(0))
     assert PLAYER not in run.queue(1)
     assert run.queue(2).position_of(PLAYER) == 0
+
+
+def test_in_the_line_but_off_their_circle_the_player_gives_up_their_place() -> None:
+    # R1d-3c-2e (the user's screenshots): a place back, still in the strip
+    # counted as the line, the player stayed in it for good; the one
+    # behind waited behind their place, and the line took up room for them.
+    run, traffic = _lines_for_the_player()
+    queue = run.queue(1)
+    behind = queue.members[0]
+    traffic.update_player(queue.spot(1))
+    queue.remove(behind)
+    queue.join(behind)  # now behind the player
+    traffic.take_player_notices()
+    line = queue.line
+    off = line.point(line.along(queue.spot(2)) + 10, line.across(line.head))
+    assert queue.lane_contains(off)
+    traffic.update_player(off)
+    assert PLAYER in queue  # a moment to step back
+    traffic._elapsed_s += PLAYER_HOLD_S + 0.1
+    traffic.update_player(off)
+    assert PLAYER not in queue
+    assert traffic.take_player_notices() == [behind.MOVE_UP_LINE]
+
+
+def test_the_one_ahead_gone_the_player_has_a_while_to_move_up() -> None:
+    run, traffic = _lines_for_the_player()
+    queue = run.queue(1)
+    traffic.update_player(queue.spot(1))
+    queue.remove(queue.members[0])
+    traffic.update_player(queue.spot(1))
+    traffic._elapsed_s += MOVE_UP_GRACE_S - 0.1
+    traffic.update_player(queue.spot(1))
+    assert queue.position_of(PLAYER) == 0
+    traffic._elapsed_s += 0.2
+    traffic.update_player(queue.spot(1))
+    assert PLAYER not in queue
+    # Stepping up in time keeps it.
+    run, traffic = _lines_for_the_player()
+    queue = run.queue(1)
+    traffic.update_player(queue.spot(1))
+    queue.remove(queue.members[0])
+    traffic.update_player(queue.spot(1))
+    traffic._elapsed_s += 1.0
+    traffic.update_player(queue.spot(0))
+    traffic._elapsed_s += MOVE_UP_GRACE_S
+    traffic.update_player(queue.spot(0))
+    assert queue.position_of(PLAYER) == 0
+
+
+def _beside_their_place(queue, index):
+    """A little off place ``index`` of ``queue``, still in its strip."""
+    line = queue.line
+    return line.point(line.along(queue.spot(index)), line.across(line.head) + PLAYER_SPOT_RADIUS + 4)
+
+
+def test_away_with_nobody_behind_only_their_own_circle_glows_in_their_line() -> None:
+    # R1d-3c-2e (the user's manual test): not two circles, one behind the other.
+    run, traffic = _lines_for_the_player()
+    queue = run.queue(1)
+    traffic.update_player(queue.spot(1))
+    traffic.update_player(_beside_their_place(queue, 1))
+    assert PLAYER in queue
+    assert queue.spot(1) in traffic.player_spots()
+    assert queue.spot(2) not in traffic.player_spots()
+    # Someone standing behind them: both glow.
+    (behind,) = traffic.place_in_line(run.stall(1), 1)
+    run.step()
+    assert queue.position_of(behind.npc) == 2
+    assert queue.spot(1) in traffic.player_spots()
+    assert queue.spot(3) in traffic.player_spots()
+
+
+def _cutting_in(run, queue, where):
+    trip = run.traffic._new_trip()
+    trip.npc.place(ROOM, where)
+    assert queue.join(trip.npc, cut_in=True) == 0
+    trip.queue = queue
+    trip._phase = TripPhase.QUEUED
+    return trip
+
+
+def test_an_npc_cutting_in_squeezes_in_and_the_player_keeps_their_circle() -> None:
+    # R1d-3c-2e (the user's rule): cutting in pushed everyone a place back,
+    # the player off their circle and so out of the line.
+    run, traffic = _lines_for_the_player()
+    queue = run.queue(1)
+    traffic.update_player(queue.spot(1))
+    mine = queue.spot(1)
+    _cutting_in(run, queue, (150.0, 450.0))
+    assert queue.squeezed
+    for _ in range(3):
+        traffic._elapsed_s += PLAYER_HOLD_S
+        traffic.update_player(mine)
+    assert queue.position_of(PLAYER) == 2
+    assert queue.spot(2) == mine
+
+
+def test_someone_on_their_way_to_squeeze_in_holds_no_circle() -> None:
+    run, traffic = _lines_for_the_player()
+    queue = run.queue(1)
+    (waiting,) = queue.members
+    cutter = _cutting_in(run, queue, (150.0, 450.0))
+    run.step()
+    assert queue.line.place(1) in traffic.player_spots()
+    traffic.update_player(queue.line.place(1))
+    assert queue.members == (cutter.npc, waiting, PLAYER)
+    # Into a line of people all on their way: ahead of them, not of the
+    # one squeezing in.
+    other = run.queue(2)
+    walking = traffic._new_trip()
+    on_the_way = walking.npc
+    on_the_way.place(ROOM, (150.0, 450.0))
+    other.join(on_the_way)
+    walking.queue = other
+    walking._phase = TripPhase.QUEUED
+    cutter = _cutting_in(run, other, (150.0, 450.0))
+    run.step()
+    traffic.update_player(other.line.place(0))
+    assert other.members == (cutter.npc, PLAYER, on_the_way)
+
+
+def test_once_the_one_squeezed_in_has_gone_in_nobody_moves_up() -> None:
+    run = _Run(5, populate=False)
+    traffic = run.traffic
+    traffic.stop_arrivals()
+    traffic.place_in_stall(run.stall(1), 1.0)
+    queue = run.queue(1)
+    (head,) = traffic.place_in_line(run.stall(1), 1)
+    stood = _here(head)
+    cutter = _cutting_in(run, queue, queue.line.place(0))
+    cutter.npc.place(ROOM, queue.spot(0))
+    moved = 0.0
+
+    def watch() -> None:
+        nonlocal moved
+        moved = max(moved, math.dist(_here(head), stood))
+
+    assert _until(run, lambda: cutter.phase is TripPhase.USING, 15.0, watch)
+    assert _until(run, lambda: False, 2.0, watch) is False
+    assert moved < 1.0
+    assert queue.members == (head.npc,)
+    # The one coming out went round them, not through them.
+    assert traffic.pass_throughs == 0
+
+
+def test_the_one_squeezed_in_going_in_is_no_moving_up_for_the_player() -> None:
+    # The player's place does not move: no while on the place behind it.
+    run, traffic = _lines_for_the_player()
+    queue = run.queue(1)
+    traffic.update_player(queue.spot(1))
+    cutter = _cutting_in(run, queue, (150.0, 450.0))
+    back = queue.spot(3)  # a place behind theirs, in the strip
+    traffic.update_player(back)
+    queue.remove(cutter.npc)
+    traffic.update_player(back)
+    traffic._elapsed_s += PLAYER_HOLD_S + 0.1
+    traffic.update_player(back)
+    assert PLAYER not in queue
 
 
 def test_the_restroom_draws_the_players_circles_on_the_floor(monkeypatch) -> None:

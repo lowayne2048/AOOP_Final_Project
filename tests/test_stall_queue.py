@@ -104,6 +104,52 @@ def test_npc_can_cut_in_to_the_front_ahead_of_the_player() -> None:
     assert queue.position_of(PLAYER) == 1
 
 
+def _squeezing_queue() -> StallQueue:
+    manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
+    return StallQueue(manager.get_stall("mens-1"), squeeze_cut_ins=True)
+
+
+def test_squeezing_in_a_cutter_stands_half_a_place_ahead_and_nobody_steps_back() -> None:
+    # R1d-3c-2e (V5, the user's rule): someone cutting in squeezes in.
+    queue = _squeezing_queue()
+    line = queue.line
+    queue.join(_npc("a"))
+    queue.join(PLAYER)
+    before = [queue.spot(index) for index in range(2)]
+    cutter = _npc("cutter")
+
+    assert queue.join(cutter, cut_in=True) == 0
+
+    assert queue.squeezed
+    assert queue.position_of(PLAYER) == 2
+    assert [queue.spot(1), queue.spot(2)] == before
+    assert line.along(queue.spot(0)) == line.along(line.head) - line.spacing / 2
+    assert line.across(queue.spot(0)) == line.across(line.head)
+    # Gone in, nobody moves up either.
+    queue.remove(cutter)
+    assert not queue.squeezed
+    assert [queue.spot(0), queue.spot(1)] == before
+
+
+def test_squeezing_in_takes_no_place_and_only_one_at_a_time() -> None:
+    queue = _squeezing_queue()
+    for index in range(queue.capacity - 1):
+        queue.join(_npc(f"n{index}"))
+    queue.join(_npc("cutter"), cut_in=True)
+    assert not queue.is_full
+    second = _npc("second")
+    assert queue.join(second, cut_in=True) == queue.capacity
+    assert queue.is_full
+    assert queue.spot(queue.capacity) == queue.line.place(queue.capacity - 1)
+
+
+def test_squeezing_in_with_nobody_in_line_is_just_joining() -> None:
+    queue = _squeezing_queue()
+    queue.join(_npc("cutter"), cut_in=True)
+    assert not queue.squeezed
+    assert queue.spot(0) == queue.line.place(0)
+
+
 def test_player_cannot_cut_in() -> None:
     queue = _queue()
     queue.join(_npc())

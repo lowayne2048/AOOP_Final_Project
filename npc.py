@@ -40,6 +40,9 @@ class NPC:
     CUT_IN_CHANCE = 0.05
     # Said when the player has stood in this NPC's way for a while.
     EXCUSE_LINE = "借過一下。"
+    # R1d-3c-2e: to the player who did not move up in line, before taking
+    # their place.
+    MOVE_UP_LINE = "你沒有要排隊的話我就往前嘍？"
     # 07C-3: said when the player walks into this NPC.
     BUMP_LINE = "不好意思。"
     # Body size in pixels, the same as the player's: a square, unless given

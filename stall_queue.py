@@ -7,6 +7,12 @@ to the back; an NPC may cut in to the front. The player never cuts in.
 07B-3a: a line can open a gap for someone to cross it: one member and those
 behind it each stand one place further back until the gap is closed. The
 order does not change.
+
+R1d-3c-2e: a line may take cut-ins as people squeeze in (V5): someone
+cutting in stands half a place ahead of the head, between it and the door,
+and goes in next, while nobody else steps back; once they have gone in,
+nobody moves up either. One at a time: someone else cutting in then joins
+at the back.
 """
 
 from __future__ import annotations
@@ -37,7 +43,9 @@ class StallQueue:
     """Who waits for one stall, in order. Where they stand is the stall's
     line (``Stall.queue_line``, R1d-2), whichever way it runs."""
 
-    def __init__(self, stall: Stall, capacity: int | None = None) -> None:
+    def __init__(
+        self, stall: Stall, capacity: int | None = None, *, squeeze_cut_ins: bool = False
+    ) -> None:
         line = stall.queue_line
         if line is None:
             raise ValueError(f"Stall {stall.stall_id!r} has no queue line")
@@ -51,6 +59,10 @@ class StallQueue:
         self._members: list[QueueMember] = []
         # 07B-3a: the member a gap is open in front of, if any.
         self._gap_before: QueueMember | None = None
+        # R1d-3c-2e: whether cut-ins squeeze in, and whether the one at the
+        # front now stands squeezed in ahead of the head.
+        self._squeeze_cut_ins = squeeze_cut_ins
+        self._squeezed = False
 
     @property
     def stall(self) -> Stall:
@@ -74,7 +86,14 @@ class StallQueue:
 
     @property
     def is_full(self) -> bool:
-        return len(self._members) >= self._capacity
+        """Whether every place is taken (someone squeezed in takes none)."""
+        return len(self._members) - self._squeezed >= self._capacity
+
+    @property
+    def squeezed(self) -> bool:
+        """R1d-3c-2e: whether the one at the front squeezed in ahead of the
+        head (half a place ahead of it)."""
+        return self._squeezed
 
     def __len__(self) -> int:
         return len(self._members)
@@ -96,8 +115,11 @@ class StallQueue:
             raise ValueError("queue is full")
         if cut_in and member is PLAYER:
             raise ValueError("the player cannot cut in")
+        if cut_in and self._squeeze_cut_ins and (self._squeezed or not self._members):
+            cut_in = False  # one squeezed in at a time; nobody to squeeze past
         if cut_in:
             self._members.insert(0, member)
+            self._squeezed = self._squeeze_cut_ins
             return 0
         self._members.append(member)
         return len(self._members) - 1
@@ -105,6 +127,8 @@ class StallQueue:
     def remove(self, member: QueueMember) -> bool:
         if member not in self._members:
             return False
+        if self._members[0] is member:
+            self._squeezed = False
         self._members.remove(member)
         if member is self._gap_before:
             self._gap_before = None
@@ -142,10 +166,18 @@ class StallQueue:
 
     def spot(self, index: int) -> Point:
         """Where (centre) the person at ``index`` stands: one place further
-        back while a gap is open in front of them."""
-        if not 0 <= index < self._capacity:
+        back while a gap is open in front of them. R1d-3c-2e: with someone
+        squeezed in at the front, they stand half a place ahead of the head
+        and everyone else where they would without them."""
+        if not 0 <= index < self._capacity + self._squeezed:
             raise IndexError(f"queue spot {index} out of range")
-        place = index
+        if self._squeezed:
+            if index == 0:
+                line = self._line
+                return line.point(
+                    line.along(line.head) - line.spacing / 2, line.across(line.head)
+                )
+        place = index - self._squeezed
         if self._gap_before is not None:
             gap_index = self.position_of(self._gap_before)
             if gap_index is not None and index >= gap_index:

@@ -168,6 +168,10 @@ class RestroomTraffic:
     floor's hallway (07A-1: nobody changes floors yet).
     """
 
+    # R1d-3c-2e: whether NPCs cutting in squeeze in half a place ahead of the
+    # head (StallQueue) instead of everyone stepping back.
+    SQUEEZE_CUT_INS = False
+
     def __init__(
         self,
         stall_manager: StallManager,
@@ -201,7 +205,8 @@ class RestroomTraffic:
         self._door_x = hallway_restroom_door_x(stall_manager.restroom_id)
         self._hallway = hallway_id(floor_of(stall_manager.restroom_id))
         self._queues = {
-            stall: StallQueue(stall) for stall in stall_manager.stalls.values()
+            stall: StallQueue(stall, squeeze_cut_ins=self.SQUEEZE_CUT_INS)
+            for stall in stall_manager.stalls.values()
         }
         self._player_position: Point | None = None
         self._player_notices: list[str] = []
