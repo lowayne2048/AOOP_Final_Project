@@ -22,7 +22,7 @@ from map_renderer import MapRenderer
 from npc import NPC, MaleNormalStudent
 from npc_trip import TripPhase
 from restroom_layout import TailJoinLayout
-from scenes import SceneManager, update_stall_doors
+from scenes import RestroomScene, SceneManager, update_stall_doors
 from stall_queue import PLAYER
 from stall_manager import StallManager
 from tail_join_traffic import MOVE_UP_AFTER, MOVE_UP_PACE, PLAYER_HOLD_S, TailJoinTraffic
@@ -626,6 +626,91 @@ def test_of_lines_as_short_it_joins_the_nearest(seed) -> None:
     traffic._bodies = run.bodies()
     traffic._head_for_a_stall(trip, lambda stall: False)
     assert trip.queue is run.queue(2)
+
+
+# --- Where the player may line up (R1d-3c-2d) -------------------------------------------------
+
+
+def _lines_for_the_player():
+    """Every stall taken, one waiting for the second: the player's circles."""
+    run = _Run(5, populate=False)
+    traffic = run.traffic
+    traffic.stop_arrivals()
+    for index in range(3):
+        traffic.place_in_stall(run.stall(index), 300)
+    traffic.place_in_line(run.stall(1), 1)
+    for _ in range(30):
+        run.step()
+    return run, traffic
+
+
+def test_each_line_shows_the_player_its_next_place() -> None:
+    run, traffic = _lines_for_the_player()
+    traffic.update_player((150.0, 450.0))
+    assert traffic.player_spots() == [queue.spot(len(queue)) for queue in traffic.queues]
+
+
+def test_standing_in_a_line_off_its_circle_the_player_is_not_in_it() -> None:
+    run, traffic = _lines_for_the_player()
+    queue = run.queue(1)
+    line = queue.line
+    # In the strip counted as the line, a place behind its next one.
+    traffic.update_player(line.point(line.along(queue.spot(2)), line.across(line.head)))
+    assert PLAYER not in queue
+    traffic.update_player(queue.spot(1))
+    assert queue.position_of(PLAYER) == 1
+
+
+def test_in_line_the_circle_shows_only_where_to_move_up_to() -> None:
+    run, traffic = _lines_for_the_player()
+    queue = run.queue(1)
+    traffic.update_player(queue.spot(1))
+    others = [other.spot(len(other)) for other in traffic.queues if other is not queue]
+    assert traffic.player_spots() == others
+    # The one ahead goes in: the place they left glows until stood on.
+    ahead = queue.members[0]
+    queue.remove(ahead)
+    traffic.update_player(queue.spot(1))
+    assert queue.spot(0) in traffic.player_spots()
+    traffic.update_player(queue.spot(0))
+    assert traffic.player_spots() == others
+
+
+def test_out_of_line_the_circle_glows_again() -> None:
+    run, traffic = _lines_for_the_player()
+    queue = run.queue(1)
+    traffic.update_player(queue.spot(1))
+    traffic.update_player((150.0, 450.0))
+    assert PLAYER not in queue
+    assert queue.spot(1) in traffic.player_spots()
+
+
+def test_into_another_lines_circle_the_player_moves_to_that_line() -> None:
+    run, traffic = _lines_for_the_player()
+    traffic.update_player(run.queue(1).spot(1))
+    traffic.update_player(run.queue(2).spot(0))
+    assert PLAYER not in run.queue(1)
+    assert run.queue(2).position_of(PLAYER) == 0
+
+
+def test_the_restroom_draws_the_players_circles_on_the_floor(monkeypatch) -> None:
+    drawn = []
+    monkeypatch.setattr(
+        MapRenderer, "draw_player_spot", lambda self, surface, centre, radius: drawn.append(centre)
+    )
+    manager = SceneManager(MapRenderer(), layout=V5, npc_traffic=True, rng_seed=7)
+    manager.start_game("male")
+    sketched = []
+    monkeypatch.setattr(RestroomScene, "_draw_layout_spots", lambda self: sketched.append(self))
+    manager.current_scene.render(pygame.Surface((800, 600)))
+    assert drawn and drawn == manager.traffic[ROOM].player_spots()
+    # Not the outlines of every place any more (prototypes with no NPCs
+    # still show them).
+    assert not sketched
+    plain = SceneManager(MapRenderer(), layout=LAYOUTS_BY_NAME["V4"], npc_traffic=True, rng_seed=7)
+    plain.start_game("male")
+    plain.current_scene.render(pygame.Surface((800, 600)))
+    assert sketched
 
 
 def test_the_head_waits_while_someone_is_between_it_and_the_door() -> None:

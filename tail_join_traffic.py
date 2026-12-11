@@ -21,6 +21,7 @@ with A* instead (routing_walker), round the lines people stand in
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import replace
 from random import Random
@@ -55,6 +56,9 @@ MOVE_UP_AFTER = 0.5
 # Bumping into the player while moving up: back to its place and wait at
 # least this long before trying again.
 BACK_OFF_S = 1.0
+# R1d-3c-2d: the glowing circle on the floor where the player may line up
+# (a line's next place): standing with their centre this near it joins.
+PLAYER_SPOT_RADIUS = 14
 
 
 class TailJoinTraffic(RestroomTraffic):
@@ -104,14 +108,66 @@ class TailJoinTraffic(RestroomTraffic):
         super().update(dt, is_reserved, bodies)
 
     def update_player(self, position: Point | None) -> None:
-        """R1d-3c-2a: a player who steps a little out of their line, not
-        into another one, keeps their place for PLAYER_HOLD_S: they have
-        not left it."""
-        if self._keeps_player_place(position):
-            self._player_position = position
+        """R1d-3c-2d: the player joins a line only by stepping into the
+        circle at its next place (player_spots), always at the back, out of
+        another line if they were in one. In it, they stay while in the
+        strip counted as the line; R1d-3c-2a: a little out of it, not into
+        another one, they keep their place for PLAYER_HOLD_S."""
+        self._player_position = position
+        mine = next((queue for queue in self._queues.values() if PLAYER in queue), None)
+        if position is None:
+            if mine is not None:
+                mine.remove(PLAYER)
+            self._player_out_since = None
             return
+        joining = next(
+            (
+                queue
+                for queue in self._queues.values()
+                if queue is not mine and self._at_next_place(queue, position)
+            ),
+            None,
+        )
+        if joining is not None:
+            if mine is not None:
+                mine.remove(PLAYER)
+            joining.join(PLAYER)
+            self._player_out_since = None
+            return
+        if mine is None:
+            return
+        if mine.lane_contains(position):
+            self._player_out_since = None
+            return
+        if self._keeps_player_place(position):
+            return
+        mine.remove(PLAYER)
         self._player_out_since = None
-        super().update_player(position)
+
+    def _at_next_place(self, queue: StallQueue, position: Point) -> bool:
+        """Whether ``position`` is in the circle at the next place of
+        ``queue``, one the player may join."""
+        if queue.stall.availability is not Availability.AVAILABLE or queue.is_full:
+            return False
+        spot = queue.spot(len(queue))
+        return math.dist(position, spot) <= PLAYER_SPOT_RADIUS
+
+    def player_spots(self) -> list[Point]:
+        """R1d-3c-2d: where the circles glow: each line's next place, but in
+        the player's own line only the place they are to move up to (none
+        while they stand on it)."""
+        spots: list[Point] = []
+        position = self._player_position
+        for queue in self._queues.values():
+            index = queue.position_of(PLAYER)
+            if index is None:
+                if queue.stall.availability is Availability.AVAILABLE and not queue.is_full:
+                    spots.append(queue.spot(len(queue)))
+                continue
+            spot = queue.spot(index)
+            if position is None or math.dist(position, spot) > PLAYER_SPOT_RADIUS:
+                spots.append(spot)
+        return spots
 
     def _keeps_player_place(self, position: Point | None) -> bool:
         queue = next((queue for queue in self._queues.values() if PLAYER in queue), None)

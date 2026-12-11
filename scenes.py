@@ -52,7 +52,7 @@ from npc_walker import STILL_SPEED
 from restroom_layout import TailJoinLayout
 from restroom_traffic import RestroomTraffic
 from scenarios import Scenario, ScenarioRun
-from tail_join_traffic import TailJoinTraffic
+from tail_join_traffic import PLAYER_SPOT_RADIUS, TailJoinTraffic
 from traffic_settings import traffic_settings
 from player import Player
 from stall import Availability, DoorState, LockState, ResultCode, Stall
@@ -1168,6 +1168,11 @@ class RestroomScene:
 
     def render(self, surface: pygame.Surface) -> None:
         self.renderer.draw(self.surface, self.game_map)
+        traffic = self.manager.traffic.get(self.stall_manager.restroom_id)
+        if traffic is not None:
+            # R1d-3c-2d: where the player may line up, on the floor.
+            for spot in traffic.player_spots():
+                self.renderer.draw_player_spot(self.surface, spot, PLAYER_SPOT_RADIUS)
         npcs = self.manager.visible_npcs(self.stall_manager.restroom_id)
         own_stall = self.current_stall()
         if (
@@ -1180,7 +1185,8 @@ class RestroomScene:
             npcs.append(own_stall.occupant)
         for npc in npcs:
             self.renderer.draw_npc(self.surface, npc.rect, npc.gender)
-        if self.manager.is_layout_room(self.stall_manager.restroom_id):
+        if traffic is None and self.manager.is_layout_room(self.stall_manager.restroom_id):
+            # Prototypes without NPCs: where their lines would stand.
             self._draw_layout_spots()
         self.player.draw(self.surface)
         if self.manager.first_person:

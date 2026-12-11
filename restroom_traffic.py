@@ -300,6 +300,11 @@ class RestroomTraffic:
         if stall.availability is Availability.AVAILABLE and not lane_queue.is_full:
             lane_queue.join(PLAYER)
 
+    def player_spots(self) -> list[Point]:
+        """R1d-3c-2d: where to show the player they may line up (none here:
+        standing in a line's strip joins it)."""
+        return []
+
     def player_reserves(self, stall: Stall, position: Point) -> bool:
         """Whether the player, standing at ``position``, holds this stall.
 

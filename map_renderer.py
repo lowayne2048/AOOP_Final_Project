@@ -33,6 +33,7 @@ class MapRenderer:
     def __init__(self) -> None:
         self.font = pygame.font.Font(None, 24)
         self.small_font = pygame.font.Font(None, 18)
+        self._spot_glows: dict[int, pygame.Surface] = {}
         # For messages that may be Chinese (what NPCs say).
         self.message_font = (
             pygame.font.Font(MESSAGE_FONT_PATH, 20)
@@ -70,6 +71,21 @@ class MapRenderer:
         else:
             for door in data.doors:
                 self._text(surface, "EXIT", (door.rect_center[0], 520), (55, 45, 25))
+
+    def draw_player_spot(self, surface: pygame.Surface, centre: tuple[float, float], radius: int) -> None:
+        """R1d-3c-2d: a circle glowing white on the floor, where the player
+        may line up."""
+        glow = self._spot_glows.get(radius)
+        if glow is None:
+            size = 2 * (radius + 6)
+            glow = pygame.Surface((size, size), pygame.SRCALPHA)
+            middle = (size // 2, size // 2)
+            for grow, alpha in ((6, 30), (4, 50), (2, 80)):
+                pygame.draw.circle(glow, (255, 255, 255, alpha), middle, radius + grow)
+            pygame.draw.circle(glow, (255, 255, 255, 70), middle, radius - 2)
+            pygame.draw.circle(glow, (255, 255, 255, 230), middle, radius, 2)
+            self._spot_glows[radius] = glow
+        surface.blit(glow, glow.get_rect(center=(round(centre[0]), round(centre[1]))))
 
     def draw_npc(self, surface: pygame.Surface, rect: pygame.Rect, gender: Gender) -> None:
         """An NPC: a lighter square than the player, with an outline."""
