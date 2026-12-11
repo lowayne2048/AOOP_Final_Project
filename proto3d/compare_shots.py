@@ -2,6 +2,10 @@
 and by Panda3D (right), side by side, to check the 3D scene against it.
 
     .venv3d/bin/python -m proto3d.compare_shots OUT_DIR [--layout V5]
+    .venv3d/bin/python -m proto3d.compare_shots OUT_DIR --stairs   # T1-1b, 2F's map
+
+Looking up or down, Pygame moves the horizon (the walls stay upright)
+where Panda3D tilts the camera: those views differ in shape.
 """
 
 from __future__ import annotations
@@ -27,14 +31,26 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
     parser.add_argument("--layout", default="V5")
+    parser.add_argument("--stairs", action="store_true", help="T1-1b: the staircase from 2F")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
-    from proto3d.app import add_lights, load_game
+    from proto3d.app import add_lights, load_game, load_pygame, stair_views
     from proto3d.env import configure
 
-    manager = load_game(args.layout)
-    game_map = manager.current_scene.game_map
+    if args.stairs:
+        load_pygame()
+        from floor_plan import floor_plan
+        from game_map import GameMap
+        from stall_manager import StallManager
+
+        plan = floor_plan(2)
+        game_map = GameMap(plan.map, StallManager(plan.location_id, plan.map.stalls, any_restroom=True))
+        views = [(name, x, y, yaw, pitch, eye) for name, (x, y, eye, yaw, pitch) in stair_views().items()]
+    else:
+        manager = load_game(args.layout)
+        game_map = manager.current_scene.game_map
+        views = [(name, x, y, yaw, 0, None) for name, x, y, yaw in VIEWS[args.layout]]
     configure("T1-1 compare", size=SIZE, offscreen=True)
     import pygame
     from direct.showbase.ShowBase import ShowBase
@@ -45,16 +61,26 @@ def main() -> None:
     from map_data import FP_EYE_HEIGHT
     from proto3d.camera3d import place_camera, setup_lens
     from proto3d.scene3d import build_scene
+    from proto3d.world3d import floor_height
 
     base = ShowBase()
     setup_lens(base.camLens, SIZE[0] / SIZE[1])
-    build_scene(game_map.data, game_map.stall_manager).root.reparentTo(base.render)
+    if args.stairs:
+        from proto3d.building3d import SKY_COLOR, build_stairs
+
+        build_stairs().root.reparentTo(base.render)
+        base.setBackgroundColor(*(c / 255 for c in SKY_COLOR), 1)
+    else:
+        build_scene(game_map.data, game_map.stall_manager).root.reparentTo(base.render)
     add_lights(base)
     renderer = FirstPersonRenderer()
-    for name, x, y, yaw in VIEWS[args.layout]:
-        renderer.draw(pygame.Surface((1280, 720)), game_map, FirstPersonCamera((x, y), yaw, eye_height=FP_EYE_HEIGHT))
+    for name, x, y, yaw, pitch, eye in views:
+        eye = FP_EYE_HEIGHT if eye is None else eye
+        camera = FirstPersonCamera((x, y), yaw, pitch_deg=pitch, eye_height=eye)
+        renderer.draw(pygame.Surface((1280, 720)), game_map, camera)
         old = pygame.transform.scale(renderer.view, SIZE)
-        place_camera(base.camera, x, y, FP_EYE_HEIGHT, yaw)
+        lift = floor_height(2) if args.stairs else 0
+        place_camera(base.camera, x, y, lift + eye, yaw, pitch)
         base.graphicsEngine.renderFrame()
         base.graphicsEngine.renderFrame()
         image = PNMImage()

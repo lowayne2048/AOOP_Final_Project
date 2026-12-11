@@ -1,6 +1,7 @@
 """T1-0: Panda3D in this environment (docs/T1_PANDA3D_PLAN.md)."""
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -15,7 +16,10 @@ GAME_PYTHON = ROOT / ".venv" / "bin" / "python"
 
 def _json(command: list[str]) -> dict:
     # Each in a process of its own: Panda3D has one ShowBase per process.
-    done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=120)
+    # Not handed this process's GALLIUM_DRIVER (set by proto3d.env.configure
+    # for another test's renders, T1-1b): each sets its own.
+    env = {key: value for key, value in os.environ.items() if key != "GALLIUM_DRIVER"}
+    done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=120, env=env)
     assert done.returncode == 0, done.stderr[-2000:]
     return json.loads(done.stdout.strip().splitlines()[-1])
 

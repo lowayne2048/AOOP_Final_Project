@@ -2,6 +2,8 @@
 
     .venv3d/bin/python -m proto3d.app --layout V5
     .venv3d/bin/python -m proto3d.app --layout V5 --report   # frame times, JSON
+    .venv3d/bin/python -m proto3d.app --stairs            # T1-1b: the staircase, 1F to the roof
+    .venv3d/bin/python -m proto3d.app --stairs --report
 
 WASD move, Shift faster, Space / Ctrl up and down, left-drag or arrows to
 look, F12 a screenshot (proto3d_shots/), Esc quits.
@@ -25,10 +27,34 @@ CLIMB_PX_S = 100.0
 TURN_DEG_S = 90.0
 DRAG_DEG_PX = 0.25
 SHOTS = Path("proto3d_shots")
+SPOT_S = 2.0  # --report: seconds at each spot
+SWEEP_DEG = 15.0  # --stairs --report: turning either way at each view
 
 
-def load_game(layout_name: str):
-    """The game as it starts on the layout (its map, stalls, player)."""
+def stair_views() -> dict[str, tuple[float, float, float, float, float]]:
+    """T1-1b: M2b-1's views of the staircase (map x, y, eye over 2F's
+    floor, yaw, pitch; its timing script), from the left staircase's
+    measures; the last one, along the hallway, as far as is built."""
+    from floor_plan import WALL
+    from proto3d.building3d import left_staircase
+
+    s = left_staircase()
+    _, flights_bottom = s.flights
+    hallway = s.rect[1] + s.rect[3] + WALL + 75
+    return {
+        "hall": (s.up_x + 40, hallway, 80, -90, 0),
+        "hall_up": (s.up_x + 40, flights_bottom + 30, 80, -90, 35),
+        "flight": (s.up_x + 30, flights_bottom - 60, 130, -100, 0),
+        "landing_down": (s.down_x + 20, s.back + 5, 170, 90, -30),
+        "well": (s.down_x - 10, s.back + 5, 170, 100, -50),
+        "hall_along": (260, hallway, 80, 180, 0),
+    }
+
+
+
+
+def load_pygame() -> None:
+    """Pygame as a library only (the game's maps and rects), no window."""
     os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
     os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
     # SDL would turn Ctrl+C and SIGTERM into its own quit event, which
@@ -37,6 +63,11 @@ def load_game(layout_name: str):
     import pygame
 
     pygame.init()
+
+
+def load_game(layout_name: str):
+    """The game as it starts on the layout (its map, stalls, player)."""
+    load_pygame()
     from layout_prototypes import LAYOUTS_BY_NAME
     from map_renderer import MapRenderer
     from scenes import SceneManager
@@ -60,28 +91,44 @@ def add_lights(base) -> None:
 
 
 class FreeView:
-    def __init__(self, layout_name: str, size=(1280, 720)) -> None:
-        self.notes = configure(f"T1-1 {layout_name} (Esc quits)", size=size)
+    def __init__(self, layout_name: str | None, size=(1280, 720)) -> None:
+        """``layout_name``'s restroom, or (None) T1-1b's staircase."""
+        title = f"T1-1 {layout_name}" if layout_name else "T1-1b stairs"
+        self.notes = configure(f"{title} (Esc quits)", size=size)
         from direct.gui.OnscreenText import OnscreenText
         from direct.showbase.ShowBase import ShowBase
 
         from map_data import FP_EYE_HEIGHT
         from proto3d.camera3d import place_camera, setup_lens
-        from proto3d.scene3d import build_scene
 
         self.place_camera = place_camera
-        self.manager = manager = load_game(layout_name)
-        scene = manager.current_scene
+        self.stairs = layout_name is None
+        if self.stairs:
+            load_pygame()
+            from proto3d.building3d import SKY_COLOR, build_stairs
+            from proto3d.world3d import floor_height
+
+            self.scene = build_stairs()
+            x, y, eye, yaw, _ = stair_views()["hall"]
+            self.x, self.y, self.eye = x, y, floor_height(2) + eye
+            self.yaw, self.pitch = yaw, 0.0
+        else:
+            from proto3d.scene3d import build_scene
+
+            self.manager = manager = load_game(layout_name)
+            scene = manager.current_scene
+            self.scene = build_scene(scene.game_map.data, scene.game_map.stall_manager)
+            x, y = manager.player.rect.center
+            self.x, self.y, self.eye = float(x), float(y), float(FP_EYE_HEIGHT)
+            self.yaw, self.pitch = manager.player.yaw_deg, 0.0
         self.base = base = ShowBase()
         base.disableMouse()
+        if self.stairs:
+            base.setBackgroundColor(*(c / 255 for c in SKY_COLOR), 1)
         setup_lens(base.camLens, size[0] / size[1])
         self.info = driver_info(base)
-        self.scene = build_scene(scene.game_map.data, scene.game_map.stall_manager)
         self.scene.root.reparentTo(base.render)
         add_lights(base)
-        x, y = manager.player.rect.center
-        self.x, self.y, self.eye = float(x), float(y), float(FP_EYE_HEIGHT)
-        self.yaw, self.pitch = manager.player.yaw_deg, 0.0
         self.held: set[str] = set()
         self.last_pointer = None
         self.frame_times: list[float] = []
@@ -121,7 +168,8 @@ class FreeView:
         yaw = math.radians(self.yaw)
         self.x += (math.cos(yaw) * ahead - math.sin(yaw) * side) * speed * dt
         self.y += (math.sin(yaw) * ahead + math.cos(yaw) * side) * speed * dt
-        self.eye += (("space" in held) - ("control" in held or "lcontrol" in held)) * CLIMB_PX_S * dt
+        climb = CLIMB_PX_S * (FAST if "shift" in held or "lshift" in held else 1.0)
+        self.eye += (("space" in held) - ("control" in held or "lcontrol" in held)) * climb * dt
         self.yaw += (("arrow_right" in held) - ("arrow_left" in held)) * TURN_DEG_S * dt
         self.pitch += (("arrow_up" in held) - ("arrow_down" in held)) * TURN_DEG_S * dt
         pointer = self.base.win.getPointer(0)
@@ -140,10 +188,17 @@ class FreeView:
         self.frame_times = (self.frame_times + [dt * 1000])[-120:]
         self.step(min(dt, 0.1))
         stats = frame_stats(self.frame_times)
+        if self.stairs:
+            from map_data import FP_FLOOR_HEIGHT, floor_label
+
+            floor = int(self.eye // FP_FLOOR_HEIGHT) + 1
+            where = f"floor {floor_label(floor)}  eye {self.eye - (floor - 1) * FP_FLOOR_HEIGHT:.0f} px over it"
+        else:
+            where = f"eye {self.eye:.0f} px"
         self.text.setText("\n".join([
             f"renderer: {self.info['renderer']}",
             f"frame: mean {stats['mean_ms']} ms, p95 {stats['p95_ms']} ms (last 120)",
-            f"map x {self.x:.0f}  y {self.y:.0f}  eye {self.eye:.0f} px   yaw {self.yaw:.0f}  pitch {self.pitch:.0f}",
+            f"map x {self.x:.0f}  y {self.y:.0f}  {where}   yaw {self.yaw:.0f}  pitch {self.pitch:.0f}",
             "WASD move, Shift fast, Space/Ctrl up/down, drag or arrows look, F12 shot, Esc",
         ]))
         return task.cont
@@ -153,16 +208,27 @@ class FreeView:
         self.base.run()
 
     def report(self, seconds: float) -> dict:
-        """Frame times turning round at a few spots (2 s warm-up left out)."""
+        """Frame times turning round at a few spots (2 s warm-up left out);
+        on the staircase, at each of its views in turn, turning a little
+        either way."""
         engine = self.base.graphicsEngine
         spots = [(self.x, self.y), (400.0, 300.0), (150.0, 450.0), (600.0, 200.0)]
+        views = list(stair_views().values())
         times = []
         start = previous = perf_counter()
         while previous - start < 2.0 + seconds:
             t = previous - start
-            self.x, self.y = spots[int(t / 2.0) % len(spots)]
-            self.yaw = t * 180.0
-            self.pitch = 20 * math.sin(t)
+            if self.stairs:
+                x, y, eye, yaw, pitch = views[int(t / SPOT_S) % len(views)]
+                from proto3d.world3d import floor_height
+
+                self.x, self.y, self.eye = x, y, floor_height(2) + eye
+                self.yaw = yaw + SWEEP_DEG * math.sin(t * 2)
+                self.pitch = pitch
+            else:
+                self.x, self.y = spots[int(t / SPOT_S) % len(spots)]
+                self.yaw = t * 180.0
+                self.pitch = 20 * math.sin(t)
             self.place()
             engine.renderFrame()
             now = perf_counter()
@@ -186,10 +252,11 @@ class FreeView:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--layout", default="V5")
+    parser.add_argument("--stairs", action="store_true", help="T1-1b: the staircase instead")
     parser.add_argument("--report", action="store_true")
     parser.add_argument("--seconds", type=float, default=10.0)
     args = parser.parse_args()
-    view = FreeView(args.layout)
+    view = FreeView(None if args.stairs else args.layout)
     if args.report:
         print(json.dumps(view.report(args.seconds)))
         view.base.destroy()

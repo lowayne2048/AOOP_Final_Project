@@ -34,6 +34,7 @@ def frame_stats(times_ms: list[float]) -> dict[str, float]:
         "p95_ms": round(percentile(95), 2),
         "p99_ms": round(percentile(99), 2),
         "max_ms": round(ordered[-1], 2),
+        "over_16ms": sum(1 for t in ordered if t > 1000 / 60),  # a 60 Hz frame missed
         "over_33ms": sum(1 for t in ordered if t > 33.3),
     }
 

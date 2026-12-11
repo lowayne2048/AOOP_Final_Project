@@ -97,11 +97,16 @@ def _rgba(color: tuple[int, int, int]) -> tuple[float, float, float, float]:
     return (color[0] / 255, color[1] / 255, color[2] / 255, 1.0)
 
 
-def build_scene(data: MapData, stall_manager=None, merge: bool = True) -> Scene3D:
-    """The map's scene under a new root (attach it to render)."""
-    root = NodePath("map")
-    scene = Scene3D(root, collect_boxes(data))
-    colors = {"floor": FLOOR_COLOR, "ceiling": CEILING_COLOR}
+def box_color(box: Box) -> tuple[int, int, int]:
+    return {"floor": FLOOR_COLOR, "ceiling": CEILING_COLOR}.get(box.kind) or _color(box.kind)
+
+
+def scene_from_boxes(boxes: list[Box], merge: bool = True, color=box_color, name: str = "map") -> Scene3D:
+    """Static boxes under a new root (attach it to render), merged by light
+    setting unless ``merge`` is False (one node each); ``color(box)`` gives
+    each its color."""
+    root = NodePath(name)
+    scene = Scene3D(root, list(boxes))
     for box in scene.boxes:
         group_name = "unlit" if box.kind in UNLIT else "lit"
         group = scene.groups.get(group_name)
@@ -111,11 +116,17 @@ def build_scene(data: MapData, stall_manager=None, merge: bool = True) -> Scene3
                 group.setLightOff(1)
             group.attachNewNode("boxes")  # merged below, under the group's light setting
         low, high = box_corners(box.rect, box.low, box.high)
-        color = colors.get(box.kind) or _color(box.kind)
-        group.find("boxes").attachNewNode(box_node(box.kind, low, high, _rgba(color)))
+        group.find("boxes").attachNewNode(box_node(box.kind, low, high, _rgba(color(box))))
     if merge:
         for group in scene.groups.values():
             group.find("boxes").flattenStrong()
+    return scene
+
+
+def build_scene(data: MapData, stall_manager=None, merge: bool = True) -> Scene3D:
+    """The map's scene under a new root (attach it to render)."""
+    scene = scene_from_boxes(collect_boxes(data), merge)
+    root = scene.root
     if stall_manager is not None:
         doors = root.attachNewNode("doors")
         for stall_id, stall in stall_manager.stalls.items():
