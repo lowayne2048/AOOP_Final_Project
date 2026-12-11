@@ -135,10 +135,12 @@ def build_scene(data: MapData, stall_manager=None, merge: bool = True) -> Scene3
 
 
 class DoorView:
-    """A stall door's panel, where StallDoor says it is (``sync`` each frame)."""
+    """A stall door's panel, where StallDoor says it is (``sync`` each frame),
+    on a floor ``base`` px over the ground floor's (T1-2b)."""
 
-    def __init__(self, parent: NodePath, door) -> None:
+    def __init__(self, parent: NodePath, door, base: float = 0.0) -> None:
         self.door = door
+        self.base = base
         low, high = (h / PX_PER_M for h in FP_PARTITION_HEIGHTS)
         self.node = parent.attachNewNode("door")
         _, _, length, thickness = panel_placement(door.corners)
@@ -153,5 +155,5 @@ class DoorView:
 
     def sync(self) -> None:
         middle, heading, _, _ = panel_placement(self.door.corners)
-        self.node.setPos(*middle)
+        self.node.setPos(middle[0], middle[1], middle[2] + self.base / PX_PER_M)
         self.node.setH(heading)

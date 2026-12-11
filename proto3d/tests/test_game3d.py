@@ -186,3 +186,95 @@ def test_the_replay_is_the_same_in_the_game_loop_and_in_3d() -> None:
     assert {"Locked.", "Unlock the door first (L)."} <= set(game["messages"])
     assert game["locks"] == ["LOCKED", "UNLOCKED"] and game["max_door_deg"] >= 80
     assert game["npcs"] >= 5 and "USING" in game["phases"]
+
+
+# --- T1-2b: the big map -----------------------------------------------------------
+
+
+def _map_frontend():
+    frontend = Frontend(replay.start_route("stairs"), NodePath("render"), NodePath("camera"))
+    frontend.input.pointer(replay.POINTER_START)
+    frontend.replay_frame = 0
+    return frontend
+
+
+def _play_route(frontend, until_frame: int, each=None) -> None:
+    for index, (pressed, released, pointer) in enumerate(replay.frames(replay.STAIRS_SCRIPT)):
+        if index >= until_frame:
+            return
+        if index < frontend.replay_frame:
+            continue
+        frontend.replay_frame = index + 1
+        for name in pressed:
+            frontend.input.press(name)
+        for name in released:
+            frontend.input.release(name)
+        frontend.input.pointer(pointer)
+        frontend.step(replay.FRAME_S)
+        if each is not None:
+            each(frontend)
+
+
+def test_on_the_big_map_the_camera_climbs_the_stairs_through_the_floors() -> None:
+    from map_data import FP_EYE_HEIGHT
+    from proto3d.world3d import floor_height
+
+    frontend = _map_frontend()
+    built = frontend.view.scene
+    seen = []
+
+    def check(frontend) -> None:
+        scene = frontend.manager.current_scene
+        camera = frontend.view.camera
+        x, y = frontend.manager.player.rect.center
+        eye = floor_height(scene.floor) + FP_EYE_HEIGHT + scene.eye_elevation
+        assert _close(tuple(camera.getPos()), to_world(x, y, eye))
+        assert abs(camera.getP() - frontend.manager.player.pitch_deg) < 1e-3
+        seen.append((scene.floor, camera.getZ()))
+
+    _play_route(frontend, replay.frame_count(replay.STAIRS_SCRIPT), check)
+    assert {floor for floor, _ in seen} == {1, 2, 3}
+    heights = [z for _, z in seen]
+    # Smoothly up and down, a change of floor or not (no jumps of a storey).
+    assert max(abs(b - a) for a, b in zip(heights, heights[1:])) < 0.5  # a storey is 3.6 m
+    assert max(heights) > to_world(0, 0, floor_height(3) + FP_EYE_HEIGHT - 1)[2]
+    assert min(heights) < to_world(0, 0, floor_height(1) + FP_EYE_HEIGHT + 1)[2]
+    assert frontend.view.scene is built  # the building built once, every floor
+
+
+def test_every_floors_stall_doors_stand_on_that_floor_and_swing() -> None:
+    from proto3d.world3d import floor_height
+
+    frontend = _map_frontend()
+    doors = frontend.view.scene.doors
+    scene = frontend.manager.current_scene
+    assert len(doors) == sum(len(m.stall_manager.stalls) for m in scene.maps.values()) == 24
+    door_3f = next(view for key, view in doors.items() if key.startswith("3:"))
+    door_3f.door.snap_open()
+    frontend.view.sync()
+    for key, view in doors.items():
+        floor = int(key.split(":")[0])
+        middle, facing, _, _ = panel_placement(view.door.corners)
+        assert _close(tuple(view.node.getPos()), (middle[0], middle[1], floor_height(floor) / 50))
+        assert abs((view.node.getH() - facing + 180) % 360 - 180) < 1e-3
+    assert abs(door_3f.door.angle_deg) > 45
+
+
+def test_the_hud_tells_the_floor() -> None:
+    frontend = _map_frontend()
+    _play_route(frontend, _segment_end(replay.STAIRS_SCRIPT, 4))  # up on 3F
+    assert "Floor 3F" in hud_lines(frontend.manager)[0][0]
+    _play_route(frontend, replay.frame_count(replay.STAIRS_SCRIPT))
+    assert "Floor 1F" in hud_lines(frontend.manager)[0][0]
+
+
+def _segment_end(script, segment: int) -> int:
+    return sum(count for count, _, _ in script[: segment + 1])
+
+
+@pytest.mark.skipif(not GAME_PYTHON.exists(), reason="needs the game's .venv")
+def test_the_stairs_replay_is_the_same_in_the_game_loop_and_in_3d() -> None:
+    game = _json([str(GAME_PYTHON), "-m", "proto3d.replay", "--route", "stairs"])
+    drawn = _json([sys.executable, "-m", "proto3d.replay", "--route", "stairs", "--panda", "--offscreen"])
+    assert drawn["digest"] == game["digest"]
+    assert game["floors"] == [1, 2, 3] and game["heights"] == [0.0, 360] and game["last_floor"] == 1

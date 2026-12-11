@@ -3,14 +3,16 @@
 Each frame: the camera at the player's eyes (the scene's fp_camera), every
 stall door where StallDoor has it, each NPC on screen a column on its body's
 rect (people come in T1-3). The static scene is built once for each restroom
-the player is in (scene3d.build_scene).
+the player is in (scene3d.build_scene); on the big map (FloorScene) the
+whole building, every floor's doors (T1-2b).
 """
 
 from __future__ import annotations
 
 from proto3d.camera3d import place_camera
 from proto3d.geometry import box_node
-from proto3d.scene3d import build_scene
+from proto3d.building3d import build_building
+from proto3d.scene3d import DoorView, build_scene
 from proto3d.world3d import PX_PER_M, floor_height, to_world
 
 NPC_HEIGHT = 85.0  # px: 1.7 m, a column for now (T1-3: people)
@@ -54,13 +56,24 @@ class View3D:
         place_camera(self.camera, x, y, eye, camera.yaw_deg, camera.pitch_deg)
 
     def _rebuild(self, scene) -> None:
+        from scenes import FloorScene
+
         if self.scene is not None:
             self.scene.root.removeNode()
             self.scene = None
         self.built_for = scene
         if scene is None:
             return
-        self.scene = build_scene(scene.game_map.data, scene.game_map.stall_manager)
+        if isinstance(scene, FloorScene):
+            # T1-2b: the whole building once (a change of floor changes
+            # nothing here), every floor's stall doors at its height.
+            self.scene = build_building(scene.plans)
+            doors = self.scene.root.attachNewNode("doors")
+            for floor, game_map in sorted(scene.maps.items()):
+                for stall_id, stall in game_map.stall_manager.stalls.items():
+                    self.scene.doors[f"{floor}:{stall_id}"] = DoorView(doors, stall.door, floor_height(floor))
+        else:
+            self.scene = build_scene(scene.game_map.data, scene.game_map.stall_manager)
         self.scene.root.reparentTo(self.render)
 
     def shown_npcs(self, scene) -> list:

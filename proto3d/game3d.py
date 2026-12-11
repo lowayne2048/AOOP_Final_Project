@@ -2,6 +2,8 @@
 
     .venv3d/bin/python -m proto3d.game3d                 # V5, as main.py --layout V5
     .venv3d/bin/python -m proto3d.game3d --seed 7 --fixed
+    .venv3d/bin/python -m proto3d.game3d --map male      # T1-2b: the big map, as main.py --map
+    .venv3d/bin/python -m proto3d.game3d --report        # T1-2b: its frame times, JSON
 
 Each frame as game.py's: the frame's events to SceneManager.handle_event,
 then turn_view and update with the held keys; render() is never called, the
@@ -27,19 +29,35 @@ FRAME_RATE = 60  # as game.py's clock.tick(60)
 SHOTS = Path("proto3d_shots")
 
 
-def new_game(layout: str = "V5", seed: int | None = None):
-    """The game as main.py --layout starts it: NPCs on, straight into the
-    layout in first person, urgency frozen (no debug key 6 here)."""
+def new_game(layout: str | None = "V5", seed: int | None = None, big_map: str | None = None):
+    """The game as main.py --layout starts it (NPCs on, straight into the
+    layout in first person, urgency frozen: no debug key 6 here); with
+    ``big_map`` ("male" or "female"), as main.py --map: at the desk on 2F."""
     load_pygame()
+    from floor_plan import floor_plan
     from layout_prototypes import LAYOUTS_BY_NAME
+    from map_data import HOME_FLOOR
     from map_renderer import MapRenderer
     from scenes import SceneManager
 
-    manager = SceneManager(MapRenderer(), npc_traffic=True, rng_seed=seed, layout=LAYOUTS_BY_NAME[layout])
+    manager = SceneManager(
+        MapRenderer(),
+        npc_traffic=True,
+        rng_seed=seed,
+        layout=LAYOUTS_BY_NAME[layout] if big_map is None and layout else None,
+        floor_plan=floor_plan(HOME_FLOOR) if big_map is not None else None,
+    )
     manager.urgency_frozen = True
     manager.first_person = True
-    manager.start_game("male")
+    manager.start_game(big_map or "male")
     return manager
+
+
+def use_sky(base) -> None:
+    """The sky as the view's background (out of the windows, over the roof)."""
+    from proto3d.building3d import SKY_COLOR
+
+    base.setBackgroundColor(*(c / 255 for c in SKY_COLOR), 1)
 
 
 class Frontend:
@@ -83,7 +101,7 @@ def hud_lines(manager) -> tuple[list[str], list[str], str]:
         if hint is not None:
             bottom.append(hint)
     else:
-        middle = "Out of the restroom: no 3D view of it yet (T1-2b)"
+        middle = "Out of the restroom: no 3D view of it (the big map: --map)"
     if manager.state is GameState.PAUSED:
         middle = "PAUSED  -  Esc: Resume"
     elif manager.state is GameState.SUCCESS:
@@ -94,8 +112,9 @@ def hud_lines(manager) -> tuple[list[str], list[str], str]:
 
 
 class Game3D:
-    def __init__(self, layout: str = "V5", seed: int | None = None, fixed: bool = False, size=(1280, 720)) -> None:
-        self.notes = configure("Toilet Waiting Simulator 3D (T1-2a)", size=size)
+    def __init__(self, layout: str = "V5", seed: int | None = None, fixed: bool = False, size=(1280, 720),
+                 big_map: str | None = None) -> None:
+        self.notes = configure("Toilet Waiting Simulator 3D (T1-2)", size=size)
         from direct.gui.OnscreenText import OnscreenText
         from direct.showbase.ShowBase import ShowBase
         from panda3d.core import ClockObject, TextNode
@@ -103,9 +122,10 @@ class Game3D:
         from proto3d.camera3d import setup_lens
 
         self.fixed = fixed
-        manager = new_game(layout, seed)
+        manager = new_game(layout, seed, big_map)
         self.base = base = ShowBase()
         base.disableMouse()
+        use_sky(base)
         setup_lens(base.camLens, size[0] / size[1])
         add_lights(base)
         self.info = driver_info(base)
@@ -168,13 +188,88 @@ class Game3D:
         self.base.run()
 
 
+# --report: where to turn round in the building (map x, y, floor).
+REPORT_SPOTS = [(2100, 553, 2), (900, 250, 3), (3300, 553, 1), (600, 553, 4)]
+WARM_UP_FRAMES = 120
+
+
+def report_map(size=(1280, 720), seconds_per_spot: float = 3.0) -> dict:
+    """T1-2b: frame times on the big map, windowed, no frame limit: the
+    replay's stairs route played (the game each frame, fixed 1/60 s), then
+    turning round at a few spots in the building (the camera only)."""
+    import math
+
+    notes = configure("T1-2b report", size=size)
+    from direct.showbase.ShowBase import ShowBase
+    from panda3d.core import GeomNode
+
+    from map_data import FP_EYE_HEIGHT
+    from proto3d import replay
+    from proto3d.camera3d import place_camera, setup_lens
+    from proto3d.world3d import floor_height
+
+    manager = replay.start_route("stairs")
+    base = ShowBase()
+    setup_lens(base.camLens, size[0] / size[1])
+    add_lights(base)
+    use_sky(base)
+    frontend = Frontend(manager, base.render, base.camera)
+    frontend.input.pointer(replay.POINTER_START)
+    engine = base.graphicsEngine
+    route, simulated = [], []
+    previous = perf_counter()
+    for pressed, released, pointer in replay.frames(replay.STAIRS_SCRIPT):
+        for name in pressed:
+            frontend.input.press(name)
+        for name in released:
+            frontend.input.release(name)
+        frontend.input.pointer(pointer)
+        started = perf_counter()
+        frontend.step(FRAME_S)
+        simulated.append((perf_counter() - started) * 1000)
+        engine.renderFrame()
+        now = perf_counter()
+        route.append((now - previous) * 1000)
+        previous = now
+    sweep = []
+    for x, y, floor in REPORT_SPOTS:
+        start = previous = perf_counter()
+        while previous - start < seconds_per_spot:
+            t = previous - start
+            place_camera(base.camera, x, y, floor_height(floor) + FP_EYE_HEIGHT, t * 120.0, 10 * math.sin(t * 2))
+            engine.renderFrame()
+            now = perf_counter()
+            sweep.append((now - previous) * 1000)
+            previous = now
+    nodes = frontend.view.scene.root.findAllMatches("**/+GeomNode")
+    result = {
+        "driver": driver_info(base)["renderer"],
+        "notes": notes,
+        "boxes": len(frontend.view.scene.boxes),
+        "doors": len(frontend.view.scene.doors),
+        "geom_nodes": nodes.getNumPaths(),
+        "route": frame_stats(route[WARM_UP_FRAMES:]),
+        "route_simulation": frame_stats(simulated[WARM_UP_FRAMES:]),
+        "sweep": frame_stats(sweep),
+    }
+    base.destroy()
+    return result
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--layout", default="V5")
     parser.add_argument("--seed", type=int, default=None)
     parser.add_argument("--fixed", action="store_true", help="every frame 1/60 s")
+    parser.add_argument("--map", choices=("male", "female"), help="T1-2b: the big map, at the desk on 2F")
+    parser.add_argument("--report", action="store_true", help="T1-2b: frame times on the big map, JSON")
     args = parser.parse_args()
-    Game3D(args.layout, args.seed, args.fixed).run()
+    if args.report:
+        import json
+
+        print(json.dumps(report_map()))
+        return
+    Game3D(args.layout, args.seed, args.fixed, big_map=args.map).run()
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ import pytest
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
 from floor_plan import FLOORS, MAP_FLOORS, ROOF, floor_plan  # noqa: E402
-from map_data import FP_FIXTURE_HEIGHTS, FP_FLOOR_HEIGHT, FP_RISER  # noqa: E402
+from map_data import FP_FIXTURE_HEIGHTS, FP_FLOOR_HEIGHT, FP_PARTITION_HEIGHTS, FP_RISER  # noqa: E402
 from proto3d import building3d  # noqa: E402
 from proto3d.building3d import PYGAME_ONLY, SHARED, cropped, left_staircase, stair_boxes  # noqa: E402
 from proto3d.world3d import floor_height  # noqa: E402
@@ -103,7 +103,12 @@ def test_only_what_is_there_is_built() -> None:
     for floor in MAP_FLOORS:
         data = floor_plan(floor).map
         base = floor_height(floor)
-        things = [
+        partitions = [
+            ("partition", p, base + FP_PARTITION_HEIGHTS[0], base + FP_PARTITION_HEIGHTS[1])
+            for r in data.partitions
+            for p in cropped(r, STAIRS.region)
+        ]
+        things = partitions + [
             (t.kind, p, base + FP_FIXTURE_HEIGHTS[t.kind][0], base + FP_FIXTURE_HEIGHTS[t.kind][1])
             for t in (*data.fixtures, *data.scenery, *data.steps)
             if t.kind not in PYGAME_ONLY | SHARED
@@ -183,3 +188,42 @@ def test_the_floor_below_is_seen_down_through_the_opening(camera) -> None:
     seen = camera.count(STAIRS.down_x, STAIRS.flights[1] + 20, floor_height(3) + 80, -90, -45)
     assert seen["2F"] > 300, seen
 
+
+
+# --- T1-2b: the whole building ---------------------------------------------------
+
+
+def test_the_whole_building_has_every_floor_with_both_staircases_open() -> None:
+    from proto3d.building3d import GROUND, building_boxes, stairwell_openings
+
+    boxes = building_boxes()
+    plan = floor_plan(min(FLOORS))
+    region = plan.map.walkable_bounds
+    openings = stairwell_openings(plan)
+    assert len(openings) == 2
+    points = [
+        (x + 0.5, y + 0.5)
+        for x in range(region[0], region[0] + region[2], 7)
+        for y in range(region[1], region[1] + region[3], 7)
+    ]
+    for floor in MAP_FLOORS:
+        data = floor_plan(floor).map
+        floors = _of(boxes, floor, "floor")
+        walls = list(data.walls)
+        open_ = openings if floor != min(FLOORS) else []
+        for point in points:
+            slab = sum(_inside(point, b.rect) for b in floors)
+            other = any(_inside(point, r) for r in walls + open_)
+            assert slab == (0 if other else 1), (floor, point)
+        base = floor_height(floor)
+        partitions = _of(boxes, floor, "partition")
+        assert [b.rect for b in partitions] == list(data.partitions)
+        assert {(b.low, b.high) for b in partitions} <= {(base + FP_PARTITION_HEIGHTS[0], base + FP_PARTITION_HEIGHTS[1])}
+        fixtures = [b for b in boxes if b.floor == floor and b.kind not in ("floor", "ceiling", "wall", "partition")]
+        expected = [t for t in (*data.fixtures, *data.scenery, *data.steps) if t.kind not in PYGAME_ONLY | SHARED]
+        assert [(b.kind, b.rect) for b in fixtures] == [(t.kind, t.rect) for t in expected]
+    (ground,) = [b for b in boxes if b.kind == "ground"]
+    assert (ground.low, ground.high) == GROUND and ground.high < 0  # under the ground floor's floor
+    gx, gy, gw, gh = ground.rect
+    assert gx < region[0] and gy < region[1] and gx + gw > region[0] + region[2] and gy + gh > region[1] + region[3]
+    assert sum(b.kind.startswith("desk") for b in boxes) == 3 * 6 * 36  # every classroom on every floor

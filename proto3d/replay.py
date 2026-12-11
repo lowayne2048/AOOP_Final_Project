@@ -3,11 +3,15 @@ front end; every frame's state must be the same (docs/T1_PANDA3D_PLAN.md).
 
     .venv/bin/python -m proto3d.replay                       # game.py's way, render() each frame
     .venv3d/bin/python -m proto3d.replay --panda [--offscreen]  # input3d + view3d, drawn each frame
+    ... --route stairs                                       # T1-2b: the big map's stairs
 
 The input is Panda3D's (button names, the pointer), fixed 1/60 s frames, V5
 with NPCs (seed 7): pause and resume, wait for the first NPCs to come in,
 look round (drag, arrows), walk, run, push a stall's door open, step in,
-lock it, try F (locked), use the toilet.
+lock it, try F (locked), use the toilet. T1-2b, ``--route stairs``: the
+big map (as main.py --map male), from 2F's hallway in front of the left
+staircase up to 3F and down to 1F, turning on the landings and running a
+flight.
 The game's way turns it into what pygame would give game.py (its own table
 of keys, not input3d's): KEYDOWN / KEYUP, MOUSEBUTTONDOWN and MOUSEMOTION,
 held keys; and draws each frame (Pygame first person) as game.py does, so a
@@ -57,6 +61,45 @@ SCRIPT: list[tuple[int, tuple[str, ...], tuple[int, int]]] = [
 POINTER_START = (640, 360)
 
 
+# T1-2b: on the big map, from 2F's hallway in front of the left staircase
+# (STAIRS_START: map x, y, yaw), facing up its left flight.
+STAIRS_SCRIPT: list[tuple[int, tuple[str, ...], tuple[int, int]]] = [
+    (20, (), (0, 0)),
+    (152, ("w",), (0, 0)),  # up the left flight to the landing halfway up
+    (72, ("arrow_right",), (0, 0)),  # turn round on it
+    (47, ("a",), (0, 0)),  # across to the right flight: on to 3F
+    (152, ("w",), (0, 0)),  # up it to 3F
+    (72, ("arrow_left",), (0, 0)),  # turn round
+    (152, ("w",), (0, 0)),  # down 3F's flight to the landing
+    (47, ("a",), (0, 0)),  # across: back on 2F
+    (152, ("s",), (0, 0)),  # backwards down 2F's flight to its hallway
+    (47, ("d",), (0, 0)),  # over to its flight down
+    (71, ("w", "shift"), (0, 0)),  # run down it to the landing over 1F
+    (47, ("a",), (0, 0)),  # across: on 1F
+    (152, ("s",), (0, 0)),  # backwards down to 1F's hallway
+    (30, (), (0, 0)),
+]
+STAIRS_START = (51, 553, -90.0)
+ROUTES = {
+    "V5": {"layout": LAYOUT, "big_map": None, "script": SCRIPT, "start": None},
+    "stairs": {"layout": None, "big_map": "male", "script": STAIRS_SCRIPT, "start": STAIRS_START},
+}
+
+
+def start_route(route: str):
+    """The game as the route starts it (the same in both runs)."""
+    from proto3d.game3d import new_game
+
+    settings = ROUTES[route]
+    manager = new_game(settings["layout"], SEED, settings["big_map"])
+    if settings["start"] is not None:
+        x, y, yaw = settings["start"]
+        player = manager.player
+        player.position.update(x - player.width / 2, y - player.height / 2)
+        player.yaw_deg = yaw
+    return manager
+
+
 def frames(script=SCRIPT):
     """Each frame's (buttons pressed, released, pointer position)."""
     held: set[str] = set()
@@ -77,7 +120,9 @@ def frame_count(script=SCRIPT) -> int:
 def state(manager) -> tuple:
     scene = manager.current_scene
     message = getattr(scene, "interaction_message", None)
-    return (*sim_state(manager), message, manager.floor)
+    # T1-2b: on the big map, how high the player and the eyes are.
+    heights = tuple(round(getattr(scene, name, 0.0), 9) for name in ("elevation", "eye_elevation"))
+    return (*sim_state(manager), message, manager.floor, heights)
 
 
 def _environment() -> None:
@@ -86,14 +131,13 @@ def _environment() -> None:
     os.environ.setdefault("SDL_NO_SIGNAL_HANDLERS", "1")
 
 
-def run_game_loop(script=SCRIPT) -> dict:
+def run_game_loop(route: str = "V5") -> dict:
     """As game.py's loop would see the input (its own key table)."""
     _environment()
     import pygame
 
-    from proto3d.game3d import new_game
-
-    manager = new_game(LAYOUT, SEED)
+    script = ROUTES[route]["script"]
+    manager = start_route(route)
     from game import SCREEN_SIZE
 
     surface = pygame.Surface(SCREEN_SIZE)
@@ -142,7 +186,7 @@ def run_game_loop(script=SCRIPT) -> dict:
     return trace.result()
 
 
-def run_panda(script=SCRIPT, offscreen: bool = False) -> dict:
+def run_panda(route: str = "V5", offscreen: bool = False) -> dict:
     """Through input3d and view3d, Panda3D drawing every frame."""
     _environment()
     from proto3d.env import configure, driver_info
@@ -152,12 +196,14 @@ def run_panda(script=SCRIPT, offscreen: bool = False) -> dict:
 
     from proto3d.app import add_lights
     from proto3d.camera3d import setup_lens
-    from proto3d.game3d import Frontend, new_game
+    from proto3d.game3d import Frontend, use_sky
 
-    manager = new_game(LAYOUT, SEED)
+    script = ROUTES[route]["script"]
+    manager = start_route(route)
     base = ShowBase()
     setup_lens(base.camLens, 640 / 360)
     add_lights(base)
+    use_sky(base)
     frontend = Frontend(manager, base.render, base.camera)
     frontend.input.pointer(POINTER_START)
     trace = _Trace()
@@ -185,7 +231,8 @@ class _Trace:
     def __init__(self) -> None:
         self.digest = hashlib.sha256()
         self.frames = 0
-        self.seen: dict[str, set] = {"states": set(), "messages": set(), "locks": set(), "phases": set()}
+        self.seen: dict[str, set] = {"states": set(), "messages": set(), "locks": set(), "phases": set(), "floors": set()}
+        self.lowest = self.highest = 0.0
         self.max_door = 0.0
         self.first = self.last = None
 
@@ -195,7 +242,10 @@ class _Trace:
         self.frames += 1
         self.first = self.first or now
         self.last = now
-        game_state, _, _, _, npcs, _, stalls, message, _ = now
+        game_state, _, _, _, npcs, _, stalls, message, floor, heights = now
+        self.seen["floors"].add(floor)
+        self.lowest = min(self.lowest, (floor - 1) * 180 + heights[0])
+        self.highest = max(self.highest, (floor - 1) * 180 + heights[0])
         self.seen["states"].add(game_state)
         if message:
             self.seen["messages"].add(message)
@@ -216,6 +266,9 @@ class _Trace:
             "npcs": len(self.last[4]),
             "phases": sorted(self.seen["phases"]),
             "player_moved": self.first[1] != self.last[1],
+            "floors": sorted(self.seen["floors"]),
+            "heights": [round(self.lowest, 3), round(self.highest, 3)],  # over the ground floor's floor
+            "last_floor": self.last[8],
         }
 
 
@@ -223,8 +276,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--panda", action="store_true")
     parser.add_argument("--offscreen", action="store_true")
+    parser.add_argument("--route", choices=sorted(ROUTES), default="V5")
     args = parser.parse_args()
-    print(json.dumps(run_panda(offscreen=args.offscreen) if args.panda else run_game_loop()))
+    result = run_panda(args.route, args.offscreen) if args.panda else run_game_loop(args.route)
+    print(json.dumps(result))
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
-"""T1-1b: a staircase in 3D, every floor at its own height.
+"""T1-1b: a staircase in 3D, every floor at its own height; T1-2b: the
+whole building (building_boxes), on the ground.
 
 The left staircase (floor_plan's stairwells[0]) from the ground floor to
 the roof, with the hallway in front of it as far as the restroom's door
@@ -20,8 +21,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from floor_plan import FLIGHT, FLOORS, LANDING, MAP_FLOORS, STAIR_WALL, WALL, FloorPlan, floor_plan
-from map_data import FP_FLOOR_HEIGHT, RectData
-from proto3d.scene3d import Box, fixture_heights, scene_from_boxes
+from map_data import FP_FLOOR_HEIGHT, FP_PARTITION_HEIGHTS, RectData
+from proto3d.scene3d import Box, box_color, fixture_heights, scene_from_boxes
 from proto3d.world3d import floor_height
 
 # What the Pygame renderer draws in place of what it cannot (fp_renderer):
@@ -33,6 +34,11 @@ PYGAME_ONLY = frozenset({"stair_edge", "ceiling_edge", "front_slab", "shaft_wall
 # with that floor.
 SHARED = frozenset({"landing_down", "well_wall_landing_down"})
 FLOOR_TOP = 2.0  # px: the slab's top, the floor's color; the rest the ceiling's
+# T1-2b: the ground round the building (seen from the windows and over the
+# parapets), just under the ground floor's floor; 40 m out every way.
+GROUND = (-40.0, -3.0)
+GROUND_REACH = 2000
+GROUND_COLOR = (118, 126, 108)
 SKY_COLOR = (170, 206, 236)  # fp_renderer.WALL_COLORS["sky"]
 
 
@@ -130,14 +136,14 @@ def cover(areas, holes) -> list[RectData]:
     return [(left, top, right - left, bottom - top) for top, bottom, spans in rows for left, right in spans]
 
 
-def storey(plan: FloorPlan, staircase: Staircase) -> list[FloorBox]:
-    """One floor's boxes in the region, at its height."""
+def storey(plan: FloorPlan, region, openings) -> list[FloorBox]:
+    """One floor's boxes in the ``region`` (rects), at its height; its slab
+    open over the ``openings`` (the stairwells; not on the ground floor)."""
     floor = plan.floor
     data = plan.map
     base = floor_height(floor)
     ceiling = data.ceiling_height
     slab = FP_FLOOR_HEIGHT - ceiling
-    region = staircase.region
     boxes: list[FloorBox] = []
 
     def add(kind: str, rect: RectData, low: float, high: float) -> None:
@@ -145,12 +151,14 @@ def storey(plan: FloorPlan, staircase: Staircase) -> list[FloorBox]:
             boxes.append(FloorBox(kind, piece, base + low, base + high, floor))
 
     walls = [piece for rect in data.walls for piece in cropped(rect, region)]
-    holes = walls + ([staircase.opening] if floor > min(FLOORS) else [])
+    holes = walls + (list(openings) if floor > min(FLOORS) else [])
     for rect in cover(region, holes):
         boxes.append(FloorBox("ceiling", rect, base - slab, base - FLOOR_TOP, floor))
         boxes.append(FloorBox("floor", rect, base - FLOOR_TOP, base, floor))
     for rect in data.walls:
         add("wall", rect, -slab, ceiling)
+    for rect in data.partitions:
+        add("partition", rect, *FP_PARTITION_HEIGHTS)
     for thing in (*data.fixtures, *data.scenery, *data.steps):
         if thing.kind not in PYGAME_ONLY and thing.kind not in SHARED:
             add(thing.kind, thing.rect, *fixture_heights(thing.kind))
@@ -160,7 +168,41 @@ def storey(plan: FloorPlan, staircase: Staircase) -> list[FloorBox]:
 def stair_boxes(floors=None) -> list[FloorBox]:
     """Every floor's boxes (``floors``: all, the roof's too)."""
     staircase = left_staircase()
-    return [box for floor in floors or MAP_FLOORS for box in storey(floor_plan(floor), staircase)]
+    return [
+        box
+        for floor in floors or MAP_FLOORS
+        for box in storey(floor_plan(floor), staircase.region, [staircase.opening])
+    ]
+
+
+def stairwell_openings(plan: FloorPlan) -> list[RectData]:
+    """T1-2b: where every staircase is open from floor to floor."""
+    return [(x, top, width, depth - LANDING) for x, top, width, depth in plan.stairwells]
+
+
+def building_boxes(plans=None) -> list[FloorBox]:
+    """T1-2b: the whole building, every floor and the roof (``plans``: the
+    floors' FloorPlans by floor, as FloorScene.plans; None: built here),
+    on the ground."""
+    plans = plans or {floor: floor_plan(floor) for floor in MAP_FLOORS}
+    ground_plan = plans[min(FLOORS)]
+    region = [ground_plan.map.walkable_bounds]
+    openings = stairwell_openings(ground_plan)
+    boxes = [box for floor in sorted(plans) for box in storey(plans[floor], region, openings)]
+    x, y, width, height = ground_plan.map.walkable_bounds
+    around = GROUND_REACH
+    boxes.append(FloorBox("ground", (x - around, y - around, width + 2 * around, height + 2 * around), *GROUND, 0))
+    return boxes
+
+
+def build_building(plans=None, merge: bool = True, **options):
+    """T1-2b: the building's static scene (no stall doors: view3d)."""
+    options.setdefault("color", building_color)
+    return scene_from_boxes(building_boxes(plans), merge, name="building", **options)
+
+
+def building_color(box) -> tuple[int, int, int]:
+    return GROUND_COLOR if box.kind == "ground" else box_color(box)
 
 
 def build_stairs(floors=None, merge: bool = True, **options):
