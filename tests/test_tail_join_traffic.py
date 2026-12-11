@@ -1109,6 +1109,21 @@ def test_waiting_a_place_behind_the_one_ahead_an_npc_stands_in_line() -> None:
     assert _near(traffic.player_spots(), line.place(4))
 
 
+def test_the_circle_waits_behind_someone_held_up_past_the_end_of_the_line() -> None:
+    # R1d-3c-2e.2: held up two places back (by the player standing in the
+    # way, say), the last of the line stood past its strip and did not
+    # count: the circle fell on the one ahead of them and was not drawn.
+    run, traffic = _lines_for_the_player()
+    queue = run.queue(2)
+    line = queue.line
+    trips = traffic.place_in_line(run.stall(2), 3)
+    run.step()
+    trips[1].npc.place(ROOM, line.place(3))
+    trips[2].npc.place(ROOM, line.place(4))
+    assert not queue.lane_contains(line.place(4))
+    assert _near(traffic.player_spots(), line.place(5))
+
+
 def test_a_circle_is_not_drawn_on_someone_on_their_way_into_it() -> None:
     run, traffic = _lines_for_the_player()
     queue = run.queue(2)

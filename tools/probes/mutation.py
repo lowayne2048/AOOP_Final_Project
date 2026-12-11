@@ -7,13 +7,10 @@ import tempfile
 S = Path(tempfile.mkdtemp(prefix="mutate-"))
 T = ["tests/test_stall_queue.py", "tests/test_tail_join_traffic.py"]
 cases = [
- ("tail_join_traffic.py", "standing = standing or arrived or trip.walker.blocked_by is not None", "standing = standing or arrived"),
- ("tail_join_traffic.py", "            back = min(row.along(where), row.along(spot) + row.spacing)\n", "            back = row.along(where)\n"),
- ("tail_join_traffic.py", "        if trip in self._backing:\n            return  # R1d-3c-2e.1", "        if False:\n            return  # R1d-3c-2e.1"),
- ("tail_join_traffic.py", "            if back < row.along(here):\n", "            if False:\n"),
+ ("tail_join_traffic.py", "                if ahead.location == self.restroom_id and in_its_column and lags:", "                if ahead.location == self.restroom_id and queue.lane_contains(where) and lags:"),
 ]
 for path, old, new in cases:
-    src = Path(path); bak = S / (src.name + ".bak3c2g")
+    src = Path(path); bak = S / (src.name + ".bak")
     shutil.copy(src, bak)
     text = src.read_text(); assert text.count(old) == 1, (path, old)
     src.write_text(text.replace(old, new))

@@ -266,7 +266,10 @@ class TailJoinTraffic(RestroomTraffic):
             else:
                 where = (ahead.position.x, ahead.position.y)
                 lags = row.along(where) - row.along(queue.spot(index - 1)) > PLAYER_SPOT_RADIUS
-                if ahead.location == self.restroom_id and queue.lane_contains(where) and lags:
+                # R1d-3c-2e.2: in its column, however far back (held up two
+                # places back, the last of the line stands past its strip).
+                in_its_column = abs(row.across(where) - row.across(row.head)) <= row.half_width
+                if ahead.location == self.restroom_id and in_its_column and lags:
                     along = max(along, row.along(where) + row.spacing)
         return row.point(along, row.across(spot))
 
