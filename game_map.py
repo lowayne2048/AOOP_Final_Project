@@ -29,6 +29,12 @@ class GameMap:
         self.fixtures = [pygame.Rect(fixture.rect) for fixture in data.fixtures]
         self._static_segments = static_segments(data)
 
+    @property
+    def static_render_segments(self) -> tuple[Segment, ...]:
+        """The faces of render_segments that never move (M1b: the renderer
+        indexes them by place once)."""
+        return self._static_segments
+
     def render_segments(self) -> tuple[Segment, ...]:
         """Every face the first-person view can see (R1a): walls, fixtures
         and the way out, then each stall door at its current angle."""

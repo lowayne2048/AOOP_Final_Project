@@ -11,6 +11,7 @@ door (R1d-1.1). NPCs are not drawn yet (R2a).
 
 from __future__ import annotations
 
+from math import hypot, radians, tan
 from time import perf_counter
 
 import pygame
@@ -23,7 +24,7 @@ from map_data import (
     FP_FIXTURE_HEIGHTS,
     FP_PARTITION_HEIGHTS,
 )
-from render_geometry import Segment
+from render_geometry import Segment, door_segments
 
 Color = tuple[int, int, int]
 
@@ -33,9 +34,12 @@ WALL_COLORS: dict[str, Color] = {
     "partition": (182, 190, 200),
     "door": (176, 128, 86),
     "exit": (244, 232, 170),
+    "sky": (170, 206, 236),  # M1b: outside, past the parapet
 }
 # Faces from floor to ceiling, which hide whatever is behind them.
-FULL_HEIGHT_KINDS = frozenset({"wall", "exit"})
+FULL_HEIGHT_KINDS = frozenset({"wall", "exit", "sky"})
+# M1b: daylight, never darkened by distance or angle.
+LIT_KINDS = frozenset({"sky"})
 FIXTURE_COLORS: dict[str, Color] = {
     "stall": (238, 240, 244),
     "toilet_tank": (232, 236, 240),
@@ -55,6 +59,16 @@ FIXTURE_COLORS: dict[str, Color] = {
     "partition_foot": (140, 146, 154),
     "mirror": (170, 190, 204),
     "screen_wall": (196, 204, 212),
+    # M1b: a classroom, the parapet, the stairs.
+    "desk": (196, 160, 112),
+    "chair": (120, 132, 150),
+    "teacher_desk": (170, 130, 90),
+    "blackboard": (52, 84, 66),
+    "cabinet": (184, 176, 160),
+    "parapet": (206, 210, 214),
+    "stair_landing": (190, 194, 198),
+    "stair_down": (60, 62, 66),
+    **{f"stair_{step}": (200, 202, 204) for step in range(1, 13)},
 }
 FIXTURE_COLOR = (225, 228, 232)
 # R1d-1: daylight through a window is not darkened by distance or angle.
@@ -73,6 +87,12 @@ EDGE_SHADE = 0.55
 # M1a: ceiling and floor backgrounds kept, one per horizon row (each is a
 # whole view; looking up and down passes through many rows).
 MAX_BACKGROUNDS = 32
+# M1b (the big map): faces other than walls are looked up by place, in
+# square cells this wide, and only those within CULL_DISTANCE (24 m) and
+# in the view are projected; longer faces always are. A restroom is
+# smaller than that, so nothing in view is ever left out there.
+CULL_CELL = 256
+CULL_DISTANCE = 1200.0
 
 
 class FirstPersonRenderer:
@@ -82,6 +102,9 @@ class FirstPersonRenderer:
         self._backgrounds: dict[int, pygame.Surface] = {}
         # How long the last draw took (ms), shown by the debug overlay.
         self.last_draw_ms = 0.0
+        # M1b: the map whose static faces are indexed, and the index.
+        self._indexed: GameMap | None = None
+        self._index: _FaceIndex | None = None
 
     def draw(self, target: pygame.Surface, game_map: GameMap, camera: FirstPersonCamera) -> None:
         """The view from ``camera`` (its ``columns`` must match VIEW_SIZE),
@@ -92,9 +115,16 @@ class FirstPersonRenderer:
             raise ValueError("the camera must have one column per view pixel")
         horizon = camera.horizon_row(height)
         focal = camera.focal
-        segments = game_map.render_segments()
-        solid = [segment for segment in segments if segment.kind in FULL_HEIGHT_KINDS]
-        raised = [segment for segment in segments if segment.kind not in FULL_HEIGHT_KINDS]
+        if self._indexed is not game_map:
+            self._indexed = game_map
+            self._index = _FaceIndex(game_map.static_render_segments)
+        assert self._index is not None
+        solid = self._index.solid
+        raised = self._index.near(camera) + [
+            segment
+            for segment in door_segments(game_map.stall_manager)
+            if segment.kind not in FULL_HEIGHT_KINDS
+        ]
         projection = project(camera, solid)
 
         view = self.view
@@ -104,7 +134,8 @@ class FirstPersonRenderer:
                 self._backgrounds.clear()  # looking up and down (M1a)
             self._backgrounds[horizon_row] = _background(VIEW_SIZE, horizon_row)
         view.blit(self._backgrounds[horizon_row], (0, 0))
-        above_eye = FP_CEILING_HEIGHT - FP_EYE_HEIGHT
+        ceiling = game_map.data.ceiling_height
+        above_eye = (FP_CEILING_HEIGHT if ceiling is None else ceiling) - FP_EYE_HEIGHT
         for column in range(width):
             index = projection.segment[column]
             if index < 0:
@@ -113,10 +144,13 @@ class FirstPersonRenderer:
             segment = solid[index]
             top = horizon - above_eye * focal / depth
             bottom = horizon + FP_EYE_HEIGHT * focal / depth
-            color = _shade(
-                WALL_COLORS[segment.kind], segment, depth,
-                _at_edge(segment, projection.along[column], depth, focal),
-            )
+            if segment.kind in LIT_KINDS:
+                color = WALL_COLORS[segment.kind]
+            else:
+                color = _shade(
+                    WALL_COLORS[segment.kind], segment, depth,
+                    _at_edge(segment, projection.along[column], depth, focal),
+                )
             _fill_column(view, column, top, bottom, height, color)
 
         # Fixtures, partitions and doors in front of the wall in each
@@ -142,6 +176,60 @@ class FirstPersonRenderer:
 
         pygame.transform.scale(view, target.get_size(), target)
         self.last_draw_ms = (perf_counter() - started) * 1000
+
+
+class _FaceIndex:
+    """M1b: a map's static faces: the full-height ones (always projected),
+    and the others by the cell their middle is in (CULL_CELL), long ones
+    apart (always projected)."""
+
+    def __init__(self, segments: tuple[Segment, ...]) -> None:
+        self.solid = [segment for segment in segments if segment.kind in FULL_HEIGHT_KINDS]
+        self.long: list[tuple[int, Segment]] = []
+        self.cells: dict[tuple[int, int], list[tuple[int, Segment]]] = {}
+        for order, segment in enumerate(segments):
+            if segment.kind in FULL_HEIGHT_KINDS:
+                continue
+            if segment.length > CULL_CELL:
+                self.long.append((order, segment))
+                continue
+            middle_x = (segment.a[0] + segment.b[0]) / 2
+            middle_y = (segment.a[1] + segment.b[1]) / 2
+            cell = (int(middle_x // CULL_CELL), int(middle_y // CULL_CELL))
+            self.cells.setdefault(cell, []).append((order, segment))
+
+    def near(self, camera: FirstPersonCamera) -> list[Segment]:
+        """The faces that may be seen from ``camera``, in the map's order
+        (so pieces as far off are drawn as before the index). A cell is left out only if all of it,
+        grown by half a cell (a face reaches that far from its middle's
+        cell), is beyond CULL_DISTANCE, behind the camera or outside one
+        side of the view."""
+        found = list(self.long)
+        x, y = camera.position
+        spread = tan(radians(camera.fov_deg) / 2) * 1.05
+        margin = CULL_CELL / 2
+        for (cell_x, cell_y), faces in self.cells.items():
+            left = cell_x * CULL_CELL - margin
+            top = cell_y * CULL_CELL - margin
+            right = left + CULL_CELL + 2 * margin
+            bottom = top + CULL_CELL + 2 * margin
+            nearest_x = min(max(x, left), right)
+            nearest_y = min(max(y, top), bottom)
+            if hypot(nearest_x - x, nearest_y - y) > CULL_DISTANCE:
+                continue
+            corners = [
+                camera.to_camera(corner)
+                for corner in ((left, top), (right, top), (right, bottom), (left, bottom))
+            ]
+            if all(depth < 1.0 for _, depth in corners):
+                continue
+            if all(lateral + depth * spread < 0 for lateral, depth in corners):
+                continue
+            if all(depth * spread - lateral < 0 for lateral, depth in corners):
+                continue
+            found.extend(faces)
+        found.sort(key=lambda entry: entry[0])
+        return [segment for _, segment in found]
 
 
 def _heights(segment: Segment) -> tuple[int, int]:

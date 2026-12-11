@@ -138,6 +138,11 @@ class MapData:
     partitions: tuple[RectData, ...] = ()
     # R1d-2: where NPCs walk in a restroom (None: no NPCs here).
     npc_layout: NpcLayout | None = None
+    # M1b (the big map): open sides, seen in first person as sky from the
+    # floor up (beyond a parapet); outside the walkable area, so they never
+    # block. And the ceiling's height here (None: FP_CEILING_HEIGHT).
+    sky: tuple[RectData, ...] = ()
+    ceiling_height: int | None = None
 
     def translated(self, dx: int, dy: int) -> "MapData":
         """The same map ``dx``, ``dy`` further on (R1d-2b)."""
@@ -154,6 +159,7 @@ class MapData:
             npc_layout=(
                 None if self.npc_layout is None else self.npc_layout.translated(dx, dy)
             ),
+            sky=tuple(_moved_rect(rect, dx, dy) for rect in self.sky),
         )
 
 
@@ -190,6 +196,20 @@ FP_FIXTURE_HEIGHTS = {
     "closet_door": FP_PARTITION_HEIGHTS,
     # V5: a wall inside the entrance, short of the ceiling (2.4 m).
     "screen_wall": (0, 120),
+    # M1b, the big map: a classroom's desks (0.76 m), chairs (seat 0.45 m),
+    # the teacher's desk (1.0 m), the blackboard (0.9 to 2.1 m) and the
+    # cabinets at the back (1.2 m); the hallway's parapet (1.3 m); a
+    # staircase's landing halfway up (1.8 m) and the way down (a dark hole,
+    # M1b: not walked yet). Each step up is a box of its own (stair_1 ...).
+    "desk": (0, 38),
+    "chair": (0, 22),
+    "teacher_desk": (0, 50),
+    "blackboard": (45, 105),
+    "cabinet": (0, 60),
+    "parapet": (0, 65),
+    "stair_landing": (0, 90),
+    "stair_down": (0, 1),
+    **{f"stair_{step}": (0, round(step * 7.5)) for step in range(1, 13)},
 }
 
 STALL_WALL_X = 450

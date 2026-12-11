@@ -174,13 +174,30 @@ class LayoutPrototype:
 
 class _Room:
     """Builds one prototype: room-local coordinates, (0, 0) the room's
-    inside top-left corner, turned into map coordinates on the way in."""
+    inside top-left corner, turned into map coordinates on the way in.
 
-    def __init__(self, width: int, height: int, entrance_x: int) -> None:
+    M1b: ``origin`` puts the room's inside top-left corner elsewhere on the
+    map (by default it stands in the real restroom's footprint), and
+    ``mirrored`` builds it left for right (x = 0 is then its right wall), as
+    the women's restroom at the other end of a floor."""
+
+    def __init__(
+        self,
+        width: int,
+        height: int,
+        entrance_x: int,
+        *,
+        origin: Point | None = None,
+        mirrored: bool = False,
+        room_id: str | None = None,
+    ) -> None:
         self.width = width
         self.height = height
-        self.left = FOOTPRINT_CENTER_X - width // 2
-        self.top = RESTROOM_BOTTOM_WALL_Y - height
+        if origin is None:
+            origin = (FOOTPRINT_CENTER_X - width // 2, RESTROOM_BOTTOM_WALL_Y - height)
+        self.left, self.top = origin
+        self.mirrored = mirrored
+        self.room_id = room_id if room_id is not None else restroom_id("mens", HOME_FLOOR)
         self.entrance_x = entrance_x
         self.walls: list[RectData] = []
         self.partitions: list[RectData] = []
@@ -192,10 +209,18 @@ class _Room:
     # --- coordinates ---------------------------------------------------------
 
     def rect(self, x: int, y: int, width: int, height: int) -> RectData:
+        if self.mirrored:
+            x = self.width - x - width
         return (self.left + x, self.top + y, width, height)
 
     def point(self, x: float, y: float) -> Point:
+        if self.mirrored:
+            x = self.width - x
         return (round(self.left + x), round(self.top + y))
+
+    def entrance_rect(self) -> RectData:
+        """M1b: the gap in the bottom wall (the wall's own thickness)."""
+        return self.rect(self.entrance_x, self.height, ENTRANCE_WIDTH, WALL_THICKNESS)
 
     def on_wall(self, wall: Wall, u: int, v: int, du: int, dv: int) -> RectData:
         """A rect ``du`` along ``wall`` from ``u`` and ``dv`` out from it
@@ -254,8 +279,11 @@ class _Room:
         with a straight line of QUEUE_CAPACITY spots out from its door
         (R1d-3b: given to the stalls as their queue lines with ``lines``, for
         a layout whose NPCs line up there)."""
-        room_id = restroom_id("mens", HOME_FLOOR)
+        room_id = self.room_id
         inward = (0, -1) if wall == "north" else (1, 0)
+        # M1b: built left for right, a door on the top wall is hinged at its
+        # right end (east-wall stalls are never mirrored).
+        hinge = "end" if self.mirrored and wall == "north" else "start"
         for index in range(count):
             u = u0 + index * STALL_PITCH
             self._cubicle(wall, u)
@@ -274,6 +302,7 @@ class _Room:
                     ),
                     interaction_point=self.wall_point(wall, middle, STALL_ZONE + 20),
                     inward_direction=inward,
+                    hinge_side=hinge,
                     inside_interaction_point=self.wall_point(
                         wall, middle, STALL_DEPTH - 24
                     ),
@@ -305,7 +334,7 @@ class _Room:
             self.wall_point(wall, middle, STALL_ZONE + 20),
             front=self.wall_point(wall, middle, STALL_ZONE),
             direction=out,
-            side=(1, 0) if wall == "north" else (0, 1),
+            side=((-1, 0) if self.mirrored else (1, 0)) if wall == "north" else (0, 1),
             head_distance=DOOR_AISLE + PLAYER_SIZE // 2,
             spacing=QUEUE_SPACING,
             capacity=QUEUE_CAPACITY,
@@ -546,18 +575,34 @@ def _v3() -> LayoutPrototype:
     )
 
 
-def _v4_room(height: int, *, lines: bool = False) -> tuple[_Room, int]:
+def _v4_room(
+    height: int,
+    *,
+    lines: bool = False,
+    origin: Point | None = None,
+    mirrored: bool = False,
+    room_id: str | None = None,
+    women: bool = False,
+) -> tuple[_Room, int]:
     """V4 and V5: urinals down the left wall, then a passage, then three
     stalls and the tool closet along the top wall; the entrance in the
     bottom wall, clear of anyone at the sink at the bottom of the left wall
-    and of the stall doors. Returns the room and where the stalls start."""
+    and of the stall doors. Returns the room and where the stalls start.
+    M1b, ``women``: no urinals; stalls fill the top wall from the left
+    instead (as many as fit before the three), the windows above them."""
     entrance_x = SINK_DEPTH + SINK_USE_DEPTH + SINK_CLEARANCE
     bank = max(
         URINAL_ZONE + PASSAGE,
         entrance_x + ENTRANCE_WIDTH + DOOR_SIGHT_MARGIN - DOOR_MARGIN,
     )
     width = bank + 4 * STALL_PITCH
-    room = _Room(width, height, entrance_x)
+    room = _Room(width, height, entrance_x, origin=origin, mirrored=mirrored, room_id=room_id)
+    if women:
+        extra = bank // STALL_PITCH
+        first = bank - extra * STALL_PITCH
+        room.stall_bank("north", first, extra + 3, lines=lines)
+        room.closet("north", bank + 3 * STALL_PITCH)
+        return room, first
     room.stall_bank("north", bank, 3, lines=lines)
     room.closet("north", bank + 3 * STALL_PITCH)
     room.windows_between(0, bank)
@@ -576,24 +621,49 @@ def _v4() -> LayoutPrototype:
     )
 
 
-def _v5() -> LayoutPrototype:
+V5_HEIGHT = STALL_ZONE + QUEUE_ZONE + PASSAGE + SCREEN_THICKNESS + SCREEN_GAP
+
+
+def v5_room(
+    *,
+    origin: Point | None = None,
+    mirrored: bool = False,
+    room_id: str | None = None,
+    women: bool = False,
+) -> tuple[_Room, int]:
+    """V5 (see _v5), built where ``origin`` says (M1b: on a floor of the
+    big map), left for right if ``mirrored``, a women's restroom if
+    ``women`` (no urinals, stalls instead: _v4_room). Returns the room and
+    where its screen wall ends (from the left wall, unmirrored)."""
     # V4 with a short screen wall in front of the entrance: from the
     # hallway, and on stepping in, the player sees a wall; turning right
     # round its end shows the room. The sink is in the entry against the
     # screen; the accessible urinal is just past the screen, beside it.
     # The screen wall runs from the left wall and stops at 2.4 m, short of
     # the ceiling (R1d-1.2): a fixture that blocks like a wall.
-    height = STALL_ZONE + QUEUE_ZONE + PASSAGE + SCREEN_THICKNESS + SCREEN_GAP
-    room, bank = _v4_room(height, lines=True)
+    height = V5_HEIGHT
+    room, _ = _v4_room(
+        height, lines=True, origin=origin, mirrored=mirrored, room_id=room_id, women=women
+    )
+    bank = max(
+        URINAL_ZONE + PASSAGE,
+        room.entrance_x + ENTRANCE_WIDTH + DOOR_SIGHT_MARGIN - DOOR_MARGIN,
+    )
     screen_top = height - SCREEN_GAP - SCREEN_THICKNESS
     screen_end = bank + STALL_PITCH // 2 - PLAYER_SIZE // 2
     room.fixtures.append(
         Fixture("screen_wall", room.rect(0, screen_top, screen_end, SCREEN_THICKNESS), "Screen wall")
     )
     room.sink("west", height - SCREEN_GAP)
-    accessible = screen_top - 4 - RAIL[0] - 10 - ACCESSIBLE_URINAL[0] // 2
-    room.accessible_urinal("west", accessible)
-    room.urinal_run("west", 0, accessible - ACCESSIBLE_PITCH // 2)
+    if not women:
+        accessible = screen_top - 4 - RAIL[0] - 10 - ACCESSIBLE_URINAL[0] // 2
+        room.accessible_urinal("west", accessible)
+        room.urinal_run("west", 0, accessible - ACCESSIBLE_PITCH // 2)
+    return room, screen_end
+
+
+def _v5() -> LayoutPrototype:
+    room, screen_end = v5_room()
     return room.build(
         "V5",
         "V4 with a screen wall inside the entrance: turn right round it to "

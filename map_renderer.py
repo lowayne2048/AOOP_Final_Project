@@ -184,6 +184,16 @@ class MapRenderer:
             "sink_screen": (150, 156, 164),
             "mirror": (170, 190, 204),
             "screen_wall": (95, 99, 106),
+            # M1b: the big map.
+            "desk": (196, 160, 112),
+            "chair": (120, 132, 150),
+            "teacher_desk": (170, 130, 90),
+            "blackboard": (52, 84, 66),
+            "cabinet": (184, 176, 160),
+            "parapet": (150, 156, 164),
+            "stair_landing": (190, 194, 198),
+            "stair_down": (60, 62, 66),
+            **{f"stair_{step}": (210 - 6 * step, 212 - 6 * step, 214 - 6 * step) for step in range(1, 13)},
         }
         if fixture.kind in ("partition_foot", "toilet_tank"):
             # Under a partition (R1d-1.2), part of the toilet (R1d-1.4):

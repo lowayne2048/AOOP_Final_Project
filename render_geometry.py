@@ -18,7 +18,7 @@ from map_data import MapData, RectData
 from stall_manager import StallManager
 
 Point = tuple[float, float]
-SegmentKind = Literal["wall", "partition", "fixture", "door", "exit"]
+SegmentKind = Literal["wall", "partition", "fixture", "door", "exit", "sky"]
 
 
 @dataclass(frozen=True)
@@ -92,6 +92,8 @@ def static_segments(data: MapData) -> tuple[Segment, ...]:
     segments: list[Segment] = []
     for wall in data.walls:
         segments.extend(rect_segments(wall, "wall"))
+    for rect in data.sky:
+        segments.extend(rect_segments(rect, "sky"))
     for partition in data.partitions:
         segments.extend(rect_segments(partition, "partition"))
     for fixture in data.fixtures:

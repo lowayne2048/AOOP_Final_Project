@@ -19,13 +19,16 @@ class StallManager:
         configs: Iterable[StallConfig],
         *,
         gender: Gender | None = None,
+        any_restroom: bool = False,
     ) -> None:
+        """M1b, ``any_restroom``: the stalls of every restroom on a floor of
+        the big map, ``restroom_id`` naming the floor instead."""
         self._restroom_id = restroom_id
         # Only NPCs of this gender may enter; None places no restriction.
         self._gender = gender
         self._stalls: dict[str, Stall] = {}
         for config in configs:
-            if config.restroom_id != restroom_id:
+            if config.restroom_id != restroom_id and not any_restroom:
                 raise ValueError(
                     f"Stall {config.stall_id!r} belongs to {config.restroom_id!r}, "
                     f"not {restroom_id!r}"

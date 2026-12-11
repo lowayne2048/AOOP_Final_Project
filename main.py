@@ -52,14 +52,25 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="list the candidate restroom layouts and exit",
     )
+    parser.add_argument(
+        "--map",
+        nargs="?",
+        const="male",
+        choices=("male", "female"),
+        default=None,
+        help="M1b: start at your desk on 2F of the big map (a whole floor in "
+        "one map, first person, no NPCs yet; turns on --debug); male or female",
+    )
     args = parser.parse_args(argv)
-    if args.layout is not None and args.scenario is not None:
-        parser.error("--layout and --scenario cannot be used together")
+    starts = [name for name in ("layout", "scenario", "map") if getattr(args, name) is not None]
+    if len(starts) > 1:
+        parser.error(f"--{starts[0]} and --{starts[1]} cannot be used together")
     args.debug = (
         args.debug
         or args.speed != 1
         or args.scenario is not None
         or args.layout is not None
+        or args.map is not None
     )
     return args
 
@@ -92,6 +103,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         speed=args.speed,
         scenario=scenario,
         layout=layout,
+        big_map=args.map,
     ).run()
 
 

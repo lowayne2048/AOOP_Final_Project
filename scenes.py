@@ -19,6 +19,7 @@ from layout_prototypes import BODIES as LAYOUT_BODIES
 from layout_prototypes import WALK_SPEED as LAYOUT_WALK_SPEED
 from layout_prototypes import SPEED_SCALE as LAYOUT_SPEED_SCALE
 from layout_prototypes import LayoutPrototype
+from floor_plan import FloorPlan
 from hud import (
     GameOverAction,
     GameOverPanel,
@@ -80,6 +81,8 @@ FP_DRAG_MAX_REL_PX = 150
 # M1a: the up and down arrow keys tilt the view this fast (dragging up and
 # down tilts it FP_DRAG_DEG_PER_PX per px, as across turns it).
 FP_PITCH_DEG_S = 90.0
+# M1b: at the start, facing the blackboard (on a classroom's left wall).
+FLOOR_START_YAW_DEG = 180.0
 # R1b: the top-down map in a corner of the first-person view.
 FP_MINIMAP_SIZE = (240, 180)
 FP_MINIMAP_MARGIN = 8
@@ -114,8 +117,13 @@ class SceneManager:
         rng_seed: int | None = None,
         scenario: Scenario | None = None,
         layout: LayoutPrototype | None = None,
+        floor_plan: FloorPlan | None = None,
     ) -> None:
         self.renderer = renderer
+        # M1b: a whole floor of the big map to play on instead of the
+        # hallway and restrooms (no NPCs on it yet); the player starts at
+        # their desk.
+        self.floor_plan = floor_plan
         self.debug_stalls = debug_stalls
         # R1d-1: a candidate layout standing in for the player's men's
         # restroom, with no NPCs in it; the player starts inside.
@@ -436,6 +444,24 @@ class SceneManager:
             self.scenario_run.set_up()
         if self.layout is not None:
             self.enter_restroom_directly(self.layout.room_id)
+        if self.floor_plan is not None:
+            self._start_at_desk(self.floor_plan)
+
+    def _start_at_desk(self, plan: FloorPlan) -> None:
+        """M1b: at the player's desk on a floor of the big map, facing the
+        blackboard, at real speeds and with a person's body (as in the
+        layout prototypes)."""
+        player = self.player
+        assert player is not None and player.class_number is not None
+        self.floor = plan.floor
+        self.current_scene = FloorScene(self, player, self.renderer, plan)
+        player.speed, player.run_speed = LAYOUT_WALK_SPEED, LAYOUT_RUN_SPEED
+        player.yaw_deg = FLOOR_START_YAW_DEG
+        player.pitch_deg = 0.0
+        player.set_body(None)
+        seat_x, seat_y = plan.player_seat(player.class_number)
+        player.position.update(seat_x - player.width / 2, seat_y - player.height / 2)
+        player.set_body(LAYOUT_BODIES[player.gender or "male"])
 
     def start_game(self, gender: str) -> None:
         self.start_new_character(gender)
@@ -1285,13 +1311,18 @@ class RestroomScene:
             hit = cast_ray(camera.position, direction, segments)
             reach = hit.distance if hit is not None else 200.0
             pygame.draw.line(self.surface, (230, 60, 60), eye, eye + direction * reach, 3)
-        minimap = pygame.transform.smoothscale(self.surface, FP_MINIMAP_SIZE)
+        minimap = pygame.transform.smoothscale(self._minimap_source(), FP_MINIMAP_SIZE)
         place = (
             SCREEN_SIZE[0] - FP_MINIMAP_SIZE[0] - FP_MINIMAP_MARGIN,
             SCREEN_SIZE[1] - FP_MINIMAP_SIZE[1] - FP_MINIMAP_MARGIN,
         )
         surface.blit(minimap, place)
         pygame.draw.rect(surface, (20, 20, 24), (*place, *FP_MINIMAP_SIZE), 2)
+
+    def _minimap_source(self) -> pygame.Surface:
+        """The top-down map drawn small in the corner of the first-person
+        view: the whole restroom."""
+        return self.surface
 
     @staticmethod
     def view_offset() -> tuple[int, int]:
@@ -1376,3 +1407,46 @@ class RestroomScene:
         draw_screen_message(
             surface, message, bottom, self.renderer.font if font is None else font
         )
+
+
+class FloorScene(RestroomScene):
+    """M1b: a whole floor of the big map (floor_plan) in one scene: the
+    classrooms, the hallway, both restrooms and the stairwells, walked in
+    first person with no scene change. Stalls work as in a restroom (both
+    restrooms' at once: one stall manager for the floor). The top-down map
+    (debug key 7, and in the corner of the first-person view) follows the
+    player. No NPCs yet."""
+
+    def __init__(
+        self,
+        manager: SceneManager,
+        player: Player,
+        renderer: MapRenderer,
+        plan: FloorPlan,
+    ) -> None:
+        stalls = StallManager(plan.location_id, plan.map.stalls, any_restroom=True)
+        super().__init__(manager, player, renderer, plan.map, stalls)
+        self.plan = plan
+        _, _, width, height = plan.map.walkable_bounds
+        sky = max((rect[1] + rect[3] for rect in plan.map.sky), default=height)
+        # The whole floor, drawn only where it is seen (_view).
+        self.surface = pygame.Surface((width, max(height, sky)))
+
+    def _view(self, size: tuple[int, int]) -> pygame.Rect:
+        rect = pygame.Rect((0, 0), size)
+        rect.center = self.player.rect.center
+        return rect
+
+    def view_offset(self) -> tuple[int, int]:  # type: ignore[override]
+        """Where the floor's (0, 0) is drawn on the screen: the player in
+        the middle."""
+        view = self._view(SCREEN_SIZE)
+        return (-view.x, -view.y)
+
+    def render(self, surface: pygame.Surface) -> None:
+        self.surface.set_clip(self._view(SCREEN_SIZE))
+        super().render(surface)
+
+    def _minimap_source(self) -> pygame.Surface:
+        view = self._view(RESTROOM_VIEW_SIZE).clip(self.surface.get_rect())
+        return self.surface.subsurface(view)
