@@ -1,0 +1,188 @@
+"""T1-2a: the game played in the 3D front end (input3d, view3d, game3d)."""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+os.environ.setdefault("SDL_NO_SIGNAL_HANDLERS", "1")
+
+import pygame  # noqa: E402
+from panda3d.core import NodePath  # noqa: E402
+
+from proto3d import replay  # noqa: E402
+from proto3d.game3d import Frontend, hud_lines, new_game  # noqa: E402
+from proto3d.input3d import InputAdapter  # noqa: E402
+from proto3d.view3d import NPC_HEIGHT  # noqa: E402
+from proto3d.world3d import heading, panel_placement, to_world  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+GAME_PYTHON = ROOT / ".venv" / "bin" / "python"
+
+
+def _close(a, b, tolerance=1e-4) -> bool:
+    return all(abs(p - q) <= tolerance for p, q in zip(a, b))
+
+
+def _frontend():
+    """The replay's game in a front end with no window (the view's nodes
+    are placed all the same)."""
+    frontend = Frontend(new_game(replay.LAYOUT, replay.SEED), NodePath("render"), NodePath("camera"))
+    frontend.input.pointer(replay.POINTER_START)
+    frontend.replay_frame = 0
+    return frontend
+
+
+def _play(frontend, until_frame: int) -> None:
+    """On through the replay script, up to ``until_frame``."""
+    for index, (pressed, released, pointer) in enumerate(replay.frames()):
+        if index >= until_frame:
+            return
+        if index < frontend.replay_frame:
+            continue
+        frontend.replay_frame = index + 1
+        for name in pressed:
+            frontend.input.press(name)
+        for name in released:
+            frontend.input.release(name)
+        frontend.input.pointer(pointer)
+        frontend.step(replay.FRAME_S)
+
+
+def _frame_of(segment: int) -> int:
+    """The first frame of the replay script's ``segment``."""
+    return sum(count for count, _, _ in replay.SCRIPT[:segment])
+
+
+# --- input3d ------------------------------------------------------------------
+
+
+def test_panda3d_buttons_are_held_and_pressed_as_pygame_keys() -> None:
+    adapter = InputAdapter()
+    for name in ("w", "shift", "arrow_left", "rshift", "mouse1"):
+        adapter.press(name)
+    adapter.press("w")  # a key's repeat: no second press
+    keys = adapter.held()
+    assert keys[pygame.K_w] and keys[pygame.K_LSHIFT] and keys[pygame.K_RSHIFT] and keys[pygame.K_LEFT]
+    assert not keys[pygame.K_s] and not keys[pygame.K_a]
+    events = adapter.take_events()
+    assert [(e.type, e.key) for e in events] == [
+        (pygame.KEYDOWN, pygame.K_w),
+        (pygame.KEYDOWN, pygame.K_LSHIFT),
+        (pygame.KEYDOWN, pygame.K_LEFT),
+        (pygame.KEYDOWN, pygame.K_RSHIFT),
+    ]  # mouse1 is no key
+    adapter.release("w")
+    assert not adapter.held()[pygame.K_w]
+    assert [(e.type, e.key) for e in adapter.take_events()] == [(pygame.KEYUP, pygame.K_w)]
+    assert adapter.take_events() == []
+    for name, key in (("e", pygame.K_e), ("l", pygame.K_l), ("f", pygame.K_f), ("escape", pygame.K_ESCAPE)):
+        adapter.press(name)
+        assert [e.key for e in adapter.take_events()] == [key]
+
+
+def test_a_drag_is_the_frames_whole_move_with_the_left_button() -> None:
+    adapter = InputAdapter()
+    adapter.pointer((100, 100))
+    adapter.pointer((100, 100))
+    assert adapter.take_events() == []  # no move, nothing
+    adapter.pointer((90, 120))
+    (moved,) = adapter.take_events()
+    assert (moved.type, moved.rel, moved.buttons) == (pygame.MOUSEMOTION, (-10, 20), (0, 0, 0))
+    adapter.press("mouse1")
+    adapter.pointer((96, 117))
+    (dragged,) = adapter.take_events()
+    assert (dragged.rel, dragged.buttons, dragged.pos) == ((6, -3), (1, 0, 0), (96, 117))
+    adapter.pointer(None)  # out of the window
+    adapter.pointer((300, 300))  # back in: no jump
+    assert adapter.take_events() == []
+
+
+# --- view3d ---------------------------------------------------------------------
+
+
+def test_the_camera_is_at_the_players_eyes_each_frame() -> None:
+    looks = []
+    for segment in (5, 7, 9, 13):  # dragged right; up; turned left; running
+        frontend = _frontend()  # each from the start (the script runs on)
+        _play(frontend, _frame_of(segment) + 10)
+        camera = frontend.view.camera
+        player = frontend.manager.player
+        eye = frontend.manager.current_scene.fp_camera().eye_height
+        assert _close(tuple(camera.getPos()), to_world(*player.rect.center, eye))
+        assert abs((camera.getH() - heading(player.yaw_deg) + 180) % 360 - 180) < 1e-3
+        assert abs(camera.getP() - player.pitch_deg) < 1e-3
+        looks.append((player.rect.center, player.yaw_deg, player.pitch_deg))
+    assert len(set(looks)) == 4 and looks[1][2] > 5  # all different, one looking up
+
+
+def test_the_door_panels_swing_with_the_stall_doors() -> None:
+    frontend = _frontend()
+    _play(frontend, _frame_of(15) + 10)  # walked into the first stall's door
+    doors = frontend.view.scene.doors
+    angles = {stall_id: view.door.angle_deg for stall_id, view in doors.items()}
+    assert max(abs(a) for a in angles.values()) > 45, angles
+    for view in doors.values():
+        middle, facing, _, _ = panel_placement(view.door.corners)
+        assert _close(tuple(view.node.getPos()), middle)
+        assert abs((view.node.getH() - facing + 180) % 360 - 180) < 1e-3
+
+
+def test_each_npc_in_sight_is_a_column_on_its_body() -> None:
+    frontend = _frontend()
+    seen = set()
+    for frame in range(1150, replay.frame_count(), 30):  # from the first coming in, on
+        _play(frontend, frame)
+        scene = frontend.manager.current_scene
+        shown = frontend.view.shown_npcs(scene)
+        root = frontend.view.npc_root
+        for npc in shown:
+            node = frontend.view.npcs[npc.npc_id]
+            assert not node.isHidden()
+            low, high = node.getTightBounds(root)
+            x, y, width, height = npc.rect
+            assert _close(tuple(low), to_world(x, y + height, 0))
+            assert _close(tuple(high), to_world(x + width, y, NPC_HEIGHT))
+        hidden = set(frontend.view.npcs) - {npc.npc_id for npc in shown}
+        assert all(frontend.view.npcs[npc_id].isHidden() for npc_id in hidden)
+        seen |= {npc.npc_id for npc in shown}
+    assert len(seen) >= 2
+
+
+def test_the_hud_says_what_the_game_says() -> None:
+    frontend = _frontend()
+    _play(frontend, _frame_of(18) + 5)  # locked, by the toilet
+    top, bottom, middle = hud_lines(frontend.manager)
+    assert top[0].startswith("Urgency: ") and "Floor 2F" in top[0]
+    assert "Locked." in bottom and "E: Use Toilet  |  L: Unlock  |  F: Open Door" in bottom
+    assert middle == ""
+    _play(frontend, replay.frame_count())  # on: through to the toilet
+    assert hud_lines(frontend.manager)[2].startswith("SUCCESS!")
+
+
+# --- the replay -----------------------------------------------------------------
+
+
+def _json(command: list[str]) -> dict:
+    import json
+
+    env = {key: value for key, value in os.environ.items() if key != "GALLIUM_DRIVER"}
+    done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=180, env=env)
+    assert done.returncode == 0, done.stderr[-2000:]
+    return json.loads(done.stdout.strip().splitlines()[-1])
+
+
+@pytest.mark.skipif(not GAME_PYTHON.exists(), reason="needs the game's .venv")
+def test_the_replay_is_the_same_in_the_game_loop_and_in_3d() -> None:
+    game = _json([str(GAME_PYTHON), "-m", "proto3d.replay"])
+    drawn = _json([sys.executable, "-m", "proto3d.replay", "--panda", "--offscreen"])
+    assert drawn["digest"] == game["digest"]
+    assert game["frames"] == replay.frame_count()
+    # And it did what it was for.
+    assert game["states"] == ["PAUSED", "PLAYING", "SUCCESS"]
+    assert {"Locked.", "Unlock the door first (L)."} <= set(game["messages"])
+    assert game["locks"] == ["LOCKED", "UNLOCKED"] and game["max_door_deg"] >= 80
+    assert game["npcs"] >= 5 and "USING" in game["phases"]

@@ -1260,24 +1260,9 @@ class RestroomScene:
             surface.fill((0, 0, 0))
             surface.blit(self.surface, self.view_offset())
 
-        stall = self.nearby_stall()
-        own_stall = self.current_stall()
-        if own_stall is not None:
-            parts = []
-            if own_stall.is_near_toilet(self.player.rect.center):
-                parts.append("E: Use Toilet")
-            parts.append(
-                "L: Unlock" if own_stall.lock_state is LockState.LOCKED else "L: Lock"
-            )
-            if stall is own_stall:
-                parts.append("F: Open Door")
-            self._draw_screen_message(
-                surface,
-                "  |  ".join(parts),
-                SCREEN_SIZE[1] - 14,
-            )
-        elif stall is not None:
-            self._draw_screen_message(surface, "E: Knock", SCREEN_SIZE[1] - 14)
+        hint = self.key_hint()
+        if hint is not None:
+            self._draw_screen_message(surface, hint, SCREEN_SIZE[1] - 14)
 
         if self.interaction_message is not None:
             self._draw_screen_message(
@@ -1294,6 +1279,25 @@ class RestroomScene:
                 f"In line: {_ordinal(place)}",
                 SCREEN_SIZE[1] - 86,
             )
+
+    def key_hint(self) -> str | None:
+        """The keys the player may press here, as shown at the bottom of
+        the screen (T1-2a: read by the 3D view too)."""
+        stall = self.nearby_stall()
+        own_stall = self.current_stall()
+        if own_stall is not None:
+            parts = []
+            if own_stall.is_near_toilet(self.player.rect.center):
+                parts.append("E: Use Toilet")
+            parts.append(
+                "L: Unlock" if own_stall.lock_state is LockState.LOCKED else "L: Lock"
+            )
+            if stall is own_stall:
+                parts.append("F: Open Door")
+            return "  |  ".join(parts)
+        if stall is not None:
+            return "E: Knock"
+        return None
 
     def _draw_layout_spots(self) -> None:
         """R1d-1: where the lines of a layout prototype would stand."""

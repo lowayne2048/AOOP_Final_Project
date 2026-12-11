@@ -1,0 +1,231 @@
+"""T1-2a: replay one recorded input in the game's own loop and in the 3D
+front end; every frame's state must be the same (docs/T1_PANDA3D_PLAN.md).
+
+    .venv/bin/python -m proto3d.replay                       # game.py's way, render() each frame
+    .venv3d/bin/python -m proto3d.replay --panda [--offscreen]  # input3d + view3d, drawn each frame
+
+The input is Panda3D's (button names, the pointer), fixed 1/60 s frames, V5
+with NPCs (seed 7): pause and resume, wait for the first NPCs to come in,
+look round (drag, arrows), walk, run, push a stall's door open, step in,
+lock it, try F (locked), use the toilet.
+The game's way turns it into what pygame would give game.py (its own table
+of keys, not input3d's): KEYDOWN / KEYUP, MOUSEBUTTONDOWN and MOUSEMOTION,
+held keys; and draws each frame (Pygame first person) as game.py does, so a
+render() that changed the game would show here.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+
+from proto3d.sim_trace import state as sim_state
+
+FRAME_S = 1 / 60
+SEED = 7
+LAYOUT = "V5"
+
+# (frames, buttons held, pointer move a frame): the player starts at the
+# entrance facing north, the stalls ahead.
+SCRIPT: list[tuple[int, tuple[str, ...], tuple[int, int]]] = [
+    (20, (), (0, 0)),
+    (2, ("escape",), (0, 0)),  # pause
+    (30, ("w",), (0, 0)),  # nothing moves while paused
+    (2, ("escape",), (0, 0)),  # resume
+    (1240, (), (0, 0)),  # wait: the first NPC comes in past the player (about 20 s)
+    (30, ("mouse1",), (4, 0)),  # drag: look right, after him
+    (30, ("mouse1",), (-4, 0)),  # and back
+    (15, ("mouse1",), (0, -3)),  # look up
+    (15, ("mouse1",), (0, 3)),
+    (20, ("arrow_left",), (0, 0)),
+    (20, ("arrow_right",), (0, 0)),
+    (25, ("d",), (0, 0)),  # over to the first stall's line
+    (40, ("w",), (0, 0)),
+    (20, ("w", "shift"), (0, 0)),  # run
+    (40, ("w",), (0, 0)),  # into the door: it swings in
+    (60, ("w",), (0, 0)),  # on in
+    (120, (), (0, 0)),  # the door swings shut
+    (2, ("l",), (0, 0)),  # lock
+    (10, (), (0, 0)),
+    (2, ("f",), (0, 0)),  # locked: "Unlock the door first"
+    (10, (), (0, 0)),
+    (2, ("e",), (0, 0)),  # use the toilet
+    (60, (), (0, 0)),
+]
+POINTER_START = (640, 360)
+
+
+def frames(script=SCRIPT):
+    """Each frame's (buttons pressed, released, pointer position)."""
+    held: set[str] = set()
+    pointer = POINTER_START
+    for count, buttons, (dx, dy) in script:
+        for index in range(count):
+            now = set(buttons)
+            pressed, released = sorted(now - held), sorted(held - now)
+            held = now
+            pointer = (pointer[0] + dx, pointer[1] + dy)
+            yield pressed, released, pointer
+
+
+def frame_count(script=SCRIPT) -> int:
+    return sum(count for count, _, _ in script)
+
+
+def state(manager) -> tuple:
+    scene = manager.current_scene
+    message = getattr(scene, "interaction_message", None)
+    return (*sim_state(manager), message, manager.floor)
+
+
+def _environment() -> None:
+    os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+    os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+    os.environ.setdefault("SDL_NO_SIGNAL_HANDLERS", "1")
+
+
+def run_game_loop(script=SCRIPT) -> dict:
+    """As game.py's loop would see the input (its own key table)."""
+    _environment()
+    import pygame
+
+    from proto3d.game3d import new_game
+
+    manager = new_game(LAYOUT, SEED)
+    from game import SCREEN_SIZE
+
+    surface = pygame.Surface(SCREEN_SIZE)
+    keys = {
+        "w": pygame.K_w, "a": pygame.K_a, "s": pygame.K_s, "d": pygame.K_d,
+        "e": pygame.K_e, "f": pygame.K_f, "l": pygame.K_l, "r": pygame.K_r,
+        "shift": pygame.K_LSHIFT, "escape": pygame.K_ESCAPE,
+        "arrow_left": pygame.K_LEFT, "arrow_right": pygame.K_RIGHT,
+        "arrow_up": pygame.K_UP, "arrow_down": pygame.K_DOWN,
+    }
+    held: dict[int, bool] = {}
+    mouse_left = False
+    last_pointer = POINTER_START
+    trace = _Trace()
+    for pressed, released, pointer in frames(script):
+        events = []
+        for name in pressed:
+            if name == "mouse1":
+                mouse_left = True
+                events.append((pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=last_pointer), last_pointer))
+            else:
+                held[keys[name]] = True
+                events.append((pygame.event.Event(pygame.KEYDOWN, key=keys[name], mod=0, unicode="", scancode=0), None))
+        for name in released:
+            if name == "mouse1":
+                mouse_left = False
+                events.append((pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=last_pointer), None))
+            else:
+                held[keys[name]] = False
+                events.append((pygame.event.Event(pygame.KEYUP, key=keys[name], mod=0, unicode="", scancode=0), None))
+        rel = (pointer[0] - last_pointer[0], pointer[1] - last_pointer[1])
+        if rel != (0, 0):
+            buttons = (1 if mouse_left else 0, 0, 0)
+            events.append((pygame.event.Event(pygame.MOUSEMOTION, pos=pointer, rel=rel, buttons=buttons), None))
+        last_pointer = pointer
+        for event, position in events:
+            if event.type == pygame.MOUSEBUTTONDOWN:
+                manager.handle_event(event, position)
+            else:
+                manager.handle_event(event)
+        pressed_keys = _Held(held)
+        manager.turn_view(FRAME_S, pressed_keys)
+        manager.update(FRAME_S, pressed_keys)
+        manager.render(surface)
+        trace.add(manager)
+    return trace.result()
+
+
+def run_panda(script=SCRIPT, offscreen: bool = False) -> dict:
+    """Through input3d and view3d, Panda3D drawing every frame."""
+    _environment()
+    from proto3d.env import configure, driver_info
+
+    configure("T1-2a replay", size=(640, 360), offscreen=offscreen)
+    from direct.showbase.ShowBase import ShowBase
+
+    from proto3d.app import add_lights
+    from proto3d.camera3d import setup_lens
+    from proto3d.game3d import Frontend, new_game
+
+    manager = new_game(LAYOUT, SEED)
+    base = ShowBase()
+    setup_lens(base.camLens, 640 / 360)
+    add_lights(base)
+    frontend = Frontend(manager, base.render, base.camera)
+    frontend.input.pointer(POINTER_START)
+    trace = _Trace()
+    for pressed, released, pointer in frames(script):
+        for name in pressed:
+            frontend.input.press(name)
+        for name in released:
+            frontend.input.release(name)
+        frontend.input.pointer(pointer)
+        frontend.step(FRAME_S)
+        base.graphicsEngine.renderFrame()
+        trace.add(manager)
+    result = trace.result()
+    result["driver"] = driver_info(base)["renderer"]
+    base.destroy()
+    return result
+
+
+class _Held(dict):
+    def __getitem__(self, key) -> bool:
+        return self.get(key, False)
+
+
+class _Trace:
+    def __init__(self) -> None:
+        self.digest = hashlib.sha256()
+        self.frames = 0
+        self.seen: dict[str, set] = {"states": set(), "messages": set(), "locks": set(), "phases": set()}
+        self.max_door = 0.0
+        self.first = self.last = None
+
+    def add(self, manager) -> None:
+        now = state(manager)
+        self.digest.update(repr(now).encode())
+        self.frames += 1
+        self.first = self.first or now
+        self.last = now
+        game_state, _, _, _, npcs, _, stalls, message, _ = now
+        self.seen["states"].add(game_state)
+        if message:
+            self.seen["messages"].add(message)
+        for stall_id, _, lock, angle in stalls:
+            if stall_id.startswith("mens-"):
+                self.seen["locks"].add(lock)
+                self.max_door = max(self.max_door, abs(angle))
+        self.seen["phases"].update(phase for _, _, phase in npcs)
+
+    def result(self) -> dict:
+        return {
+            "frames": self.frames,
+            "digest": self.digest.hexdigest(),
+            "states": sorted(self.seen["states"]),
+            "messages": sorted(self.seen["messages"]),
+            "locks": sorted(self.seen["locks"]),
+            "max_door_deg": round(self.max_door, 3),
+            "npcs": len(self.last[4]),
+            "phases": sorted(self.seen["phases"]),
+            "player_moved": self.first[1] != self.last[1],
+        }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--panda", action="store_true")
+    parser.add_argument("--offscreen", action="store_true")
+    args = parser.parse_args()
+    print(json.dumps(run_panda(offscreen=args.offscreen) if args.panda else run_game_loop()))
+
+
+if __name__ == "__main__":
+    main()
