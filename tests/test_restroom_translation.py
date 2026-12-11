@@ -213,7 +213,7 @@ MOVED_MAP_FIELDS = {
     "stairs",
     "partitions",
     "npc_layout",
-    "sky",  # M1b
+    "sky", "overhead",  # M1b
 }
 KEPT_MAP_FIELDS = {"name", "background", "gender", "ceiling_height"}  # M1b: a height
 MOVED_STALL_FIELDS = {

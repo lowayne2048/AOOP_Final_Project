@@ -7,7 +7,10 @@ to right: a staircase, a restroom, six classrooms, a restroom, a staircase
 (V5's entrance is in it). The men's restroom is V5 (layout_prototypes);
 the women's is V5 built left for right, its urinals replaced by stalls.
 The restrooms alternate ends from floor to floor (map_data.LEFT_RESTROOM).
-A classroom is walked into, the player starting at a desk.
+A classroom is walked into, the player starting at a desk. M1b.1: as in
+Taiwan and Japan, sitting facing the blackboard the windows are on the left
+and the doors on the right: the blackboard is on a classroom's right wall;
+windows are cut in its outer wall and in its hallway wall between the doors.
 
 M1b is a static map: no NPCs, and the stairs are not walked yet (M2). Like
 the layout prototypes, its sizes live here, not in map_data.py, until the
@@ -39,7 +42,8 @@ CEILING = round(3.2 * PX_PER_M)
 
 # A classroom: 10 m along the hallway, 9 m deep (90 m²); a door 1.0 m
 # wide at each end of its hallway wall, 0.5 m from the corner: the front
-# one by the blackboard (the left wall), the back one by the cabinets.
+# one by the blackboard (M1b.1: the right wall), the back one by the
+# cabinets (the left wall).
 CLASSROOM_WIDTH = 10 * PX_PER_M
 CLASSROOM_DOOR = PX_PER_M
 CLASSROOM_DOOR_INSET = PX_PER_M // 2
@@ -51,12 +55,28 @@ CHAIR_GAP = 4
 ROW_PITCH = 55  # 1.1 m from desk to desk
 ROWS = COLUMNS = 6
 TEACHER_DESK = (30, 50)  # 0.6 m deep, 1.0 m wide
-BLACKBOARD = (3, 200)  # on the left wall, 4 m long
+BLACKBOARD = (3, 200)  # on the right wall, 4 m long
 CABINET_DEPTH = 22  # along the back wall, clear of the back door
 CABINET_CLEAR = 80
-# M1b: the player's seat (row from the front, column from the top wall),
-# the same in every classroom; its chair is pulled out (not there).
+# M1b: the player's seat (row from the front, column from the top wall:
+# the windows), the same in every classroom; its chair is pulled out (not
+# there).
 PLAYER_SEAT = (3, 3)
+
+# M1b.1: the sky stands this far beyond the parapet and the outer wall, not
+# on them: a face on a face (as deep) is drawn in some columns and not in
+# others, which showed as spikes along the parapet's top.
+SKY_GAP = 2
+
+# M1b.1: a classroom's windows, holes in the wall, the same on both sides
+# (Taiwanese schools): a 1.0 m sill, a 1.4 m window of four sliding panes,
+# a 0.5 m vent over it, wall again from 2.9 m to the ceiling; each 2.7 m
+# wide. Three in the outer wall, two in the hallway wall between the doors.
+WINDOW_WIDTH = round(2.7 * PX_PER_M)
+WINDOW_PANES = 4
+MULLION = (2, 4)  # an aluminium frame: along the wall, across it
+OUTER_WINDOWS = 3
+HALLWAY_WINDOWS = 2
 
 # A staircase (a U-shaped one, two flights): 3.2 m along the hallway,
 # 6.0 m deep (a 1.5 m landing at each end of 2.97 m flights); the flights
@@ -118,6 +138,9 @@ class _Floor:
         self.stalls: list = []
         # Gaps in the hallway wall (x, width).
         self.openings: list[tuple[int, int]] = []
+        # M1b.1: gaps in the outer (top) wall: windows (x, width).
+        self.outer_openings: list[tuple[int, int]] = []
+        self.overhead: list[Fixture] = []
         self.top = WALL
         self.bottom = WALL + ROOM_DEPTH  # the hallway wall's top
         self.hallway_top = self.bottom + WALL
@@ -145,8 +168,8 @@ class _Floor:
         # Between the rooms, and the outer walls; the hallway wall with its
         # openings; the parapet, and the sky beyond it.
         bounds = (0, 0, width, self.parapet_top + PARAPET[0])
+        self.walls += _with_gaps(0, width, 0, self.outer_openings)
         self.walls += [
-            (0, 0, width, WALL),
             (0, 0, WALL, bounds[3]),
             (width - WALL, 0, WALL, bounds[3]),
         ]
@@ -154,12 +177,7 @@ class _Floor:
             right = room[0] + room[2]
             if right < width - WALL:
                 self.walls.append((right, WALL, WALL, ROOM_DEPTH))
-        start = WALL
-        for gap_x, gap_width in sorted(self.openings):
-            if gap_x > start:
-                self.walls.append((start, self.bottom, gap_x - start, WALL))
-            start = gap_x + gap_width
-        self.walls.append((start, self.bottom, width - WALL - start, WALL))
+        self.walls += _with_gaps(WALL, width - WALL, self.bottom, self.openings)
         self.fixtures.append(
             Fixture("parapet", (WALL, self.parapet_top, width - 2 * WALL, PARAPET[0]), "Parapet")
         )
@@ -173,7 +191,10 @@ class _Floor:
             spawn=(0, 0),
             stalls=tuple(self.stalls),
             partitions=tuple(self.partitions),
-            sky=((0, bounds[3], width, 4),),
+            # Past the parapet, and (M1b.1) outside the outer wall, seen
+            # through the classroom windows.
+            sky=((0, bounds[3] + SKY_GAP, width, 4), (0, -4 - SKY_GAP, width, 4)),
+            overhead=tuple(self.overhead),
             ceiling_height=CEILING,
         )
         return FloorPlan(
@@ -183,8 +204,8 @@ class _Floor:
     # --- rooms -----------------------------------------------------------------
 
     def restroom(self, x: int, kind: str, *, mirrored: bool) -> RectData:
-        """V5 against the hallway wall, its inside top-left at ``x``; the
-        room is a little less deep than the row, the rest solid."""
+        """V5 against the hallway wall, its inside top-left at ``x``
+        (M1b.1: as deep as the row; any of the row above it is solid)."""
         top = self.bottom - V5_HEIGHT
         room, _ = v5_room(
             origin=(x, top),
@@ -192,7 +213,8 @@ class _Floor:
             room_id=restroom_id(kind, self.floor),
             women=kind == "womens",
         )
-        self.walls.append((x, WALL, room.width, top - WALL))
+        if top > WALL:
+            self.walls.append((x, WALL, room.width, top - WALL))
         self.walls += room.walls
         self.fixtures += room.fixtures
         self.partitions += room.partitions
@@ -202,32 +224,52 @@ class _Floor:
         return (x, top, room.width, room.height)
 
     def classroom(self, x: int) -> tuple[RectData, tuple[Point, ...]]:
+        """M1b.1: the blackboard on the right wall, the desks facing it,
+        the cabinets along the left (back) wall; windows on the left of
+        whoever sits facing the board, the doors on the right."""
         top = self.top
         middle_y = top + ROOM_DEPTH // 2
-        for door_x in (x + CLASSROOM_DOOR_INSET, x + CLASSROOM_WIDTH - CLASSROOM_DOOR_INSET - CLASSROOM_DOOR):
-            self.openings.append((door_x, CLASSROOM_DOOR))
+        right = x + CLASSROOM_WIDTH
+
+        def from_front(distance: float, width: int) -> int:
+            """The left edge of something ``width`` wide ``distance`` from
+            the blackboard's wall."""
+            return round(right - distance - width)
+
+        doors = (x + CLASSROOM_DOOR_INSET, right - CLASSROOM_DOOR_INSET - CLASSROOM_DOOR)
+        for door_x in doors:
+            self.door(door_x)
+        between = (doors[0] + CLASSROOM_DOOR, doors[1])
+        for gap_x in _spread(*between, HALLWAY_WINDOWS):
+            self.window(gap_x, self.bottom, self.openings)
+        for gap_x in _spread(x, right, OUTER_WINDOWS):
+            self.window(gap_x, 0, self.outer_openings)
         self.fixtures.append(
-            Fixture("blackboard", (x, middle_y - BLACKBOARD[1] // 2, *BLACKBOARD), "Blackboard")
+            Fixture(
+                "blackboard",
+                (from_front(0, BLACKBOARD[0]), middle_y - BLACKBOARD[1] // 2, *BLACKBOARD),
+                "Blackboard",
+            )
         )
         self.fixtures.append(
             Fixture(
                 "teacher_desk",
-                (x + (FRONT_ZONE - TEACHER_DESK[0]) // 2, middle_y - TEACHER_DESK[1] // 2, *TEACHER_DESK),
+                (
+                    from_front((FRONT_ZONE - TEACHER_DESK[0]) // 2, TEACHER_DESK[0]),
+                    middle_y - TEACHER_DESK[1] // 2,
+                    *TEACHER_DESK,
+                ),
                 "Teacher's desk",
             )
         )
         self.fixtures.append(
-            Fixture(
-                "cabinet",
-                (x + CLASSROOM_WIDTH - CABINET_DEPTH, top, CABINET_DEPTH, ROOM_DEPTH - CABINET_CLEAR),
-                "Cabinets",
-            )
+            Fixture("cabinet", (x, top, CABINET_DEPTH, ROOM_DEPTH - CABINET_CLEAR), "Cabinets")
         )
         aisle = (ROOM_DEPTH - COLUMNS * DESK[1]) / (COLUMNS + 1)
         seats = []
         for row in range(ROWS):
-            desk_x = x + FRONT_ZONE + row * ROW_PITCH
-            chair_x = desk_x + DESK[0] + CHAIR_GAP
+            desk_x = from_front(FRONT_ZONE + row * ROW_PITCH, DESK[0])
+            chair_x = desk_x - CHAIR_GAP - CHAIR[0]  # behind it: further from the board
             for column in range(COLUMNS):
                 desk_y = top + round(aisle * (column + 1) + DESK[1] * column)
                 self.fixtures.append(Fixture("desk", (desk_x, desk_y, *DESK)))
@@ -236,6 +278,41 @@ class _Floor:
                 if (row, column) != PLAYER_SEAT:
                     self.fixtures.append(Fixture("chair", (chair_x, chair_y, *CHAIR)))
         return (x, top, CLASSROOM_WIDTH, ROOM_DEPTH), tuple(seats)
+
+    def door(self, x: int) -> None:
+        """M1b.1: a classroom doorway in the hallway wall, 2.4 m high (as
+        the windows' top): a gap in the wall, and over the way through
+        (overhead: in no one's way) a thicker frame, a vent of two panes as
+        the windows' and the wall from 2.9 m to the ceiling."""
+        self.openings.append((x, CLASSROOM_DOOR))
+        rect = (x, self.bottom, CLASSROOM_DOOR, WALL)
+        self.overhead.append(Fixture("door_header", rect))
+        self.overhead.append(Fixture("window_lintel", rect))
+        frame_y = self.bottom + (WALL - MULLION[1]) // 2
+        middle = x + CLASSROOM_DOOR // 2
+        self.overhead.append(
+            Fixture("door_mullion", (middle - MULLION[0] // 2, frame_y, MULLION[0], MULLION[1]))
+        )
+
+    def window(self, x: int, wall_y: int, gaps: list[tuple[int, int]]) -> None:
+        """M1b.1: a window ``WINDOW_WIDTH`` wide at ``x`` cut through the
+        wall whose top is at ``wall_y``: a gap in it (``gaps``), the sill
+        and the wall over the window filling it (fixtures as high as
+        map_data.FP_FIXTURE_HEIGHTS says; the sill blocks like the wall),
+        and an aluminium frame in the middle of it: mullions between the
+        panes (through the vent too) and a transom under the vent. The
+        glass is not drawn: what is beyond is seen."""
+        gaps.append((x, WINDOW_WIDTH))
+        rect = (x, wall_y, WINDOW_WIDTH, WALL)
+        self.fixtures.append(Fixture("window_sill", rect, "Window"))
+        self.fixtures.append(Fixture("window_lintel", rect))
+        frame_y = wall_y + (WALL - MULLION[1]) // 2
+        for pane in range(1, WINDOW_PANES):
+            middle = x + WINDOW_WIDTH * pane // WINDOW_PANES
+            self.fixtures.append(
+                Fixture("window_mullion", (middle - MULLION[0] // 2, frame_y, MULLION[0], MULLION[1]))
+            )
+        self.fixtures.append(Fixture("window_transom", (x, frame_y, WINDOW_WIDTH, MULLION[1])))
 
     def stairwell(self, x: int) -> RectData:
         """Against the hallway, open to it: a landing at the hallway, the
@@ -265,3 +342,23 @@ class _Floor:
         else:
             self.walls.append((down_x, flights_top, FLIGHT, flights_bottom - flights_top))
         return (x, top, STAIR_WIDTH, STAIR_DEPTH)
+
+
+def _with_gaps(start: int, end: int, y: int, gaps: list[tuple[int, int]]) -> list[RectData]:
+    """A wall WALL thick along y from ``start`` to ``end``, but for the
+    ``gaps`` (x, width) in it."""
+    pieces = []
+    for gap_x, gap_width in sorted(gaps):
+        if gap_x > start:
+            pieces.append((start, y, gap_x - start, WALL))
+        start = max(start, gap_x + gap_width)
+    if end > start:
+        pieces.append((start, y, end - start, WALL))
+    return pieces
+
+
+def _spread(start: int, end: int, count: int) -> list[int]:
+    """Where ``count`` windows go from ``start`` to ``end``, as much wall
+    between them as at either end."""
+    pillar = (end - start - count * WINDOW_WIDTH) / (count + 1)
+    return [round(start + pillar + index * (WINDOW_WIDTH + pillar)) for index in range(count)]

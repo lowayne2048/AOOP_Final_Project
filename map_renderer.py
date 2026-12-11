@@ -29,6 +29,37 @@ NPC_OUTLINE = (40, 45, 55)
 MESSAGE_FONT_PATH = Path(__file__).parent / "assets" / "fonts" / "NotoSansTC-VF.ttf"
 
 
+# How far a stall's label may reach beyond its fixture (px).
+LABEL_MARGIN = 60
+# Fixtures seen from above (M1b.1: built once, not for each fixture drawn).
+FIXTURE_COLORS = {
+    "stall": (220, 220, 210),
+    "sink": (135, 195, 205),
+    "urinal": (225, 230, 230),
+    "urinal_accessible": (225, 230, 230),
+    "rail": (150, 156, 164),
+    "faucet": (160, 166, 172),
+    "window": (205, 232, 245),
+    "closet_door": (133, 91, 60),
+    "urinal_screen": (150, 156, 164),
+    "sink_screen": (150, 156, 164),
+    "mirror": (170, 190, 204),
+    "screen_wall": (95, 99, 106),
+    # M1b: the big map.
+    "desk": (196, 160, 112),
+    "chair": (120, 132, 150),
+    "teacher_desk": (170, 130, 90),
+    "blackboard": (52, 84, 66),
+    "cabinet": (184, 176, 160),
+    "parapet": (150, 156, 164),
+    "stair_landing": (190, 194, 198),
+    "stair_down": (60, 62, 66),
+    **{f"stair_{step}": (210 - 6 * step, 212 - 6 * step, 214 - 6 * step) for step in range(1, 13)},
+    # M1b.1: a classroom window, seen from above as a pane in the wall.
+    "window_sill": (205, 232, 245),
+}
+
+
 class MapRenderer:
     def __init__(self) -> None:
         self.font = pygame.font.Font(None, 24)
@@ -56,8 +87,12 @@ class MapRenderer:
         for wall in game_map.walls:
             pygame.draw.rect(surface, (65, 68, 74), wall)
 
+        # M1b.1: a whole floor is drawn only where it is seen (FloorScene):
+        # what is wholly outside that (labels and all) is not drawn at all.
+        seen = surface.get_clip().inflate(2 * LABEL_MARGIN, 2 * LABEL_MARGIN)
         for fixture_data, rect in zip(data.fixtures, game_map.fixtures):
-            self._draw_fixture(surface, fixture_data, rect)
+            if seen.colliderect(rect):
+                self._draw_fixture(surface, fixture_data, rect)
 
         if game_map.stall_manager is not None:
             self._draw_stalls(surface, game_map)
@@ -171,35 +206,14 @@ class MapRenderer:
         fixture: Fixture,
         rect: pygame.Rect,
     ) -> None:
-        colors = {
-            "stall": (220, 220, 210),
-            "sink": (135, 195, 205),
-            "urinal": (225, 230, 230),
-            "urinal_accessible": (225, 230, 230),
-            "rail": (150, 156, 164),
-            "faucet": (160, 166, 172),
-            "window": (205, 232, 245),
-            "closet_door": (133, 91, 60),
-            "urinal_screen": (150, 156, 164),
-            "sink_screen": (150, 156, 164),
-            "mirror": (170, 190, 204),
-            "screen_wall": (95, 99, 106),
-            # M1b: the big map.
-            "desk": (196, 160, 112),
-            "chair": (120, 132, 150),
-            "teacher_desk": (170, 130, 90),
-            "blackboard": (52, 84, 66),
-            "cabinet": (184, 176, 160),
-            "parapet": (150, 156, 164),
-            "stair_landing": (190, 194, 198),
-            "stair_down": (60, 62, 66),
-            **{f"stair_{step}": (210 - 6 * step, 212 - 6 * step, 214 - 6 * step) for step in range(1, 13)},
-        }
+        colors = FIXTURE_COLORS
+        if fixture.kind in ("window_lintel", "window_mullion", "window_transom"):
+            return  # M1b.1: inside the window (window_sill draws it)
         if fixture.kind in ("partition_foot", "toilet_tank"):
             # Under a partition (R1d-1.2), part of the toilet (R1d-1.4):
             # not drawn from above.
             return
-        if min(rect.size) <= 4 or fixture.kind == "screen_wall":
+        if min(rect.size) <= 4 or fixture.kind in ("screen_wall", "window_sill"):
             # Thin things on a wall (R1d-1): no outline, it would hide them.
             pygame.draw.rect(surface, colors[fixture.kind], rect)
             return

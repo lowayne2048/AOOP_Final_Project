@@ -143,6 +143,10 @@ class MapData:
     # block. And the ceiling's height here (None: FP_CEILING_HEIGHT).
     sky: tuple[RectData, ...] = ()
     ceiling_height: int | None = None
+    # M1b.1: fixtures over everyone's head (as a door's frame and the vent
+    # over it): seen in first person, never in anyone's way, not drawn from
+    # above.
+    overhead: tuple[Fixture, ...] = ()
 
     def translated(self, dx: int, dy: int) -> "MapData":
         """The same map ``dx``, ``dy`` further on (R1d-2b)."""
@@ -160,6 +164,7 @@ class MapData:
                 None if self.npc_layout is None else self.npc_layout.translated(dx, dy)
             ),
             sky=tuple(_moved_rect(rect, dx, dy) for rect in self.sky),
+            overhead=tuple(fixture.translated(dx, dy) for fixture in self.overhead),
         )
 
 
@@ -209,6 +214,17 @@ FP_FIXTURE_HEIGHTS = {
     "parapet": (0, 65),
     "stair_landing": (0, 90),
     "stair_down": (0, 1),
+    # M1b.1: a classroom window (floor_plan): the sill to 1.0 m, the wall
+    # over it from 2.9 m to the 3.2 m ceiling, the frame between.
+    "window_sill": (0, 50),
+    "window_lintel": (145, 160),
+    "window_mullion": (50, 145),
+    "window_transom": (119, 122),
+    # M1b.1: a classroom door 2.4 m high, as the window's top: a thicker
+    # frame over it, then a vent as the window's (the wall over it is a
+    # window_lintel).
+    "door_header": (120, 125),
+    "door_mullion": (125, 145),
     **{f"stair_{step}": (0, round(step * 7.5)) for step in range(1, 13)},
 }
 

@@ -16,6 +16,7 @@ from layout_prototypes import (
     DOOR_MARGIN,
     PASSAGE,
     RUN_SPEED,
+    SINK_CLEARANCE,
     SINK_USE_DEPTH,
     WALK_SPEED,
     list_layouts,
@@ -197,7 +198,7 @@ def test_the_sink_is_nearest_the_entrance_yet_clear_of_the_way_in(layout) -> Non
     others = _fixtures(layout, "urinal") + [accessible]
     assert all(_gap(sink, entrance) < _gap(other, entrance) for other in others)
     assert not _sink_users(layout).colliderect(way_in)
-    assert _gap(_sink_users(layout), way_in) >= 16
+    assert _gap(_sink_users(layout), way_in) >= SINK_CLEARANCE  # M1b.1: 0.2 m (was 16 px)
     assert _gap(accessible, sink) <= 32
     assert len(_fixtures(layout, "faucet")) == 2
 
@@ -720,8 +721,11 @@ def test_the_body_waits_to_turn_where_it_would_hit_a_wall() -> None:
     player = manager.player
     across, depth = BODIES["male"]
     left, top, _, _ = layout.room
-    # Facing up, against the top wall in the open corner.
+    # Facing up, against the top wall in the open corner (M1b.1: whatever
+    # stands there, a window just off the wall or the wall itself).
     player.position.update(left + 80, top + 3)
+    while not scene.game_map.blocks(player.rect.move(0, -1)):
+        player.position.y -= 1
     _run(manager, 1 / 60)
     assert scene.game_map.blocks(player.rect.move(0, -1))
     player.yaw_deg = 0.0  # turned right: the body would reach into the wall

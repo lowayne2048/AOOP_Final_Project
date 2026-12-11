@@ -78,7 +78,7 @@ class FirstPersonCamera:
         offset_x = point[0] - self.position[0]
         offset_y = point[1] - self.position[1]
         forward_x, forward_y = self.forward
-        right_x, right_y = self.right
+        right_x, right_y = -forward_y, forward_x  # as ``right``, once
         return (
             offset_x * right_x + offset_y * right_y,
             offset_x * forward_x + offset_y * forward_y,

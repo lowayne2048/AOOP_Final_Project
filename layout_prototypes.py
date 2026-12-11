@@ -106,6 +106,9 @@ STALL_USE_SPOT = (STALL_PITCH // 2, TOILET[1] + max(depth for _, depth in BODIES
 # Lines (queue spots are body centres, head first).
 DOOR_AISLE = 50           # 1.0 m between a stall door and its line
 QUEUE_SPACING = 40        # 0.8 m from one person to the next
+# M1b.1: the women's restroom lines up closer (0.64 m), so a full line of
+# stall 1 or 2 stays clear of the people at the sink behind the screen wall.
+WOMEN_QUEUE_SPACING = 32
 QUEUE_CAPACITY = 4
 # R1d-3b: half the width of the strip in front of a stall counted as its
 # line, and how far beside the line someone walks to step into it (half
@@ -140,8 +143,14 @@ SINK_USE_DEPTH = 30       # where someone washing stands
 SINK_SCREEN = (4, 30)     # between the sink and the accessible urinal
 SINK_WALL_GAP = 6         # from the sink to the hallway-side corner
 MIRROR_DEPTH = 2          # flat on the wall over the sink
-# Between whoever is washing and the way in (0.4 m).
-SINK_CLEARANCE = 20
+# Between whoever is washing and the way in (0.2 m; M1b.1: was 0.4, so the
+# room is six stalls wide).
+SINK_CLEARANCE = 10
+# M1b.1: the women's sink, against the back of the screen wall, which is
+# a little longer there (3.2 m): four basins 0.74 m apart.
+WOMEN_SINK_BASINS = 4
+WOMEN_BASIN_PITCH = 37
+WOMEN_SCREEN_LENGTH = 160
 FAUCET = 6
 WINDOW_WIDTH = 32         # 0.64 x 0.48 m, 4:3 across (heights in map_data)
 WINDOW_DEPTH = 3          # stands just off the wall, so it is seen on it
@@ -204,6 +213,7 @@ class _Room:
         self.fixtures: list[Fixture] = []
         self.stalls: list[StallConfig] = []
         self.queues: list[tuple[Point, ...]] = []
+        self.queue_spacing = QUEUE_SPACING
         self._feet: set[RectData] = set()
 
     # --- coordinates ---------------------------------------------------------
@@ -321,7 +331,7 @@ class _Room:
             head = STALL_ZONE + DOOR_AISLE + PLAYER_SIZE / 2
             self.queues.append(
                 tuple(
-                    self.wall_point(wall, middle, head + place * QUEUE_SPACING)
+                    self.wall_point(wall, middle, head + place * self.queue_spacing)
                     for place in range(QUEUE_CAPACITY)
                 )
             )
@@ -336,7 +346,7 @@ class _Room:
             direction=out,
             side=((-1, 0) if self.mirrored else (1, 0)) if wall == "north" else (0, 1),
             head_distance=DOOR_AISLE + PLAYER_SIZE // 2,
-            spacing=QUEUE_SPACING,
+            spacing=self.queue_spacing,
             capacity=QUEUE_CAPACITY,
             approach_offset=QUEUE_APPROACH_OFFSET,
             half_width=QUEUE_HALF_WIDTH,
@@ -374,19 +384,29 @@ class _Room:
             middle = start + (end - start) * (2 * index + 1) / (2 * count)
             self.window(round(middle - WINDOW_WIDTH / 2))
 
-    def sink(self, wall: Wall, u: int) -> None:
-        """A counter of SINK_BASINS basins along ``wall`` from ``u``, a
-        faucet over each and a mirror on the wall above."""
+    def sink(
+        self,
+        wall: Wall,
+        u: int,
+        *,
+        v: int = 0,
+        basins: int = SINK_BASINS,
+        pitch: int = BASIN_PITCH,
+    ) -> None:
+        """A counter of ``basins`` basins ``pitch`` apart along ``wall``
+        from ``u``, a faucet over each and a mirror on the wall above; ``v``
+        out from the wall (M1b.1: against the back of the screen wall)."""
+        length = basins * pitch + 4
         self.fixtures.append(
-            Fixture("sink", self.on_wall(wall, u, 0, SINK_LENGTH, SINK_DEPTH), "Sink")
+            Fixture("sink", self.on_wall(wall, u, v, length, SINK_DEPTH), "Sink")
         )
         self.fixtures.append(
-            Fixture("mirror", self.on_wall(wall, u + 2, 0, SINK_LENGTH - 4, MIRROR_DEPTH), "Mirror")
+            Fixture("mirror", self.on_wall(wall, u + 2, v, length - 4, MIRROR_DEPTH), "Mirror")
         )
-        for basin in range(SINK_BASINS):
-            middle = u + 2 + basin * BASIN_PITCH + BASIN_PITCH // 2
+        for basin in range(basins):
+            middle = u + 2 + basin * pitch + pitch // 2
             self.fixtures.append(
-                Fixture("faucet", self.on_wall(wall, middle - FAUCET // 2, 2, FAUCET, FAUCET))
+                Fixture("faucet", self.on_wall(wall, middle - FAUCET // 2, v + 2, FAUCET, FAUCET))
             )
 
     def accessible_urinal(self, wall: Wall, middle: int) -> None:
@@ -588,8 +608,8 @@ def _v4_room(
     stalls and the tool closet along the top wall; the entrance in the
     bottom wall, clear of anyone at the sink at the bottom of the left wall
     and of the stall doors. Returns the room and where the stalls start.
-    M1b, ``women``: no urinals; stalls fill the top wall from the left
-    instead (as many as fit before the three), the windows above them."""
+    M1b, ``women``: no urinals; stalls fill the top wall instead (M1b.1:
+    the tool closet in the corner over the sink, the stalls after it)."""
     entrance_x = SINK_DEPTH + SINK_USE_DEPTH + SINK_CLEARANCE
     bank = max(
         URINAL_ZONE + PASSAGE,
@@ -598,11 +618,10 @@ def _v4_room(
     width = bank + 4 * STALL_PITCH
     room = _Room(width, height, entrance_x, origin=origin, mirrored=mirrored, room_id=room_id)
     if women:
-        extra = bank // STALL_PITCH
-        first = bank - extra * STALL_PITCH
-        room.stall_bank("north", first, extra + 3, lines=lines)
-        room.closet("north", bank + 3 * STALL_PITCH)
-        return room, first
+        room.queue_spacing = WOMEN_QUEUE_SPACING
+        room.closet("north", 0)
+        room.stall_bank("north", STALL_PITCH, width // STALL_PITCH - 1, lines=lines)
+        return room, STALL_PITCH
     room.stall_bank("north", bank, 3, lines=lines)
     room.closet("north", bank + 3 * STALL_PITCH)
     room.windows_between(0, bank)
@@ -621,7 +640,10 @@ def _v4() -> LayoutPrototype:
     )
 
 
-V5_HEIGHT = STALL_ZONE + QUEUE_ZONE + PASSAGE + SCREEN_THICKNESS + SCREEN_GAP
+# M1b.1: 9 m deep, as deep as a classroom; the passage below the lines
+# (where the ways up to them cross the way out) has the rest: 1.46 m.
+V5_HEIGHT = 9 * PX_PER_M
+assert V5_HEIGHT >= STALL_ZONE + QUEUE_ZONE + PASSAGE + SCREEN_THICKNESS + SCREEN_GAP
 
 
 def v5_room(
@@ -638,7 +660,7 @@ def v5_room(
     # V4 with a short screen wall in front of the entrance: from the
     # hallway, and on stepping in, the player sees a wall; turning right
     # round its end shows the room. The sink is in the entry against the
-    # screen; the accessible urinal is just past the screen, beside it.
+    # screen (M1b.1: the women's is behind it, facing the stalls); the accessible urinal is just past the screen, beside it.
     # The screen wall runs from the left wall and stops at 2.4 m, short of
     # the ceiling (R1d-1.2): a fixture that blocks like a wall.
     height = V5_HEIGHT
@@ -650,12 +672,22 @@ def v5_room(
         room.entrance_x + ENTRANCE_WIDTH + DOOR_SIGHT_MARGIN - DOOR_MARGIN,
     )
     screen_top = height - SCREEN_GAP - SCREEN_THICKNESS
-    screen_end = bank + STALL_PITCH // 2 - PLAYER_SIZE // 2
+    screen_end = WOMEN_SCREEN_LENGTH if women else bank + STALL_PITCH // 2 - PLAYER_SIZE // 2
     room.fixtures.append(
         Fixture("screen_wall", room.rect(0, screen_top, screen_end, SCREEN_THICKNESS), "Screen wall")
     )
-    room.sink("west", height - SCREEN_GAP)
-    if not women:
+    if women:
+        # M1b.1: behind the screen wall, against it, facing the stalls.
+        room.sink(
+            "south",
+            0,
+            v=height - screen_top,
+            basins=WOMEN_SINK_BASINS,
+            pitch=WOMEN_BASIN_PITCH,
+        )
+        assert WOMEN_SINK_BASINS * WOMEN_BASIN_PITCH + 4 <= screen_end
+    else:
+        room.sink("west", height - SCREEN_GAP)
         accessible = screen_top - 4 - RAIL[0] - 10 - ACCESSIBLE_URINAL[0] // 2
         room.accessible_urinal("west", accessible)
         room.urinal_run("west", 0, accessible - ACCESSIBLE_PITCH // 2)

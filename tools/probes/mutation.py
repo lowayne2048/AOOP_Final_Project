@@ -5,11 +5,13 @@ import shutil, subprocess, filecmp
 from pathlib import Path
 import tempfile
 S = Path(tempfile.mkdtemp(prefix="mutate-"))
-T = ["tests/test_floor_plan.py", "tests/test_fp_view.py"]
+T = ["tests/test_floor_plan.py", "tests/test_layout_prototypes.py"]
 cases = [
- ("fp_renderer.py", "            if all(depth < 1.0 for _, depth in corners):", "            if all(depth < 300.0 for _, depth in corners):"),
- ("fp_renderer.py", "        spread = tan(radians(camera.fov_deg) / 2) * 1.05", "        spread = 0.3"),
- ("fp_renderer.py", "        margin = CULL_CELL / 2", "        margin = 0"),
+ ("floor_plan.py", "SKY_GAP = 2", "SKY_GAP = 0"),
+ ("render_geometry.py", "    for fixture in data.overhead:  # M1b.1", "    for fixture in ():  # M1b.1"),
+ ("floor_plan.py", "        self.overhead.append(Fixture(\"door_header\", rect))\n", "        pass\n"),
+ ("map_data.py", "    \"door_header\": (120, 125),", "    \"door_header\": (145, 150),"),
+ ("floor_plan.py", "            overhead=tuple(self.overhead),\n", ""),
 ]
 for path, old, new in cases:
     src = Path(path); bak = S / (src.name + ".bak")

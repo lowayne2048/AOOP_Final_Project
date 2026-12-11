@@ -69,6 +69,13 @@ FIXTURE_COLORS: dict[str, Color] = {
     "stair_landing": (190, 194, 198),
     "stair_down": (60, 62, 66),
     **{f"stair_{step}": (200, 202, 204) for step in range(1, 13)},
+    # M1b.1: a classroom window: the wall under and over it, the frame.
+    "window_sill": (196, 204, 212),
+    "window_lintel": (196, 204, 212),
+    "window_mullion": (168, 174, 182),
+    "window_transom": (168, 174, 182),
+    "door_header": (150, 156, 164),
+    "door_mullion": (168, 174, 182),
 }
 FIXTURE_COLOR = (225, 228, 232)
 # R1d-1: daylight through a window is not darkened by distance or angle.
@@ -155,24 +162,52 @@ class FirstPersonRenderer:
 
         # Fixtures, partitions and doors in front of the wall in each
         # column, far ones first.
+        # M1b.1: as _heights, _color, _at_edge, _shade and _fill_column do,
+        # with each face's own numbers worked out once (a classroom seen
+        # through its windows is thousands of pieces).
+        solid_depth = projection.depth
         pieces = []
-        for segment in raised:
-            for column, depth, along in face_columns(camera, segment):
-                if depth < projection.depth[column]:
-                    pieces.append((depth, column, along, segment))
-        pieces.sort(key=lambda piece: piece[0], reverse=True)
-        for depth, column, along, segment in pieces:
+        faces = []
+        for number, segment in enumerate(raised):
             low, high = _heights(segment)
-            top = horizon - (high - FP_EYE_HEIGHT) * focal / depth
-            bottom = horizon - (low - FP_EYE_HEIGHT) * focal / depth
-            base = _color(segment)
-            edge = _at_edge(segment, along, depth, focal)
-            if segment.fixture in LIT_FIXTURES:
+            faces.append(
+                (
+                    (high - FP_EYE_HEIGHT) * focal,
+                    (low - FP_EYE_HEIGHT) * focal,
+                    _color(segment),
+                    segment.fixture in LIT_FIXTURES,
+                    segment.a[1] == segment.b[1],
+                    segment.length,
+                )
+            )
+            for column, depth, along in face_columns(camera, segment):
+                if depth < solid_depth[column]:
+                    pieces.append((depth, column, along, number))
+        pieces.sort(key=lambda piece: piece[0], reverse=True)
+        fill = view.fill
+        for depth, column, along, number in pieces:
+            high, low, base, lit, cross, length = faces[number]
+            top_row = max(0, int(horizon - high / depth))
+            bottom_row = min(height, int(horizon - low / depth) + 1)
+            if bottom_row <= top_row:
+                continue
+            columns_per_px = focal / depth
+            edge = (
+                along * columns_per_px < EDGE_COLUMNS
+                or (length - along) * columns_per_px < EDGE_COLUMNS
+            )
+            if lit:
                 factor = EDGE_SHADE if edge else 1.0
-                color = (int(base[0] * factor), int(base[1] * factor), int(base[2] * factor))
             else:
-                color = _shade(base, segment, depth, edge)
-            _fill_column(view, column, top, bottom, height, color)
+                factor = 1.0 - (1.0 - FAR_SHADE) * min(1.0, depth / FAR_DEPTH)
+                if cross:
+                    factor *= CROSS_SHADE
+                if edge:
+                    factor *= EDGE_SHADE
+            fill(
+                (int(base[0] * factor), int(base[1] * factor), int(base[2] * factor)),
+                (column, top_row, 1, bottom_row - top_row),
+            )
 
         pygame.transform.scale(view, target.get_size(), target)
         self.last_draw_ms = (perf_counter() - started) * 1000

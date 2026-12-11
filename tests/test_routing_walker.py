@@ -297,8 +297,9 @@ def test_stopped_at_a_wall_without_looking_for_a_way_it_stays_there(monkeypatch)
 
 # In the way in, beside the end of the wall along the bottom, lying across
 # (turned walking down to get round someone): up and to the right the wall's
-# corner is in the way of a body lying either way.
-_BY_THE_DOORWAY = (343.21, 521.17)
+# corner is in the way of a body lying either way. (M1b.1: the entrance is
+# 5 px further left than it was, and so is all here.)
+_BY_THE_DOORWAY = (338.21, 521.17)
 
 
 def _in_the_doorway(room: _Room, route) -> RoutingWalker:
@@ -317,17 +318,17 @@ def test_a_way_round_a_wall_that_first_steps_back_is_walked_from_its_start(going
     # passed; it walked into the corner again and again, for good. Going
     # round someone into the wall, it gives that up for the way found too.
     room = _Room()
-    walker = _in_the_doorway(room, [(366, 502), (386, 500)])
+    walker = _in_the_doorway(room, [(361, 502), (381, 500)])
     if going_round:
-        walker.detour[:] = [(350.0, 521.0)]
+        walker.detour[:] = [(345.0, 521.0)]
     assert room.run(walker, 3.0)
     assert walker.wall_stops <= 2
 
 
 def test_stopped_by_a_wall_it_takes_nothing_on_its_route_as_passed() -> None:
     room = _Room()
-    into_the_corner = (350.0, 521.0)
-    walker = _in_the_doorway(room, [into_the_corner, (300, 521)])
+    into_the_corner = (345.0, 521.0)
+    walker = _in_the_doorway(room, [into_the_corner, (295, 521)])
     walker._retry_s = 0.5
     for _ in range(3):
         walker.walk(FRAME, room.bodies())

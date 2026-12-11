@@ -16,6 +16,7 @@ from floor_plan import (
     CLASSROOM_DOOR_INSET,
     COLUMNS,
     HALLWAY_WIDTH,
+    SKY_GAP,
     PARAPET,
     PLAYER_SEAT,
     ROWS,
@@ -59,11 +60,25 @@ def _fixtures(plan: FloorPlan, kind: str, room: RectData | None = None):
     ]
 
 
-def _hallway_wall_gaps(plan: FloorPlan) -> list[tuple[int, int]]:
-    """(x, width) of each opening in the hallway wall, left to right."""
-    top = plan.classrooms[0][1] + plan.classrooms[0][3]
+def _wall_gaps(plan: FloorPlan, top: int) -> list[tuple[int, int]]:
+    """(x, width) of each gap in the wall whose top is at ``top``, left to
+    right."""
     pieces = sorted((x, x + w) for x, y, w, h in plan.map.walls if y == top and h == 14)
     return [(end, start - end) for (_, end), (start, _) in zip(pieces, pieces[1:])]
+
+
+def _window_gaps(plan: FloorPlan, top: int) -> list[tuple[int, int]]:
+    """M1b.1: the gaps a window fills."""
+    sills = {(f.rect[0], f.rect[2]) for f in plan.map.fixtures if f.kind == "window_sill" and f.rect[1] == top}
+    return [gap for gap in _wall_gaps(plan, top) if gap in sills]
+
+
+def _hallway_wall_gaps(plan: FloorPlan) -> list[tuple[int, int]]:
+    """(x, width) of each doorway in the hallway wall, left to right
+    (M1b.1: not the windows)."""
+    top = plan.classrooms[0][1] + plan.classrooms[0][3]
+    windows = set(_window_gaps(plan, top))
+    return [gap for gap in _wall_gaps(plan, top) if gap not in windows]
 
 
 # --- The floor ----------------------------------------------------------------------
@@ -101,8 +116,8 @@ def test_the_hallway_is_3_m_wide_with_a_parapet_and_sky_beyond(plan) -> None:
     assert FP_FIXTURE_HEIGHTS["parapet"] == (0, 1.3 * PX_PER_M)
     bounds = pygame.Rect(plan.map.walkable_bounds)
     assert bounds.bottom == parapet.rect[1] + parapet.rect[3]
-    (sky,) = plan.map.sky
-    assert sky[1] == bounds.bottom and sky[2] == bounds.width
+    sky = plan.map.sky[0]
+    assert sky[1] == bounds.bottom + SKY_GAP and sky[2] == bounds.width
     assert plan.map.ceiling_height == CEILING == 3.2 * PX_PER_M
 
 
@@ -127,14 +142,16 @@ def test_the_womens_restroom_is_v5_left_for_right_with_stalls_for_urinals(plan) 
     women_stalls = [s for s in plan.map.stalls if s.restroom_id == "womens"]
     men_stalls = [s for s in plan.map.stalls if s.restroom_id == "mens"]
     assert (len(men_stalls), len(women_stalls)) == (3, 5)
-    # Left for right: the screen wall, the sink, the entrance and the tool
-    # closet stand as far from the right wall as the men's do from the left.
-    for kind in ("screen_wall", "sink", "closet_door"):
+    # Left for right: the entrance stands as far from the right wall as the
+    # men's does from the left, the screen wall begins at it. (M1b.1: the
+    # women's screen wall is longer, their sink behind it, the closet over
+    # it: test_the_womens_sink_is_behind_the_screen_wall.)
+    for kind in ("screen_wall",):
         (man,) = _fixtures(plan, kind, mens)
         (woman,) = _fixtures(plan, kind, womens)
         from_left = man.rect[0] - mens[0]
         from_right = womens[0] + womens[2] - (woman.rect[0] + woman.rect[2])
-        assert (from_left, man.rect[1:]) == (from_right, woman.rect[1:])
+        assert (from_left, man.rect[1], man.rect[3]) == (from_right, woman.rect[1], woman.rect[3])
     gaps = _hallway_wall_gaps(plan)
     men_door = next(g for g in gaps if mens[0] < g[0] < mens[0] + mens[2])
     women_door = next(g for g in gaps if womens[0] < g[0] < womens[0] + womens[2])
@@ -143,12 +160,202 @@ def test_the_womens_restroom_is_v5_left_for_right_with_stalls_for_urinals(plan) 
     assert {s.hinge_side for s in women_stalls} == {"end"}
 
 
+def test_a_restroom_is_as_deep_as_a_classroom_and_six_stalls_wide(plan) -> None:
+    # M1b.1: the user's sizes. The women's: five stalls and the closet.
+    from layout_prototypes import STALL_PITCH
+
+    for room in plan.restrooms:
+        assert room[3] == plan.classrooms[0][3] == 9 * PX_PER_M
+        assert room[1] == plan.classrooms[0][1]
+        assert room[2] == 6 * STALL_PITCH
+    mens, womens = plan.restrooms
+    assert len(_fixtures(plan, "closet_door", womens)) == 1
+    # Nothing solid is left above them.
+    assert not any(
+        pygame.Rect(wall).colliderect(pygame.Rect(room).move(0, -14))
+        and wall[1] + wall[3] > room[1] - 14
+        and wall[3] > 14
+        and wall[2] == room[2]
+        for wall in plan.map.walls
+        for room in plan.restrooms
+    )
+
+
+def test_the_womens_sink_is_behind_the_screen_wall(plan) -> None:
+    # M1b.1: against the back of the 2.4 m screen wall (3.2 m long, the
+    # men's is 2.8 m), facing the stalls, with a mirror and four faucets;
+    # the tool closet in the corner over it (the far right of the floor),
+    # so no line stands over most of it; the lines that still do stand
+    # closer, so a full one is well clear of anyone washing.
+    from layout_prototypes import SINK_USE_DEPTH
+
+    mens, womens = plan.restrooms
+    (screen,) = _fixtures(plan, "screen_wall", womens)
+    (sink,) = _fixtures(plan, "sink", womens)
+    (mirror,) = _fixtures(plan, "mirror", womens)
+    sink, screen, mirror = pygame.Rect(sink.rect), pygame.Rect(screen.rect), pygame.Rect(mirror.rect)
+    assert sink.bottom == screen.top
+    assert screen.left <= sink.left and sink.right <= screen.right
+    assert screen.right == womens[0] + womens[2]  # from the right wall
+    assert (screen.width, sink.width) == (3.2 * PX_PER_M, 152)
+    (men_screen,) = _fixtures(plan, "screen_wall", mens)
+    assert men_screen.rect[2] == 2.8 * PX_PER_M
+    (closet,) = _fixtures(plan, "closet_door", womens)
+    closet = pygame.Rect(closet.rect)
+    assert sink.left < closet.centerx < sink.right
+    assert womens[0] + womens[2] - closet.right < 61 // 2  # in the corner
+    assert mirror.bottom == screen.top and sink.contains(mirror)
+    faucets = _fixtures(plan, "faucet", womens)
+    assert len(faucets) == 4
+    assert all(sink.contains(pygame.Rect(f.rect)) for f in faucets)
+    (men_sink,) = _fixtures(plan, "sink", mens)
+    assert len(_fixtures(plan, "faucet", mens)) == 2
+    assert pygame.Rect(men_sink.rect).top >= screen.bottom  # the men's is in the entry
+    washing = sink.top - SINK_USE_DEPTH
+    for stall in plan.map.stalls:
+        line = stall.queue
+        last = line.place(line.capacity - 1)
+        body = pygame.Rect(0, 0, 24, 24)
+        body.center = last
+        if stall.restroom_id == "womens" and body.left < sink.right and sink.left < body.right:
+            assert washing - body.bottom >= 0.7 * PX_PER_M, stall.stall_id
+    women = [s.queue for s in plan.map.stalls if s.restroom_id == "womens"]
+    men = [s.queue for s in plan.map.stalls if s.restroom_id == "mens"]
+    assert {q.spacing for q in women} == {32} and {q.spacing for q in men} == {40}
+
+
+def test_a_classroom_has_windows_cut_through_both_long_walls(plan) -> None:
+    # M1b.1: holes in the wall, the same both sides (the user's spec): a
+    # 1.0 m sill, a 1.4 m window and a 0.5 m vent, wall from 2.9 m to the
+    # ceiling, 2.7 m wide; three in the outer wall, two in the hallway one
+    # between the doors; the sky outside the outer wall.
+    from floor_plan import WINDOW_WIDTH
+
+    hallway_wall = plan.classrooms[0][1] + plan.classrooms[0][3]
+    outer = _window_gaps(plan, 0)
+    inner = _window_gaps(plan, hallway_wall)
+    assert WINDOW_WIDTH == 2.7 * PX_PER_M
+    doors = _hallway_wall_gaps(plan)
+    for room in plan.classrooms:
+        x, _, width, _ = room
+        mine = [g for g in outer if x <= g[0] < x + width]
+        assert len(mine) == 3 and all(g[1] == WINDOW_WIDTH and g[0] + g[1] <= x + width for g in mine)
+        front, back = sorted(g for g in doors if x <= g[0] < x + width)
+        mine = [g for g in inner if x <= g[0] < x + width]
+        assert len(mine) == 2
+        assert all(front[0] + front[1] < g[0] and g[0] + g[1] < back[0] for g in mine)
+    assert len(outer) == len(_wall_gaps(plan, 0)) == 18  # the only gaps there
+    assert FP_FIXTURE_HEIGHTS["window_sill"] == (0, 1.0 * PX_PER_M)
+    assert FP_FIXTURE_HEIGHTS["window_lintel"] == (2.9 * PX_PER_M, CEILING)
+    top, bottom = FP_FIXTURE_HEIGHTS["window_transom"]
+    assert top <= 2.4 * PX_PER_M <= bottom
+    assert any(sky[1] + sky[3] <= 0 and sky[2] >= plan.map.walkable_bounds[2] for sky in plan.map.sky)
+
+
+def test_a_window_is_seen_through_but_not_walked_through(plan) -> None:
+    from fp_camera import FirstPersonCamera
+
+    game_map = GameMap(plan.map, StallManager(plan.location_id, plan.map.stalls, any_restroom=True))
+    hallway_wall = plan.classrooms[0][1] + plan.classrooms[0][3]
+    gap_x, gap_width = _window_gaps(plan, hallway_wall)[2]
+    middle = gap_x + gap_width // 2
+    # Not walked through.
+    body = pygame.Rect(0, 0, 24, 24)
+    body.midtop = (middle, hallway_wall)
+    assert game_map.blocks(body)
+    # From the hallway, looking in at the middle of the window: past the
+    # wall, at eye height, is the classroom (a far wall), not this wall.
+    eye = FirstPersonCamera((middle, hallway_wall + 14 + 60), -90)
+    view = _view(game_map, eye)
+    shut = _view(GameMap(_shut_windows(plan.map), game_map.stall_manager), eye)
+    assert view != shut
+    # And from inside, the sky through the outer wall.
+    room = plan.classrooms[2]
+    out_x, out_width = _window_gaps(plan, 0)[7]
+    look_out = FirstPersonCamera((out_x + out_width // 2, 120), -90)
+    renderer = FirstPersonRenderer()
+    renderer.draw(pygame.Surface((1280, 720)), game_map, look_out)
+    from fp_renderer import WALL_COLORS
+
+    assert room[0] <= out_x < room[0] + room[2]
+    horizon = int(look_out.horizon_row(180))
+    assert tuple(renderer.view.get_at((140, horizon)))[:3] == WALL_COLORS["sky"]
+
+
+def test_a_classroom_door_is_as_high_as_the_windows_with_a_vent_over_it(plan) -> None:
+    # M1b.1 (the user): 2.4 m, as the windows' top; a thicker frame over it
+    # and a vent as the windows', all over the way through.
+    hallway_wall = plan.classrooms[0][1] + plan.classrooms[0][3]
+    game_map = GameMap(plan.map, StallManager(plan.location_id, plan.map.stalls, any_restroom=True))
+    doors = [g for g in _hallway_wall_gaps(plan) if any(r[0] <= g[0] < r[0] + r[2] for r in plan.classrooms)]
+    assert len(doors) == 12
+    header_top, _ = FP_FIXTURE_HEIGHTS["door_header"]
+    assert header_top == 2.4 * PX_PER_M == FP_FIXTURE_HEIGHTS["window_transom"][0] + 1
+    assert header_top - FP_FIXTURE_HEIGHTS["door_header"][1] < (
+        FP_FIXTURE_HEIGHTS["window_transom"][0] - FP_FIXTURE_HEIGHTS["window_transom"][1]
+    )  # thicker
+    assert FP_FIXTURE_HEIGHTS["door_mullion"] == (FP_FIXTURE_HEIGHTS["door_header"][1], 2.9 * PX_PER_M)
+    for gap_x, gap_width in doors:
+        kinds = sorted(f.kind for f in plan.map.overhead if gap_x <= f.rect[0] < gap_x + gap_width)
+        assert kinds == ["door_header", "door_mullion", "window_lintel"]
+        body = pygame.Rect(0, 0, 24, 24)
+        body.center = (gap_x + gap_width // 2, hallway_wall + 7)
+        assert not game_map.blocks(body)  # walked through
+    # Seen: from in the classroom, 5 m off, the doorway has a top.
+    from fp_camera import FirstPersonCamera
+    from dataclasses import replace
+
+    gap_x, gap_width = doors[5]
+    eye = FirstPersonCamera((gap_x + gap_width // 2, hallway_wall - 250), 90)
+    open_top = GameMap(replace(plan.map, overhead=()), game_map.stall_manager)
+    assert _view(game_map, eye) != _view(open_top, eye)
+
+
+def test_the_top_of_the_parapet_has_no_spikes(plan) -> None:
+    # M1b.1: the sky stood on the parapet's far face, so that face was drawn
+    # in some columns and not in others: one-column spikes along its top.
+    from fp_camera import FirstPersonCamera
+    from fp_renderer import WALL_COLORS
+
+    game_map = GameMap(plan.map, StallManager(plan.location_id, plan.map.stalls, any_restroom=True))
+    room = plan.classrooms[3]
+    y = room[1] + room[3] + 14 + HALLWAY_WIDTH // 2
+    sky = WALL_COLORS["sky"]
+    for yaw in (150, 130, 30):
+        renderer = FirstPersonRenderer()
+        renderer.draw(pygame.Surface((1280, 720)), game_map, FirstPersonCamera((room[0] + 100, y), yaw))
+        view = renderer.view
+        tops = []
+        for column in range(view.get_width()):
+            rows = [row for row in range(view.get_height()) if tuple(view.get_at((column, row)))[:3] == sky]
+            tops.append(rows[-1] + 1 if rows else None)
+        spikes = [
+            column for column in range(1, len(tops) - 1)
+            if None not in tops[column - 1:column + 2]
+            and tops[column] < tops[column - 1] - 1 and tops[column] < tops[column + 1] - 1
+        ]
+        assert sum(t is not None for t in tops) > 50, yaw
+        assert spikes == [], (yaw, spikes)
+
+
+def _shut_windows(data):
+    """The map with its window gaps walled up again."""
+    from dataclasses import replace
+
+    sills = tuple(f.rect for f in data.fixtures if f.kind == "window_sill")
+    return replace(data, walls=data.walls + sills)
+
+
 def test_a_classroom_has_its_blackboard_desks_and_two_doors(plan) -> None:
     gaps = _hallway_wall_gaps(plan)
     for room in plan.classrooms:
         x, y, width, depth = room
         (board,) = _fixtures(plan, "blackboard", room)
-        assert board.rect[0] == x  # on the left wall
+        # M1b.1: on the right wall (windows on the left, doors on the right
+        # of whoever faces it), the cabinets at the back (left).
+        assert board.rect[0] + board.rect[2] == x + width
+        (cabinet,) = _fixtures(plan, "cabinet", room)
+        assert cabinet.rect[0] == x
         assert len(_fixtures(plan, "desk", room)) == ROWS * COLUMNS
         assert len(_fixtures(plan, "chair", room)) == ROWS * COLUMNS - 1  # the player's
         doors = [gap for gap in gaps if x <= gap[0] < x + width]
@@ -157,14 +364,15 @@ def test_a_classroom_has_its_blackboard_desks_and_two_doors(plan) -> None:
             (x + width - CLASSROOM_DOOR_INSET - CLASSROOM_DOOR, CLASSROOM_DOOR),
         ]
         assert CLASSROOM_DOOR == 1.0 * PX_PER_M
-    # Desks face the blackboard: each seat is behind (right of) its desk.
+    # Desks face the blackboard: each seat is behind (M1b.1: left of) its
+    # desk; rows counted from the front (the right).
     seat = plan.player_seat(4)
     room = plan.classrooms[3]
     assert pygame.Rect(room).collidepoint(seat)
     row, column = PLAYER_SEAT
-    desks = sorted(_fixtures(plan, "desk", room), key=lambda f: (f.rect[0], f.rect[1]))
+    desks = sorted(_fixtures(plan, "desk", room), key=lambda f: (-f.rect[0], f.rect[1]))
     desk = pygame.Rect(desks[row * COLUMNS + column].rect)
-    assert desk.right < seat[0] and desk.top < seat[1] < desk.bottom
+    assert seat[0] < desk.left and desk.top < seat[1] < desk.bottom
 
 
 @pytest.mark.parametrize("floor", FLOORS)
@@ -198,7 +406,7 @@ def test_every_stall_door_can_be_reached_from_the_desk(plan, gender) -> None:
     class_number = 4 if gender == "male" else 3
     room = plan.classrooms[class_number - 1]
     gaps = _hallway_wall_gaps(plan)
-    back_door = [g for g in gaps if room[0] <= g[0] < room[0] + room[2]][-1]
+    back_door = [g for g in gaps if room[0] <= g[0] < room[0] + room[2]][0]  # M1b.1: the left one
     hallway_y = room[1] + room[3] + 14 + HALLWAY_WIDTH // 2
     outside = (back_door[0] + back_door[1] // 2, hallway_y)
     legs = [(plan.player_seat(class_number), outside)]
@@ -232,7 +440,7 @@ def test_the_big_map_starts_at_the_desk_facing_the_blackboard(plan, gender, clas
     assert isinstance(manager.current_scene, FloorScene)
     assert manager.player_location() == plan.location_id
     assert player.rect.center == pytest.approx(plan.player_seat(class_number), abs=1)
-    assert player.yaw_deg == FLOOR_START_YAW_DEG == 180
+    assert player.yaw_deg == FLOOR_START_YAW_DEG == 0  # M1b.1: the board is to the east
     assert player.body == BODIES[gender]
     assert manager.first_person_controls
     # The top-down map follows the player: they are in its middle.
@@ -352,6 +560,7 @@ def test_the_hallway_ceiling_is_3_2_m_and_the_sky_shows_over_the_parapet(plan) -
 def test_a_floor_moved_moves_its_sky_and_keeps_its_ceiling(plan) -> None:
     moved = plan.map.translated(30, 40)
     assert moved.sky == tuple((x + 30, y + 40, w, h) for x, y, w, h in plan.map.sky)
+    assert moved.overhead == tuple(f.translated(30, 40) for f in plan.map.overhead) != ()
     assert moved.ceiling_height == plan.map.ceiling_height
 
 

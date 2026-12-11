@@ -81,8 +81,9 @@ FP_DRAG_MAX_REL_PX = 150
 # M1a: the up and down arrow keys tilt the view this fast (dragging up and
 # down tilts it FP_DRAG_DEG_PER_PX per px, as across turns it).
 FP_PITCH_DEG_S = 90.0
-# M1b: at the start, facing the blackboard (on a classroom's left wall).
-FLOOR_START_YAW_DEG = 180.0
+# M1b: at the start, facing the blackboard (M1b.1: on a classroom's right
+# wall: the windows on the left, the doors on the right).
+FLOOR_START_YAW_DEG = 0.0
 # R1b: the top-down map in a corner of the first-person view.
 FP_MINIMAP_SIZE = (240, 180)
 FP_MINIMAP_MARGIN = 8
