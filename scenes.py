@@ -17,6 +17,7 @@ from render_geometry import cast_ray
 from layout_prototypes import RUN_SPEED as LAYOUT_RUN_SPEED
 from layout_prototypes import BODIES as LAYOUT_BODIES
 from layout_prototypes import WALK_SPEED as LAYOUT_WALK_SPEED
+from layout_prototypes import SPEED_SCALE as LAYOUT_SPEED_SCALE
 from layout_prototypes import LayoutPrototype
 from hud import (
     GameOverAction,
@@ -48,8 +49,10 @@ from map_data import (
 from map_renderer import MapRenderer
 from npc import NPC, MaleDelinquentStudent, MaleNormalStudent
 from npc_walker import STILL_SPEED
+from restroom_layout import TailJoinLayout
 from restroom_traffic import RestroomTraffic
 from scenarios import Scenario, ScenarioRun
+from tail_join_traffic import TailJoinTraffic
 from traffic_settings import traffic_settings
 from player import Player
 from stall import Availability, DoorState, LockState, ResultCode, Stall
@@ -609,18 +612,32 @@ class SceneManager:
     def _start_traffic_for(self, restroom_map: MapData, *, populate: bool = True) -> None:
         """The NPC traffic of one restroom; ``populate`` False (07T-2b, a
         scenario without background traffic) leaves its stalls empty."""
-        # Drawn first, so a layout prototype (no NPCs) leaves the other
-        # restrooms' random numbers as they were.
+        # Drawn first, so a layout prototype leaves the other restrooms'
+        # random numbers as they were.
         seed = self.rng.randrange(2**32)
-        if self.is_layout_room(restroom_map.stalls[0].restroom_id):
+        layout_room = self.is_layout_room(restroom_map.stalls[0].restroom_id)
+        if layout_room and not isinstance(restroom_map.npc_layout, TailJoinLayout):
+            # V1-V4: no NPCs.
             return
         stall_manager = self._stall_manager_for(restroom_map)
-        traffic = RestroomTraffic(
-            stall_manager,
-            Random(seed),
-            traffic_settings(stall_manager.restroom_id),
-            layout=restroom_map.npc_layout,
-        )
+        if layout_room:
+            # R1d-3b: V5 runs NPCs of its own (people's bodies, real speeds
+            # sped up with the game's time).
+            traffic: RestroomTraffic = TailJoinTraffic(
+                stall_manager,
+                Random(seed),
+                traffic_settings(stall_manager.restroom_id),
+                layout=restroom_map.npc_layout,
+                bodies=LAYOUT_BODIES,
+                speed_scale=LAYOUT_SPEED_SCALE,
+            )
+        else:
+            traffic = RestroomTraffic(
+                stall_manager,
+                Random(seed),
+                traffic_settings(stall_manager.restroom_id),
+                layout=restroom_map.npc_layout,
+            )
         if populate:
             traffic.populate_initial()
         self.traffic[stall_manager.restroom_id] = traffic

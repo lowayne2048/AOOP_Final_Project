@@ -27,7 +27,7 @@ import pygame
 from fp_camera import FP_FOV_CHOICES, FP_HORIZON_CHOICES
 from map_data import is_hallway
 from npc_trip import TripPhase
-from restroom_layout import RestroomLayout
+from restroom_layout import NpcLayout
 from stall_queue import PLAYER
 
 if TYPE_CHECKING:
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 FRAME_S = 1 / 60
 
 
-def _npc_layout(scene: object) -> RestroomLayout | None:
+def _npc_layout(scene: object) -> NpcLayout | None:
     """The ways NPCs take in the restroom ``scene`` shows (R1d-2), if any."""
     game_map = getattr(scene, "game_map", None)
     return None if game_map is None else game_map.data.npc_layout
@@ -172,7 +172,7 @@ class DebugTools:
         if location is not None and hasattr(scene, "view_offset"):
             offset = pygame.Vector2(scene.view_offset())
             # R1d-1: a layout prototype has no NPC lanes (R1d-2: its map has
-            # no npc_layout).
+            # no npc_layout), but for V5 (R1d-3b: its own kind of ways).
             ways = None if is_hallway(location) else _npc_layout(scene)
             if ways is not None:
                 self._draw_lanes(surface, ways, offset)
@@ -181,12 +181,14 @@ class DebugTools:
         self._draw_panel(surface, manager, location)
 
     def _draw_lanes(
-        self, surface: pygame.Surface, ways: RestroomLayout, offset: pygame.Vector2
+        self, surface: pygame.Surface, ways: NpcLayout, offset: pygame.Vector2
     ) -> None:
-        for lane in (ways.up_lane, ways.down_lane):
-            pygame.draw.line(
-                surface, _LANE, lane.end + offset, lane.start + offset, 1
-            )
+        for points in ways.polylines():
+            drawn = [pygame.Vector2(point) + offset for point in points]
+            if len(drawn) == 2:
+                pygame.draw.line(surface, _LANE, drawn[0], drawn[1], 1)
+            else:
+                pygame.draw.lines(surface, _LANE, False, drawn, 1)
 
     def _draw_lines(
         self,

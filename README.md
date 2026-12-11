@@ -142,7 +142,7 @@ python main.py --seed 3 --speed 4   # 從 4 倍速開始（會自動開啟開發
 python main.py --list-scenarios     # 列出固定情境（07T-2b）
 python main.py --scenario between-aisles --speed 2   # 從固定情境開始（會自動開啟開發工具）
 python main.py --list-layouts       # 列出男廁布局原型（R1d）
-python main.py --layout V4          # 站在 2F 男廁布局原型的入口（第一人稱、沒有 NPC、便意凍結；會自動開啟開發工具）
+python main.py --layout V4          # 站在 2F 男廁布局原型的入口（第一人稱、便意凍結；會自動開啟開發工具；只有 V5 有 NPC，第一人稱還看不到 NPC，按 7 切回俯視或看小地圖）
 python main.py --help               # 列出所有選項
 ```
 
@@ -187,7 +187,8 @@ python main.py --help               # 列出所有選項
 | `scenes.py` | 場景管理（開始、走廊、廁所）與遊戲狀態 |
 | `map_data.py`、`game_map.py`、`map_renderer.py`、`camera.py` | 地圖資料、碰撞、繪圖、走廊鏡頭 |
 | `render_geometry.py`、`fp_camera.py`、`fp_renderer.py` | 第一人稱原型：牆段與射線、相機與投影、廁所第一人稱畫面 |
-| `restroom_layout.py` | NPC 在廁所走與排的幾何（隊伍、走道、出入口），地圖座標、方向跟著設施、可平移 |
+| `restroom_layout.py` | NPC 在廁所走與排的幾何（隊伍、走道、出入口），地圖座標、方向跟著設施、可平移；V5 的「從隊尾排隊」路線 |
+| `tail_join_traffic.py` | V5 的 NPC 人流（照動線圖：觀察點選隔間、從隊尾排隊、從隊伍之間出去） |
 | `layout_prototypes.py` | 男廁布局原型 V1～V5（說明見 `docs/R1D_LAYOUTS.md`） |
 | `player.py`、`body_shape.py`、`urgency.py`、`hud.py`、`game_session.py` | 玩家移動與推門、玩家與 NPC 共用的身體方向規則、便意系統、介面、角色與每局紀錄 |
 | `stall.py`、`stall_door.py`、`stall_manager.py`、`stall_queue.py` | 隔間狀態、會旋轉的門、隔間管理、排隊 |

@@ -45,18 +45,19 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 | `map_data.py` | 所有座標常數：走廊、教室門、廁所、隔間、樓梯、NPC 走道與排隊位置；樓層與位置 ID（`hallway_id`、`restroom_id`、`floor_of`） |
 | `game_map.py`、`map_renderer.py`、`camera.py` | 地圖碰撞、繪圖、走廊鏡頭 |
 | `render_geometry.py`、`fp_camera.py`、`fp_renderer.py` | 第一人稱原型（R 系列，見 `docs/FPV_R0_EVALUATION.md`）：牆段（`GameMap.render_segments()`，含門板實際角度）、單條射線 `cast_ray`；相機與每欄深度緩衝投影 `project`；廁所第一人稱畫面（`--debug` 數字鍵 7；8／9 試視角與水平線）。朝向是 `Player.yaw_deg`（-90 朝北），第一人稱時 `Player.update(facing_deg=...)` 依視角移動（朝北時與地圖方向完全相同）；轉向用左鍵拖曳（`SceneManager.handle_event`）與方向鍵（`turn_view`，`game.py` 每幀以真實時間呼叫）；進廁所時朝向設為 `Door.arrival_yaw_deg`。WSLg 無法鎖定滑鼠，不要用 `set_grab` |
-| `restroom_layout.py` | R1d-2：NPC 在廁所走與排的幾何，全部用地圖座標、方向跟著設施（不建場景專屬座標框，將來合成大地圖）：`QueueLine`（隊首、方向、旁邊、隔間前緣；放在 `StallConfig.queue`，`StallQueue` 依它算站位）、`Lane`、`RestroomLayout`（`MapData.npc_layout`：走道、入口、出口）；方向只能是軸向單位向量，投影 `along`／`across`／`depth` 不帶原點、`compose`／`point`／`level_with` 反算回地圖座標（只換號或換軸，浮點精確）；都有 `translated`，`MapData` 整張也有（R1d-2b，門的 `spawn`、樓梯的 `arrival` 不動）。`RestroomTraffic(layout=...)` 讀它（`self._ways`）。正式廁所由 `map_data` 常數建出；原型與非廁所地圖是 None |
-| `layout_prototypes.py` | R1d 男廁布局原型 V1～V5（`docs/R1D_LAYOUTS.md`）：尺寸常數放在這個檔案（原型的例外，正式採用後才搬進 `map_data.py`），每個布局放在現有廁所範圍內，多出來的部分是實心牆。`SceneManager(layout=...)` 只替換該實例的 2F 男廁，不建立它的 NPC 交通（先抽亂數種子再跳過，其他廁所的 RNG 不變），開局直接站在入口，在原型裡玩家走路 70、跑步 250 px/s；`main.py --layout`。隔間的隔板與前板放在 `MapData.partitions`（正式廁所也是，隔板前端底下的金屬腳是 `partition_foot` 設備）：`GameMap.walls` 合併牆與隔板，碰撞不分；第一人稱只把牆與出口當成到天花板的面，隔板、門、設備在牆前方由遠到近畫，高度見 `FP_PARTITION_HEIGHTS`、`FP_FIXTURE_HEIGHTS` |
+| `restroom_layout.py` | R1d-2：NPC 在廁所走與排的幾何，全部用地圖座標、方向跟著設施（不建場景專屬座標框，將來合成大地圖）：`QueueLine`（隊首、方向、旁邊、隔間前緣；放在 `StallConfig.queue`，`StallQueue` 依它算站位）、`Lane`、`RestroomLayout`（`MapData.npc_layout`：走道、入口、出口）、`TailJoinLayout`（R1d-3b，V5：從隊尾排隊的布局，進來的路到觀察點、`in_lane`、`out_lane`、每間的 `exit_gaps`）；方向只能是軸向單位向量，投影 `along`／`across`／`depth` 不帶原點、`compose`／`point`／`level_with` 反算回地圖座標（只換號或換軸，浮點精確）；都有 `translated`，`MapData` 整張也有（R1d-2b，門的 `spawn`、樓梯的 `arrival` 不動）。`RestroomTraffic(layout=...)` 讀它（`self._ways`）。正式廁所由 `map_data` 常數建出；V5 由 `layout_prototypes` 建出；V1～V4 與非廁所地圖是 None |
+| `layout_prototypes.py` | R1d 男廁布局原型 V1～V5（`docs/R1D_LAYOUTS.md`）：尺寸常數放在這個檔案（原型的例外，正式採用後才搬進 `map_data.py`），每個布局放在現有廁所範圍內，多出來的部分是實心牆。`SceneManager(layout=...)` 只替換該實例的 2F 男廁；V1～V4 不建立它的 NPC 交通，V5 建立 `TailJoinTraffic`（R1d-3b；都先抽亂數種子，其他廁所的 RNG 不變），開局直接站在入口，在原型裡時間加速 `TIME_SCALE = 2`：玩家走路 140、跑步 500 px/s，NPC 依 `NPC.WALK_SPEED_M_S` 乘 `SPEED_SCALE`（120～160 px/s）；`main.py --layout`。隔間的隔板與前板放在 `MapData.partitions`（正式廁所也是，隔板前端底下的金屬腳是 `partition_foot` 設備）：`GameMap.walls` 合併牆與隔板，碰撞不分；第一人稱只把牆與出口當成到天花板的面，隔板、門、設備在牆前方由遠到近畫，高度見 `FP_PARTITION_HEIGHTS`、`FP_FIXTURE_HEIGHTS` |
 | `player.py`、`body_shape.py` | 玩家移動、推門、被 NPC 擋（`obstacles`）；原型裡的人形身體（`set_body`、`turn_body`，R1d-1.4，正式遊戲是 24 px 正方形）。`body_shape` 是玩家與 NPC 共用的身體方向規則（R1d-3a） |
 | `collision.py` | `Bodies`：每幀建一次的角色碰撞快照（`blocker`、`ahead`、`path_clear`、`is_free`、`velocity_of`、`walker_of`） |
 | `npc.py`、`gender.py`、`behavior.py` | NPC → MaleNPC/FemaleNPC → 個性（Normal、Delinquent、Loner）；隔間內行為（一般、抽菸、吃東西）；台詞。R1d-3a：原型裡 NPC 可有人形身體（`set_body`，`rect` 依方向，`NPCWalker` 走路時轉向；`collision` 的 `ahead`、`path_clear` 依身體形狀），正式遊戲 `body` 是 None |
 | `npc_walker.py` | `NPCWalker`：NPC 移動（走路線、前瞻繞行、讓路、穿過保險、`held_up_by_player`） |
 | `npc_trip.py` | `TripPhase`、`TRANSITIONS`、`NPCTrip`（行程狀態機，`trip.walker` 負責移動）；狀態圖 `docs/diagrams/npc_trip_states.md` |
-| `restroom_traffic.py` | `RestroomTraffic`：出發、選隔間、推門、排隊、使用、離開；每個狀態一個 `_step_*`（`_steps` 對照表） |
+| `restroom_traffic.py` | `RestroomTraffic`：出發、選隔間、推門、排隊、使用、離開；每個狀態一個 `_step_*`（`_steps` 對照表）。「怎麼走」可由子類別覆寫（`_arrive`、`_route_to_line`、`_route_to_door`、`_exit_route`、`_rethink_exit`、`_must_wait_to_cross`，以及 `_walk_speed_range`、`_dress`） |
+| `tail_join_traffic.py` | `TailJoinTraffic(RestroomTraffic)`（R1d-3b）：V5 照使用者動線圖 `docs/art_references/V5動線圖.jpg` 走：繞過擋牆到觀察點才選隔間、沿底部到隊伍那一列往上接隊尾或直走到門口、出隔間沿自己隊伍右側往下、從入口左半邊出去；隊伍依實際站的順序（`StallQueue.swap`）；人形身體與原型速度。07B-3a 的繞隊伍、繞整排在這裡關閉 |
 | `traffic_settings.py` | `TrafficSettings`、各樓層設定、男廁尖峰、`traffic_settings(restroom_id)` |
 | `stall.py`、`stall_door.py`、`stall_manager.py`、`stall_queue.py` | 隔間狀態、旋轉門物理、隔間管理、每間 FIFO 隊伍 |
 | `urgency.py`、`hud.py`、`game_session.py` | 便意、介面、角色與每局紀錄 |
-| `tests/` | pytest，約 920 個測試 |
+| `tests/` | pytest，約 940 個測試 |
 
 ## 實作慣例與陷阱
 
@@ -70,7 +71,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 - 隔間門（07D-1）：推門方向依面板目前角度（`StallDoor.opening_direction`），半開的門可從斜面推開。
 - 測試中若要讓 NPC 被擋住，讓擋路者站在 NPC 的目標點上，或用 `may_detour=False`，否則 NPC 會繞過去。
 - NPC 行程（07B-1）：狀態只用 `trip.enter(phase)` 改變（不在 `TRANSITIONS` 內會丟 `InvalidTransition`），新增狀態要同時改 `TRANSITIONS`、`RestroomTraffic._steps` 與狀態圖。移動狀態（`blocked_by`、`blocked_s`、`passing_through`、`pass_throughs`、`velocity` 等）在 `trip.walker`；`trip.waypoints`、`trip.walk`、`trip.walk_to` 轉給 walker。`Bodies` 只看 walker（`walker_of`）。測試要從中途狀態開始時直接設 `trip._phase`。
-- 走廊與廁所的座標、走道、排隊位置集中在 `map_data.py`，不要在其他檔案寫死數字。廁所裡 NPC 的走道、隊伍、出入口改從 `restroom_layout` 物件讀（`stall.queue_line`、`map.npc_layout`，R1d-2），不要再直接用 `STALL_QUEUE_*`、`RESTROOM_NPC_*` 常數，也不要假設廁所朝哪個方向（R1d-2b 起 `restroom_traffic.py` 也是）。比較位置用投影（`along`、`across`、`depth`）的原始值比，不要先減原點；`tests/test_restroom_translation.py` 檢查平移後 NPC 逐幀相同。
+- 走廊與廁所的座標、走道、排隊位置集中在 `map_data.py`，不要在其他檔案寫死數字。廁所裡 NPC 的走道、隊伍、出入口改從 `restroom_layout` 物件讀（`stall.queue_line`、`map.npc_layout`，R1d-2），不要再直接用 `STALL_QUEUE_*`、`RESTROOM_NPC_*` 常數，也不要假設廁所朝哪個方向（R1d-2b 起 `restroom_traffic.py` 也是）。比較位置用投影（`along`、`across`、`depth`）的原始值比，不要先減原點；`tests/test_restroom_translation.py` 檢查平移後 NPC 逐幀相同（V5 在 `tests/test_tail_join_traffic.py`）。
 - 樓層（07A）：1F～3F，玩家在 2F（`HOME_FLOOR`）出發。2F 沿用無後綴 ID（`"hallway"`、`"mens"`、`"womens"`），其他樓層加後綴（`"mens-3F"`、`"hallway-1F"`）。位置 ID 一律用 `map_data` 的函式產生，不要手寫字串。
 - `_start_npc_traffic` 先建立 2F 的交通，其他樓層在後，以保持 2F 的 RNG 抽取順序。
 - 教室有前後門（07C-1）：`classroom_doors_x(n)` 回傳（前門, 後門），`classroom_door_x(n, toward_x)` 回傳離目的地較近的那扇；玩家從後門出發。

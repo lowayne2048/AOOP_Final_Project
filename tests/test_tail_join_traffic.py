@@ -1,0 +1,408 @@
+"""R1d-3b: V5 runs NPCs (TailJoinTraffic), after the user's flow sketch
+(docs/art_references/V5動線圖.jpg).
+
+In by the right half of the entrance and round the screen wall to the look
+point, where the stalls are first seen and one is picked; along under the
+lines' tails and up a line, to its tail or, the line empty, to the door.
+Out of a stall down beside its own line, along the bottom of the room and
+out by the left half of the entrance.
+"""
+
+from collections import defaultdict
+from random import Random
+
+import pygame
+import pytest
+
+from collision import Bodies
+from game_map import GameMap
+from layout_prototypes import BODIES, LAYOUTS_BY_NAME, SPEED_SCALE
+from map_data import HALLWAY_MAPS, HOME_FLOOR, hallway_id
+from map_renderer import MapRenderer
+from npc import NPC, MaleNormalStudent
+from npc_trip import TripPhase
+from restroom_layout import TailJoinLayout
+from scenes import SceneManager, update_stall_doors
+from stall_queue import PLAYER
+from stall_manager import StallManager
+from tail_join_traffic import TailJoinTraffic
+from traffic_settings import traffic_settings
+
+V5 = LAYOUTS_BY_NAME["V5"]
+ROOM = V5.room_id
+HALLWAY = hallway_id(HOME_FLOOR)
+WAYS: TailJoinLayout = V5.map.npc_layout
+OFFSET = (1000, 700)
+TOLERANCE = 0.01
+FRAME = 1 / 60
+
+
+@pytest.fixture(autouse=True)
+def initialize_pygame() -> None:
+    pygame.init()
+
+
+class _Run:
+    """V5's traffic on its own (no scene), the restroom moved by ``offset``."""
+
+    def __init__(self, seed: int, offset=(0, 0), *, populate: bool = True) -> None:
+        dx, dy = offset
+        self.offset = offset
+        self.map = V5.map.translated(dx, dy)
+        self.stalls = StallManager.from_map_data(self.map)
+        self.traffic = TailJoinTraffic(
+            self.stalls,
+            Random(seed),
+            traffic_settings(ROOM),
+            layout=self.map.npc_layout,
+            bodies=BODIES,
+            speed_scale=SPEED_SCALE,
+        )
+        if populate:
+            self.traffic.populate_initial()
+        self.game_map = GameMap(self.map, self.stalls)
+        self.maps = {ROOM: self.game_map, HALLWAY: GameMap(HALLWAY_MAPS[HOME_FLOOR])}
+
+    def bodies(self) -> Bodies:
+        walkers = {trip.npc: trip.walker for trip in self.traffic.trips}
+        return Bodies(walkers.keys(), None, None, walkers.get, self.maps)
+
+    def step(self) -> None:
+        self.traffic.update(FRAME, bodies=self.bodies())
+        update_stall_doors(
+            self.game_map,
+            FRAME,
+            (self.traffic.restroom_rects(), self.traffic.doors_held_open()),
+        )
+
+    def stall(self, index: int):
+        return list(self.stalls.stalls.values())[index]
+
+    def queue(self, index: int):
+        return self.traffic.queue_for(self.stall(index))
+
+
+def _here(trip) -> tuple[float, float]:
+    return (trip.npc.position.x, trip.npc.position.y)
+
+
+# --- The scene ------------------------------------------------------------------------
+
+
+def test_v5_runs_npcs_of_its_own_and_leaves_the_others_random_numbers() -> None:
+    plain = SceneManager(MapRenderer(), npc_traffic=True, rng_seed=7)
+    plain.start_game("male")
+    manager = SceneManager(MapRenderer(), layout=V5, npc_traffic=True, rng_seed=7)
+    manager.start_game("male")
+    assert isinstance(manager.traffic[ROOM], TailJoinTraffic)
+    assert set(manager.traffic) == set(plain.traffic)
+    for room_id, traffic in manager.traffic.items():
+        if room_id != ROOM:
+            assert traffic._rng.getstate() == plain.traffic[room_id]._rng.getstate()
+
+
+def test_the_debug_overlay_draws_v5s_ways() -> None:
+    from debug_tools import _LANE, DebugTools
+    from map_data import SCREEN_SIZE
+
+    manager = SceneManager(MapRenderer(), layout=V5)
+    manager.start_game("male")
+    surface = pygame.Surface(SCREEN_SIZE)
+    manager.current_scene.render(surface)
+    DebugTools().draw(surface, manager)
+    offset = manager.current_scene.view_offset()
+    x, y = WAYS.in_lane.level_with((450, 0))
+    assert surface.get_at((round(x) + offset[0], round(y) + offset[1]))[:3] == _LANE
+
+
+# --- The ways ---------------------------------------------------------------------------
+
+
+def _walker_at(run: _Run, point) -> object:
+    trip = run.traffic._new_trip()
+    trip.npc.place(ROOM, point)
+    return trip
+
+
+def test_every_way_can_be_walked_by_a_persons_body() -> None:
+    """From the look point to each door and to each place in each line
+    (up the line, or up beside it to cut in), and out from each door: clear
+    of walls, fixtures and partitions all the way, turned to each stretch."""
+    run = _Run(1, populate=False)
+    traffic = run.traffic
+    bodies = run.bodies()
+    look = WAYS.look_point
+
+    def clear(trip, route) -> bool:
+        bodies.include(trip.npc)
+        return bodies.path_clear(trip.npc, [pygame.Vector2(p) for p in [_here(trip), *route]])
+
+    entering = _walker_at(run, WAYS.entry)
+    assert clear(entering, list(WAYS.way_in))
+    for index in range(3):
+        stall, queue = run.stall(index), run.queue(index)
+        trip = _walker_at(run, look)
+        assert clear(trip, traffic._route_to_door(trip, stall)), stall.stall_id
+        foot = traffic._route_to_line(trip, queue, 0)
+        for place in range(queue.capacity):
+            assert clear(trip, [*foot, queue.line.place(place)]), (stall.stall_id, place)
+        # Cutting in: up beside the line, then into the place.
+        line = queue.line
+        beside = line.point(line.along(foot[-1]), line.across(foot[-1]) + line.approach_offset)
+        for place in range(queue.capacity):
+            spot = line.place(place)
+            up = line.point(line.along(spot), line.across(beside))
+            assert clear(trip, [*foot, beside, up, spot]), (stall.stall_id, place)
+        leaving = _walker_at(run, stall.interaction_point)
+        route = traffic._exit_route(leaving)
+        assert route[-1] == WAYS.exit
+        assert clear(leaving, route), stall.stall_id
+
+
+def _samples(points) -> list[pygame.Vector2]:
+    out = []
+    for start, end in zip(points, points[1:]):
+        a, b = pygame.Vector2(start), pygame.Vector2(end)
+        steps = max(1, round(a.distance_to(b)))
+        out += [a.lerp(b, step / steps) for step in range(steps + 1)]
+    return out
+
+
+def test_the_ways_in_and_out_along_the_bottom_never_meet() -> None:
+    """At least a body's width apart all the way (a man's shoulders)."""
+    way_in = [WAYS.entry, *WAYS.way_in, WAYS.in_lane.end]
+    way_out = [WAYS.out_lane.end, WAYS.out_lane.start, WAYS.exit]
+    shoulders = max(across for across, _ in BODIES.values())
+    nearest = min(a.distance_to(b) for a in _samples(way_in) for b in _samples(way_out))
+    assert nearest >= shoulders
+
+
+# --- Behaviour ----------------------------------------------------------------------------
+
+
+def _until(run: _Run, done, seconds: float, each=None) -> bool:
+    for _ in range(round(seconds * 60)):
+        run.step()
+        if each is not None:
+            each()
+        if done():
+            return True
+    return False
+
+
+def test_an_npc_picks_its_stall_only_at_the_look_point(monkeypatch) -> None:
+    run = _Run(2, populate=False)
+    run.traffic.stop_arrivals()
+    picked_at = []
+    original = TailJoinTraffic._head_for_a_stall
+
+    def head_for_a_stall(self, trip, is_reserved):
+        picked_at.append(_here(trip))
+        original(self, trip, is_reserved)
+
+    monkeypatch.setattr(TailJoinTraffic, "_head_for_a_stall", head_for_a_stall)
+    trip = run.traffic.send_in()
+    assert _until(run, lambda: trip.phase is not TripPhase.TO_RESTROOM, 10)
+    assert picked_at[0] == WAYS.look_point
+
+
+def test_joining_a_line_it_comes_up_it_from_the_tail(monkeypatch) -> None:
+    # At the tail (cutting in comes up beside the line: tested above).
+    monkeypatch.setattr(NPC, "decides_to_cut_in", lambda self, rng: False)
+    run = _Run(1, populate=False)
+    traffic = run.traffic
+    traffic.stop_arrivals()
+    for index, waiting in enumerate((2, 3, 3)):
+        traffic.place_in_stall(run.stall(index), 300)
+        traffic.place_in_line(run.stall(index), waiting)
+    queue = run.queue(0)
+    trip = traffic.send_in()
+    nearest_the_door = []
+    assert _until(run, lambda: trip.phase is TripPhase.QUEUED, 10)
+    assert queue.position_of(trip.npc) == 2
+    spot = queue.spot(2)
+    line = queue.line
+
+    def track() -> None:
+        nearest_the_door.append(line.along(_here(trip)))
+
+    assert _until(run, lambda: _here(trip) == spot, 15, track)
+    # Never nearer the door than its own place: it never went round the
+    # front of the line.
+    assert min(nearest_the_door) >= line.along(spot) - 1
+
+
+def test_with_its_line_empty_it_walks_straight_up_it_to_the_door() -> None:
+    run = _Run(3, populate=False)
+    run.traffic.stop_arrivals()
+    trip = run.traffic.send_in()
+    assert _until(run, lambda: trip.phase is TripPhase.TO_STALL, 10)
+    stall = trip.stall
+    line = stall.queue_line
+    column = line.across(stall.interaction_point)
+    tail = line.along(line.place(line.capacity - 1))
+    off_the_column = []
+
+    def track() -> None:
+        here = _here(trip)
+        if trip.phase is TripPhase.TO_STALL and line.along(here) < tail:
+            off_the_column.append(abs(line.across(here) - column))
+
+    assert _until(run, lambda: trip.phase is TripPhase.OPENING_DOOR, 10, track)
+    assert off_the_column and max(off_the_column) <= 1
+
+
+@pytest.mark.parametrize("index", [0, 1, 2])
+def test_out_of_a_stall_it_goes_down_beside_its_own_line(index) -> None:
+    run = _Run(4, populate=False)
+    traffic = run.traffic
+    traffic.stop_arrivals()
+    stall = run.stall(index)
+    trip = traffic.place_in_stall(stall, 0.5)
+    traffic.place_in_line(stall, 3)
+    gap = WAYS.gap_for(stall.stall_id)
+    line = stall.queue_line
+    head, tail = line.place(0), line.place(line.capacity - 1)
+    off_the_gap = []
+
+    def track() -> None:
+        here = _here(trip)
+        if (
+            trip.phase is TripPhase.TO_EXIT
+            and trip.npc.location == ROOM
+            and line.along(head) <= line.along(here) <= line.along(tail)
+        ):
+            off_the_gap.append(abs(gap.offset(here)))
+
+    assert _until(run, lambda: trip.npc.location == HALLWAY, 20, track)
+    assert off_the_gap and max(off_the_gap) <= 1
+
+
+def test_held_up_in_its_line_by_a_later_joiner_ahead_it_lets_them_go_first() -> None:
+    """Joined first but came up the line second: no way past the one ahead,
+    so they swap places in the line (whoever got there first is ahead)."""
+    run = _Run(5, populate=False)
+    traffic = run.traffic
+    traffic.stop_arrivals()
+    stall = run.stall(1)
+    traffic.place_in_stall(stall, 300)
+    queue = run.queue(1)
+    line = queue.line
+    first, second = traffic._new_trip(), traffic._new_trip()
+    for trip, place in ((first, 3.5), (second, 1.5)):
+        queue.join(trip.npc)
+        trip.queue = queue
+        trip.npc.place(ROOM, line.point(line.along(line.place(0)) + place * line.spacing, line.across(line.head)))
+        trip._phase = TripPhase.QUEUED
+    assert _until(
+        run,
+        lambda: _here(second) == queue.spot(0) and _here(first) == queue.spot(1),
+        5,
+    )
+    assert queue.members == (second.npc, first.npc)
+
+
+def test_the_head_waits_while_someone_is_between_it_and_the_door() -> None:
+    run = _Run(6, populate=False)
+    traffic = run.traffic
+    stall = run.stall(0)
+    queue = run.queue(0)
+    head = traffic._new_trip()
+    head.npc.place(ROOM, queue.spot(0))
+    head.stall = stall
+    head.waypoints = [stall.interaction_point]
+    out = _walker_at(run, stall.interaction_point)
+    traffic._bodies = run.bodies()
+    assert traffic._must_wait_to_cross(head)
+    out.npc.place(ROOM, WAYS.gap_for(stall.stall_id).level_with(stall.interaction_point))
+    assert not traffic._must_wait_to_cross(head)
+
+
+# --- Its NPCs -----------------------------------------------------------------------------
+
+
+def test_npc_classes_know_how_fast_people_really_walk() -> None:
+    low, high = NPC.walk_speed_range(SPEED_SCALE)
+    assert (low, high) == pytest.approx((120.0, 160.0))
+    assert MaleNormalStudent.walk_speed_range(1.0) == NPC.WALK_SPEED_M_S
+
+
+def test_v5_npcs_have_persons_bodies_and_real_speeds_sped_up() -> None:
+    run = _Run(7, populate=False)
+    using = [run.traffic.place_in_stall(run.stall(index), 300) for index in range(3)]
+    for trip in using:
+        # At the toilet, facing the door (the stalls are on the top wall).
+        assert trip.npc.rect.size == BODIES["male"]
+    for _ in range(30 * 60):
+        run.step()
+    trips = run.traffic.trips
+    assert len(trips) > len(using)
+    for trip in trips:
+        assert trip.npc.body == BODIES[trip.npc.gender]
+        assert 120 <= trip.npc.walk_speed <= 160
+
+
+def _frames(seed: int, offset, seconds: float):
+    run = _Run(seed, offset)
+    dx, dy = offset
+    frames = []
+    for _ in range(round(seconds * 60)):
+        run.step()
+        frame = []
+        for trip in run.traffic.trips:
+            x, y = _here(trip)
+            if trip.npc.location == ROOM:
+                x, y = x - dx, y - dy
+            queue = trip.queue
+            frame.append(
+                (
+                    trip.npc.name,
+                    trip.npc.location,
+                    trip.phase,
+                    None if trip.stall is None else trip.stall.stall_id,
+                    None if queue is None else queue.position_of(trip.npc),
+                    (x, y),
+                )
+            )
+        frames.append(frame)
+    return frames
+
+
+@pytest.mark.parametrize("seed", [1, 2])
+def test_v5_moved_anywhere_runs_its_npcs_the_same(seed) -> None:
+    here, moved = _frames(seed, (0, 0), 90), _frames(seed, OFFSET, 90)
+    assert len(here) == len(moved)
+    for number, (a, b) in enumerate(zip(here, moved)):
+        assert len(a) == len(b), number
+        for one, other in zip(a, b):
+            assert one[:5] == other[:5], number
+            assert abs(one[5][0] - other[5][0]) <= TOLERANCE, (number, one, other)
+            assert abs(one[5][1] - other[5][1]) <= TOLERANCE, (number, one, other)
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_v5_npcs_never_hold_each_other_up_for_long(seed) -> None:
+    """With nobody else in the way (no player), no NPC is held up by another
+    for 5 s; people come and go, and lock the stalls they use."""
+    run = _Run(seed)
+    held: dict[str, float] = defaultdict(float)
+    longest = 0.0
+    locked = set()
+    gone = 0
+    known = {trip.npc.npc_id for trip in run.traffic.trips}
+    for _ in range(150 * 60):
+        run.step()
+        for trip in run.traffic.trips:
+            walker = trip.walker
+            if walker.blocked_by is not None and walker.blocked_by is not PLAYER:
+                held[trip.npc.npc_id] = walker.blocked_s
+                longest = max(longest, walker.blocked_s)
+        for stall in run.stalls.stalls.values():
+            if stall.lock_state.name == "LOCKED" and stall.occupant is not None:
+                locked.add(id(stall.occupant))
+        ids = {trip.npc.npc_id for trip in run.traffic.trips}
+        gone += len(known - ids)
+        known = ids
+    assert longest < 5.0
+    assert gone >= 5
+    assert len(locked) >= 5

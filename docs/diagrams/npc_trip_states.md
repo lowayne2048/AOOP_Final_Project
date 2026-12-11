@@ -6,7 +6,7 @@
 stateDiagram-v2
     [*] --> TO_RESTROOM: 從教室出發（_set_off）
 
-    TO_RESTROOM --> TO_STALL: 進廁所，有看起來空的／可能空的隔間
+    TO_RESTROOM --> TO_STALL: 進廁所（V5：走到觀察點），有看起來空的／可能空的隔間
     TO_RESTROOM --> QUEUED: 都被佔用，排最短的隊
     TO_RESTROOM --> TO_EXIT: 每條隊都滿，放棄
     TO_RESTROOM --> USING: 開局時已在隔間內（populate_initial）

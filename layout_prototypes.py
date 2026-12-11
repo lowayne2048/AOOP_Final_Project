@@ -51,6 +51,7 @@ from map_data import (
     hallway_id,
     restroom_id,
 )
+from restroom_layout import Lane, QueueLine, TailJoinLayout, queue_line_for
 
 PX_PER_M = 50
 
@@ -60,10 +61,17 @@ FOOTPRINT = (60, 60, 680, 480)
 WALL_THICKNESS = 14
 FOOTPRINT_CENTER_X = FOOTPRINT[0] + FOOTPRINT[2] // 2
 
+# R1d-3b: a break runs faster than real time (the user's choice), so in a
+# prototype people move this many times as fast as they really would.
+TIME_SCALE = 2
+# px/s for every real m/s, the game's time taken into account.
+SPEED_SCALE = PX_PER_M * TIME_SCALE
 # R1d-1.1: the player's speeds in a prototype (px/s): walking 1.4 m/s,
-# running 5 m/s. The rest of the game keeps its own until it is rescaled.
-WALK_SPEED = 70.0
-RUN_SPEED = 250.0
+# running 5 m/s, sped up with the game's time (R1d-3b). NPCs walk at their
+# own real speeds (NPC.WALK_SPEED_M_S) sped up the same. The rest of the
+# game keeps its own until it is rescaled.
+WALK_SPEED = 1.4 * SPEED_SCALE
+RUN_SPEED = 5.0 * SPEED_SCALE
 # R1d-1.4: the player's body in a prototype (across the shoulders, front to
 # back, px), turned to the way they face (Player.set_body): a boy 0.5 x
 # 0.26 m, a girl 0.4 x 0.28 m. The rest of the game keeps the 24 px square.
@@ -99,6 +107,13 @@ STALL_USE_SPOT = (STALL_PITCH // 2, TOILET[1] + max(depth for _, depth in BODIES
 DOOR_AISLE = 50           # 1.0 m between a stall door and its line
 QUEUE_SPACING = 40        # 0.8 m from one person to the next
 QUEUE_CAPACITY = 4
+# R1d-3b: half the width of the strip in front of a stall counted as its
+# line, and how far beside the line someone walks to step into it (half
+# the way to the next line).
+QUEUE_HALF_WIDTH = 20
+QUEUE_APPROACH_OFFSET = 30
+# R1d-3b: half the width of an NPC's way (V5).
+WAY_HALF_WIDTH = 13
 QUEUE_ZONE = DOOR_AISLE + (QUEUE_CAPACITY - 1) * QUEUE_SPACING + PLAYER_SIZE
 
 PASSAGE = 60              # 1.2 m: two people pass each other, just
@@ -231,10 +246,14 @@ class _Room:
         if wall == "north":
             self.window(u + (STALL_PITCH - WINDOW_WIDTH) // 2)
 
-    def stall_bank(self, wall: Literal["north", "east"], u0: int, count: int) -> None:
+    def stall_bank(
+        self, wall: Literal["north", "east"], u0: int, count: int, *, lines: bool = False
+    ) -> None:
         """``count`` stalls side by side against ``wall`` from ``u0``, doors
         facing into the room, hinged at the start end (left or top), each
-        with a straight line of QUEUE_CAPACITY spots out from its door."""
+        with a straight line of QUEUE_CAPACITY spots out from its door
+        (R1d-3b: given to the stalls as their queue lines with ``lines``, for
+        a layout whose NPCs line up there)."""
         room_id = restroom_id("mens", HOME_FLOOR)
         inward = (0, -1) if wall == "north" else (1, 0)
         for index in range(count):
@@ -267,6 +286,7 @@ class _Room:
                     ),
                     toilet_rect=toilet,
                     npc_use_point=self.wall_point(wall, u + STALL_USE_SPOT[0], STALL_USE_SPOT[1]),
+                    queue=self._queue_line(wall, middle) if lines else None,
                 )
             )
             head = STALL_ZONE + DOOR_AISLE + PLAYER_SIZE / 2
@@ -276,6 +296,23 @@ class _Room:
                     for place in range(QUEUE_CAPACITY)
                 )
             )
+
+    def _queue_line(self, wall: Literal["north", "east"], middle: float) -> QueueLine:
+        """R1d-3b: the line out from the door of the stall whose middle is
+        at ``middle``: its places are the design's queue spots."""
+        out = (0, 1) if wall == "north" else (-1, 0)
+        return queue_line_for(
+            self.wall_point(wall, middle, STALL_ZONE + 20),
+            front=self.wall_point(wall, middle, STALL_ZONE),
+            direction=out,
+            side=(1, 0) if wall == "north" else (0, 1),
+            head_distance=DOOR_AISLE + PLAYER_SIZE // 2,
+            spacing=QUEUE_SPACING,
+            capacity=QUEUE_CAPACITY,
+            approach_offset=QUEUE_APPROACH_OFFSET,
+            half_width=QUEUE_HALF_WIDTH,
+            front_thickness=PARTITION,
+        )
 
     def closet(self, wall: Literal["north", "east"], u: int) -> None:
         """A tool closet built like a stall, its door shut for good: a
@@ -380,7 +417,9 @@ class _Room:
 
     # --- the map -------------------------------------------------------------
 
-    def build(self, name: str, description: str) -> LayoutPrototype:
+    def build(
+        self, name: str, description: str, npc_layout: TailJoinLayout | None = None
+    ) -> LayoutPrototype:
         x, y, width, height = FOOTPRINT
         right = self.left + self.width
         bottom = RESTROOM_BOTTOM_WALL_Y
@@ -413,6 +452,7 @@ class _Room:
             stalls=tuple(self.stalls),
             gender=Gender.MALE,
             partitions=tuple(self.partitions),
+            npc_layout=npc_layout,
         )
         return LayoutPrototype(
             name,
@@ -506,7 +546,7 @@ def _v3() -> LayoutPrototype:
     )
 
 
-def _v4_room(height: int) -> tuple[_Room, int]:
+def _v4_room(height: int, *, lines: bool = False) -> tuple[_Room, int]:
     """V4 and V5: urinals down the left wall, then a passage, then three
     stalls and the tool closet along the top wall; the entrance in the
     bottom wall, clear of anyone at the sink at the bottom of the left wall
@@ -518,7 +558,7 @@ def _v4_room(height: int) -> tuple[_Room, int]:
     )
     width = bank + 4 * STALL_PITCH
     room = _Room(width, height, entrance_x)
-    room.stall_bank("north", bank, 3)
+    room.stall_bank("north", bank, 3, lines=lines)
     room.closet("north", bank + 3 * STALL_PITCH)
     room.windows_between(0, bank)
     return room, bank
@@ -544,7 +584,7 @@ def _v5() -> LayoutPrototype:
     # The screen wall runs from the left wall and stops at 2.4 m, short of
     # the ceiling (R1d-1.2): a fixture that blocks like a wall.
     height = STALL_ZONE + QUEUE_ZONE + PASSAGE + SCREEN_THICKNESS + SCREEN_GAP
-    room, bank = _v4_room(height)
+    room, bank = _v4_room(height, lines=True)
     screen_top = height - SCREEN_GAP - SCREEN_THICKNESS
     screen_end = bank + STALL_PITCH // 2 - PLAYER_SIZE // 2
     room.fixtures.append(
@@ -558,6 +598,44 @@ def _v5() -> LayoutPrototype:
         "V5",
         "V4 with a screen wall inside the entrance: turn right round it to "
         "see the room.",
+        _v5_ways(room, screen_end),
+    )
+
+
+def _v5_ways(room: _Room, screen_end: int) -> TailJoinLayout:
+    """R1d-3b: V5's ways for NPCs, after the user's flow sketch
+    (docs/art_references/V5動線圖.jpg). In by the right half of the
+    entrance and along near the hallway wall, round the end of the screen
+    wall to the look point; out down beside one's own line, along nearer
+    the screen wall and by the left half of the entrance. The two ways
+    along the bottom of the room never meet; going up to a line crosses
+    the way out."""
+    foyer_top = room.height - SCREEN_GAP  # just under the screen wall
+    out_v = foyer_top + PLAYER_SIZE
+    in_v = room.height - PLAYER_SIZE - 2
+    quarter = ENTRANCE_WIDTH // 4
+    far = room.width - PLAYER_SIZE
+    look = room.point(screen_end + PLAYER_SIZE, in_v)
+    exit_foot = room.point(room.entrance_x + quarter, out_v)
+    # Out of a stall: down beside its line on the side away from the
+    # entrance, halfway to the next line (the last one: as far beyond it).
+    columns = [config.interaction_point[0] for config in room.stalls]
+    door_y = room.stalls[0].interaction_point[1]
+    out_y = exit_foot[1]
+    gaps = []
+    for index, (config, column) in enumerate(zip(room.stalls, columns)):
+        if index + 1 < len(columns):
+            x = (column + columns[index + 1]) / 2
+        else:
+            x = column + (column - columns[index - 1]) / 2
+        gaps.append((config.stall_id, Lane((x, out_y), (x, door_y), WAY_HALF_WIDTH)))
+    return TailJoinLayout(
+        entry=room.point(room.entrance_x + ENTRANCE_WIDTH - quarter, in_v),
+        exit=room.point(room.entrance_x + quarter, room.height - PLAYER_SIZE // 2),
+        way_in=(look,),
+        in_lane=Lane(look, room.point(far, in_v), WAY_HALF_WIDTH),
+        out_lane=Lane(exit_foot, room.point(far, out_v), WAY_HALF_WIDTH),
+        exit_gaps=tuple(gaps),
     )
 
 

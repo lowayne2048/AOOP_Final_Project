@@ -2,7 +2,7 @@ from dataclasses import dataclass, replace
 from typing import Literal
 
 from gender import Gender
-from restroom_layout import Lane, QueueLine, RestroomLayout, queue_line_for
+from restroom_layout import Lane, NpcLayout, QueueLine, RestroomLayout, queue_line_for
 
 
 RectData = tuple[int, int, int, int]
@@ -137,7 +137,7 @@ class MapData:
     # (FP_PARTITION_HEIGHTS), so the room is seen over and under them.
     partitions: tuple[RectData, ...] = ()
     # R1d-2: where NPCs walk in a restroom (None: no NPCs here).
-    npc_layout: RestroomLayout | None = None
+    npc_layout: NpcLayout | None = None
 
     def translated(self, dx: int, dy: int) -> "MapData":
         """The same map ``dx``, ``dy`` further on (R1d-2b)."""

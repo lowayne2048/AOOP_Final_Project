@@ -46,7 +46,7 @@ from map_data import (
 from npc import NPC
 from npc_trip import NPCTrip, TripPhase
 from npc_walker import EXCUSE_AFTER_S, LOOK_AHEAD, STILL_SPEED
-from restroom_layout import QueueLine, RestroomLayout, dot
+from restroom_layout import NpcLayout, QueueLine, RestroomLayout, dot
 from stall import Availability, DoorState, LockState, ResultCode, Stall
 from stall_manager import StallManager
 from stall_queue import PLAYER, StallQueue
@@ -174,7 +174,7 @@ class RestroomTraffic:
         rng: Random,
         settings: TrafficSettings = DEFAULT_TRAFFIC_SETTINGS,
         *,
-        layout: RestroomLayout | None = None,
+        layout: NpcLayout | None = None,
     ) -> None:
         gender = stall_manager.gender
         if gender is None or gender not in settings.npc_types:
@@ -190,7 +190,8 @@ class RestroomTraffic:
             )
         self._stall_manager = stall_manager
         # R1d-2: where NPCs walk in this restroom (its lanes, entry, exit);
-        # each stall's line is its queue's ``line``.
+        # each stall's line is its queue's ``line``. R1d-3b: a subclass
+        # may take another kind of layout (TailJoinTraffic).
         self._ways = layout
         self._npc_types = settings.npc_types[gender]
         self._rng = rng
@@ -802,10 +803,20 @@ class RestroomTraffic:
     ) -> None:
         if trip.npc.location is None:
             self._step_out_of_classroom(trip)
+        elif trip.npc.location == self.restroom_id:
+            # R1d-3b: in through the way in (``_arrive``); the stalls are
+            # seen at its end. (In the real restrooms nobody is in here yet.)
+            if trip.walk(dt, self._bodies):
+                self._head_for_a_stall(trip, is_reserved)
         elif trip.walk(dt, self._bodies) and self._place_if_free(
             trip, self.restroom_id, self._ways.entry
         ):
-            self._head_for_a_stall(trip, is_reserved)
+            self._arrive(trip, is_reserved)
+
+    def _arrive(self, trip: NPCTrip, is_reserved: StallFilter) -> None:
+        """Just in at the entry: the real restrooms show their stalls from
+        there, so pick one straight away."""
+        self._head_for_a_stall(trip, is_reserved)
 
     def _step_queued(self, trip: NPCTrip, dt: float, is_reserved: StallFilter) -> None:
         self._wait_in_line(trip, dt, is_reserved)
@@ -1004,14 +1015,18 @@ class RestroomTraffic:
             return
         index = queue.join(trip.npc, cut_in=trip.npc.decides_to_cut_in(self._rng))
         trip.queue = queue
-        # Up the lane to just beside the line (below it, or above it when
-        # someone stands where that way leaves the lane), then along it: the
-        # spot itself is walked to from there, wherever it is by then.
+        trip.waypoints = self._route_to_line(trip, queue, index)
+        trip.enter(TripPhase.QUEUED)
+
+    def _route_to_line(self, trip: NPCTrip, queue: StallQueue, index: int) -> list[Point]:
+        """The way to place ``index`` of ``queue``, just joined: up the lane
+        to just beside the line (below it, or above it when someone stands
+        where that way leaves the lane), then along it; the place itself is
+        walked to from there, wherever it is by then."""
         spot = queue.spot(index)
         row = queue.line
         beside = row.point(row.along(spot), self._approach_row(trip, queue, spot))
-        trip.waypoints = [*self._lane_route(trip, beside), beside]
-        trip.enter(TripPhase.QUEUED)
+        return [*self._lane_route(trip, beside), beside]
 
     def _approach_row(self, trip: NPCTrip, queue: StallQueue, spot: Point) -> float:
         """The side to walk along a line to join it at ``spot`` (07B-3a),
@@ -1178,16 +1193,21 @@ class RestroomTraffic:
         player = self._bodies.player_rect_at(self.restroom_id)
         if player is None:
             return False
+        return self._door_front(queue).colliderect(player)
+
+    @staticmethod
+    def _door_front(queue: StallQueue) -> pygame.Rect:
+        """The way from the head of ``queue`` to its stall door: from that
+        place to the doorway, a body wide."""
         row = queue.line
         head = queue.spot(0)
         back = round(row.along(head)) + NPC.SIZE // 2
         doorway = row.along(row.front) - row.front_thickness
         level = round(row.across(head))
-        front = _rect_between(
+        return _rect_between(
             row.point(back, level - NPC.SIZE // 2),
             row.point(doorway, level + NPC.SIZE // 2),
         )
-        return front.colliderect(player)
 
     def _wait_for_player(self, trip: NPCTrip, dt: float) -> None:
         before = trip.waiting_for_player_s
@@ -1450,18 +1470,26 @@ class RestroomTraffic:
     def _new_trip(self) -> NPCTrip:
         npc_type = self._pick_npc_type()
         number = next(self._ids)
-        low, high = self._settings.walk_speed
+        low, high = self._walk_speed_range(npc_type)
         npc = npc_type(
             f"{self.restroom_id}-npc-{number}",
             f"{npc_type.__name__} {number}",
             walk_speed=self._rng.uniform(low, high),
         )
+        self._dress(npc)
         class_number = self._rng.choice(CLASSROOM_CENTERS)[0]
         trip = NPCTrip(npc, class_number)
         self._trips.append(trip)
         if self._bodies is not None:
             self._bodies.include(npc)
         return trip
+
+    def _walk_speed_range(self, npc_type: type[NPC]) -> tuple[float, float]:
+        """How fast (px/s) a new NPC may walk: this floor's setting."""
+        return self._settings.walk_speed
+
+    def _dress(self, npc: NPC) -> None:
+        """Anything a new NPC needs before it sets off (nothing here)."""
 
     def _pick_npc_type(self) -> type[NPC]:
         types = [npc_type for npc_type, _ in self._npc_types]

@@ -110,6 +110,12 @@ class StallQueue:
             self._gap_before = None
         return True
 
+    def swap(self, first: QueueMember, second: QueueMember) -> None:
+        """Swap two members' places (R1d-3b: whoever got to the line first
+        stands ahead, whatever the order they joined it in)."""
+        i, j = self._members.index(first), self._members.index(second)
+        self._members[i], self._members[j] = second, first
+
     @property
     def gap_before(self) -> QueueMember | None:
         """The member a gap is open in front of (07B-3a), or None."""

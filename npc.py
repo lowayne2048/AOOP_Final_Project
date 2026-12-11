@@ -46,6 +46,10 @@ class NPC:
     # a person's body (``set_body``, R1d-3a, the layout prototypes only).
     SIZE = 24
     DEFAULT_WALK_SPEED = 170.0
+    # R1d-3b: how fast people really walk (m/s), each NPC a little
+    # different. The layout prototypes scale it to the game's sped-up time
+    # (``walk_speed_range``); the real game still goes by its floor settings.
+    WALK_SPEED_M_S: ClassVar[tuple[float, float]] = (1.2, 1.6)
 
     def __init__(
         self,
@@ -120,6 +124,13 @@ class NPC:
     @property
     def walk_speed(self) -> float:
         return self._walk_speed
+
+    @classmethod
+    def walk_speed_range(cls, px_s_per_m_s: float) -> tuple[float, float]:
+        """This kind of NPC's walking speeds in px/s, ``px_s_per_m_s`` px/s
+        for every real m/s (scale and the game's time together)."""
+        low, high = cls.WALK_SPEED_M_S
+        return (low * px_s_per_m_s, high * px_s_per_m_s)
 
     @property
     def rect(self) -> pygame.Rect:

@@ -20,7 +20,7 @@ from stall_queue import StallQueue
 
 
 class TripPhase(Enum):
-    TO_RESTROOM = auto()       # walking the hallway to the restroom door
+    TO_RESTROOM = auto()       # walking the hallway to the restroom door (V5: and in, to where the stalls are seen)
     QUEUED = auto()            # in line for a stall (walking to or at a spot)
     TO_STALL = auto()          # walking the aisle to the chosen stall's door
     OPENING_DOOR = auto()      # at the door, waiting for it to swing open

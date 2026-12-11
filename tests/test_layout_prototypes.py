@@ -424,9 +424,11 @@ def test_the_debug_overlay_draws_no_npc_lanes_in_a_layout() -> None:
 
 
 def test_the_player_walks_at_real_speed_only_inside_a_layout() -> None:
+    """Real speeds (1.4 m/s walking, 5 m/s running), sped up twice with the
+    game's time (R1d-3b)."""
     manager, _ = _start(LAYOUTS_BY_NAME["V4"])
     player = manager.player
-    assert (player.speed, player.run_speed) == (WALK_SPEED, RUN_SPEED) == (70.0, 250.0)
+    assert (player.speed, player.run_speed) == (WALK_SPEED, RUN_SPEED) == (140.0, 500.0)
 
     manager.return_to_hallway()
     assert (player.speed, player.run_speed) == (220, 360)

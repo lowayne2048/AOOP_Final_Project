@@ -257,6 +257,10 @@ class RestroomLayout:
         across = (-dy, dx)
         return compose(along, self.exit_direction, dot(self.exit, across), across)
 
+    def polylines(self) -> tuple[tuple[Point, ...], ...]:
+        """The ways, as lines to draw (the debug overlay)."""
+        return ((self.up_lane.end, self.up_lane.start), (self.down_lane.end, self.down_lane.start))
+
     def translated(self, dx: float, dy: float) -> RestroomLayout:
         return RestroomLayout(
             up_lane=self.up_lane.translated(dx, dy),
@@ -268,3 +272,74 @@ class RestroomLayout:
                 _moved(self.exit_span[1], dx, dy),
             ),
         )
+
+
+@dataclass(frozen=True)
+class TailJoinLayout:
+    """The ways NPCs take through a restroom whose lines are joined from
+    their tails (R1d-3b, V5; the user's flow sketch
+    docs/art_references/V5動線圖.jpg): a map's ``npc_layout``.
+
+    NPCs come in at ``entry`` and walk ``way_in`` to its last point, the
+    look point, the first place the stalls can be seen from (a wall hides
+    them before). From there they walk ``in_lane`` (along the tails' side)
+    to the line they join and up it, to their place or, the line empty, to
+    the stall door. Leaving a stall they go down its ``exit_gaps`` lane
+    (beside its own line, between it and the next) to ``out_lane`` and
+    along it to its start, then out at ``exit``. Each gap runs from where
+    it meets ``out_lane`` (its start) in among the lines.
+    """
+
+    entry: Point
+    exit: Point
+    way_in: tuple[Point, ...]
+    in_lane: Lane
+    out_lane: Lane
+    exit_gaps: tuple[tuple[str, Lane], ...]
+
+    def __post_init__(self) -> None:
+        if not self.way_in:
+            raise ValueError("way_in must end at the look point")
+        if not self.exit_gaps:
+            raise ValueError("every stall needs a way out")
+        directions = {gap.direction for _, gap in self.exit_gaps}
+        if len(directions) != 1:
+            raise ValueError("The exit gaps must all run the same way")
+
+    @property
+    def look_point(self) -> Point:
+        return self.way_in[-1]
+
+    def gap_for(self, stall_id: str) -> Lane:
+        for owner, gap in self.exit_gaps:
+            if owner == stall_id:
+                return gap
+        raise KeyError(stall_id)
+
+    def among_the_lines(self, point: Point) -> bool:
+        """Whether ``point`` is in among the lines (beyond ``out_lane``,
+        towards the stall doors), as measured along the gaps."""
+        gap = self.exit_gaps[0][1]
+        return gap.depth(point) > gap.depth(gap.start) + 1
+
+    def polylines(self) -> tuple[tuple[Point, ...], ...]:
+        """The ways, as lines to draw (the debug overlay)."""
+        return (
+            (self.entry, *self.way_in),
+            (self.in_lane.start, self.in_lane.end),
+            (self.out_lane.end, self.out_lane.start, self.exit),
+            *((gap.end, gap.start) for _, gap in self.exit_gaps),
+        )
+
+    def translated(self, dx: float, dy: float) -> TailJoinLayout:
+        return TailJoinLayout(
+            entry=_moved(self.entry, dx, dy),
+            exit=_moved(self.exit, dx, dy),
+            way_in=tuple(_moved(point, dx, dy) for point in self.way_in),
+            in_lane=self.in_lane.translated(dx, dy),
+            out_lane=self.out_lane.translated(dx, dy),
+            exit_gaps=tuple((owner, gap.translated(dx, dy)) for owner, gap in self.exit_gaps),
+        )
+
+
+NpcLayout = RestroomLayout | TailJoinLayout
