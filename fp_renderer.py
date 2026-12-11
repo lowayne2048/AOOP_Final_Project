@@ -20,8 +20,8 @@ from fp_camera import FirstPersonCamera, face_columns, project
 from game_map import GameMap
 from map_data import (
     FP_CEILING_HEIGHT,
-    FP_EYE_HEIGHT,
     FP_FIXTURE_HEIGHTS,
+    FP_FLOOR_HEIGHT,
     FP_PARTITION_HEIGHTS,
 )
 from render_geometry import Segment, door_segments
@@ -66,9 +66,14 @@ FIXTURE_COLORS: dict[str, Color] = {
     "blackboard": (52, 84, 66),
     "cabinet": (184, 176, 160),
     "parapet": (206, 210, 214),
-    "stair_landing": (190, 194, 198),
-    "stair_down": (60, 62, 66),
-    **{f"stair_{step}": (200, 202, 204) for step in range(1, 13)},
+    # M2a: a staircase's steps.
+    # Every other step a little darker, so the steps are told apart.
+    **{f"stair_up_{step}": (206, 208, 210) if step % 2 else (184, 186, 190) for step in range(1, 12)},
+    **{f"stair_down_{step}": (196, 198, 202) if step % 2 else (174, 176, 180) for step in range(1, 12)},
+    "landing_up": (190, 194, 198),
+    "landing_down": (176, 180, 184),
+    "pit_wall": (196, 204, 212),
+    "shaft_wall": (196, 204, 212),
     # M1b.1: a classroom window: the wall under and over it, the frame.
     "window_sill": (196, 204, 212),
     "window_lintel": (196, 204, 212),
@@ -80,6 +85,29 @@ FIXTURE_COLORS: dict[str, Color] = {
 FIXTURE_COLOR = (225, 228, 232)
 # R1d-1: daylight through a window is not darkened by distance or angle.
 LIT_FIXTURES = frozenset({"window"})
+# M2a: drawn as the floor behind them is (the background), so what lies
+# below the floor (the way down a staircase) is hidden as by the floor.
+FLOOR_EDGES = frozenset({"stair_edge"})
+# M2a: faces on a wall's own face, in front of where the wall is (below the
+# floor, a landing's top seen by its far face, a step's side against the
+# wall): drawn as long as they are no further than the wall (FLUSH_DEPTH px
+# over, for rounding); a face nearer than the wall would leave a gap.
+FLUSH_FACES = frozenset(
+    {
+        "pit_wall",
+        "shaft_wall",
+        "landing_up",
+        "landing_down",
+        *(f"stair_{way}_{step}" for way in ("up", "down") for step in range(1, 12)),
+    }
+)
+FLUSH_DEPTH = 0.5
+# M2a: seen from above, steps up are solid down to the landing halfway down
+# (a box's top shows by its far face, which would leave a gap down to what
+# is below the floor; the floor's edge hides what goes below the floor).
+SOLID_FROM_ABOVE = frozenset(
+    {*(f"stair_up_{step}" for step in range(1, 12)), "landing_up"}
+)
 CEILING_TOP, CEILING_HORIZON = (92, 98, 106), (150, 156, 164)
 FLOOR_HORIZON, FLOOR_BOTTOM = (118, 124, 120), (172, 178, 172)
 # Faces fade towards this darkness with distance (px): fully lit up close,
@@ -109,9 +137,8 @@ class FirstPersonRenderer:
         self._backgrounds: dict[int, pygame.Surface] = {}
         # How long the last draw took (ms), shown by the debug overlay.
         self.last_draw_ms = 0.0
-        # M1b: the map whose static faces are indexed, and the index.
-        self._indexed: GameMap | None = None
-        self._index: _FaceIndex | None = None
+        # M2a: one per floor, kept (the player goes up and down).
+        self._indexes: dict[int, tuple[GameMap, _FaceIndex]] = {}
 
     def draw(self, target: pygame.Surface, game_map: GameMap, camera: FirstPersonCamera) -> None:
         """The view from ``camera`` (its ``columns`` must match VIEW_SIZE),
@@ -122,12 +149,15 @@ class FirstPersonRenderer:
             raise ValueError("the camera must have one column per view pixel")
         horizon = camera.horizon_row(height)
         focal = camera.focal
-        if self._indexed is not game_map:
-            self._indexed = game_map
-            self._index = _FaceIndex(game_map.static_render_segments)
-        assert self._index is not None
-        solid = self._index.solid
-        raised = self._index.near(camera) + [
+        kept = self._indexes.get(id(game_map))
+        if kept is None or kept[0] is not game_map:
+            if len(self._indexes) >= 8:
+                self._indexes.clear()
+            kept = (game_map, _FaceIndex(game_map.static_render_segments))
+            self._indexes[id(game_map)] = kept
+        index = kept[1]
+        solid = index.solid
+        raised = index.near(camera) + [
             segment
             for segment in door_segments(game_map.stall_manager)
             if segment.kind not in FULL_HEIGHT_KINDS
@@ -142,7 +172,12 @@ class FirstPersonRenderer:
             self._backgrounds[horizon_row] = _background(VIEW_SIZE, horizon_row)
         view.blit(self._backgrounds[horizon_row], (0, 0))
         ceiling = game_map.data.ceiling_height
-        above_eye = (FP_CEILING_HEIGHT if ceiling is None else ceiling) - FP_EYE_HEIGHT
+        # M2a: from wherever the eyes are (up or down a staircase); the walls
+        # still go from the floor to the ceiling (a staircase's go on past
+        # them: pit_wall, shaft_wall).
+        eye = camera.eye_height
+        above_eye = (FP_CEILING_HEIGHT if ceiling is None else ceiling) - eye
+        below_eye = -eye
         for column in range(width):
             index = projection.segment[column]
             if index < 0:
@@ -150,7 +185,7 @@ class FirstPersonRenderer:
             depth = projection.depth[column]
             segment = solid[index]
             top = horizon - above_eye * focal / depth
-            bottom = horizon + FP_EYE_HEIGHT * focal / depth
+            bottom = horizon - below_eye * focal / depth
             if segment.kind in LIT_KINDS:
                 color = WALL_COLORS[segment.kind]
             else:
@@ -170,26 +205,35 @@ class FirstPersonRenderer:
         faces = []
         for number, segment in enumerate(raised):
             low, high = _heights(segment)
+            if eye > high and segment.fixture in SOLID_FROM_ABOVE:
+                low = -FP_FLOOR_HEIGHT / 2
             faces.append(
                 (
-                    (high - FP_EYE_HEIGHT) * focal,
-                    (low - FP_EYE_HEIGHT) * focal,
+                    (high - eye) * focal,
+                    (low - eye) * focal,
                     _color(segment),
                     segment.fixture in LIT_FIXTURES,
                     segment.a[1] == segment.b[1],
                     segment.length,
+                    segment.fixture in FLOOR_EDGES,
                 )
             )
+            slack = FLUSH_DEPTH if segment.fixture in FLUSH_FACES else 0.0
             for column, depth, along in face_columns(camera, segment):
-                if depth < solid_depth[column]:
+                if depth < solid_depth[column] + slack:
                     pieces.append((depth, column, along, number))
         pieces.sort(key=lambda piece: piece[0], reverse=True)
         fill = view.fill
+        background = self._backgrounds[horizon_row]
         for depth, column, along, number in pieces:
-            high, low, base, lit, cross, length = faces[number]
+            high, low, base, lit, cross, length, floor_edge = faces[number]
             top_row = max(0, int(horizon - high / depth))
             bottom_row = min(height, int(horizon - low / depth) + 1)
             if bottom_row <= top_row:
+                continue
+            if floor_edge:
+                area = (column, top_row, 1, bottom_row - top_row)
+                view.blit(background, (column, top_row), area)
                 continue
             columns_per_px = focal / depth
             edge = (

@@ -52,9 +52,11 @@ FIXTURE_COLORS = {
     "blackboard": (52, 84, 66),
     "cabinet": (184, 176, 160),
     "parapet": (150, 156, 164),
-    "stair_landing": (190, 194, 198),
-    "stair_down": (60, 62, 66),
-    **{f"stair_{step}": (210 - 6 * step, 212 - 6 * step, 214 - 6 * step) for step in range(1, 13)},
+    # M2a: a staircase's steps (map_data.Step), lighter the higher.
+    **{f"stair_up_{step}": (150 + 5 * step, 152 + 5 * step, 154 + 5 * step) for step in range(1, 12)},
+    **{f"stair_down_{step}": (150 - 6 * step, 152 - 6 * step, 154 - 6 * step) for step in range(1, 12)},
+    "landing_up": (215, 218, 222),
+    "landing_down": (80, 84, 88),
     # M1b.1: a classroom window, seen from above as a pane in the wall.
     "window_sill": (205, 232, 245),
 }
@@ -90,6 +92,10 @@ class MapRenderer:
         # M1b.1: a whole floor is drawn only where it is seen (FloorScene):
         # what is wholly outside that (labels and all) is not drawn at all.
         seen = surface.get_clip().inflate(2 * LABEL_MARGIN, 2 * LABEL_MARGIN)
+        for step in data.steps:  # M2a
+            if step.kind in FIXTURE_COLORS and seen.colliderect(step.rect):
+                pygame.draw.rect(surface, FIXTURE_COLORS[step.kind], step.rect)
+                pygame.draw.rect(surface, (120, 124, 130), step.rect, 1)
         for fixture_data, rect in zip(data.fixtures, game_map.fixtures):
             if seen.colliderect(rect):
                 self._draw_fixture(surface, fixture_data, rect)

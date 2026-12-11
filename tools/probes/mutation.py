@@ -5,13 +5,18 @@ import shutil, subprocess, filecmp
 from pathlib import Path
 import tempfile
 S = Path(tempfile.mkdtemp(prefix="mutate-"))
-T = ["tests/test_floor_plan.py", "tests/test_layout_prototypes.py"]
+T = ["tests/test_stairs.py", "tests/test_floor_plan.py", "tests/test_fp_view.py"]
 cases = [
- ("floor_plan.py", "SKY_GAP = 2", "SKY_GAP = 0"),
- ("render_geometry.py", "    for fixture in data.overhead:  # M1b.1", "    for fixture in ():  # M1b.1"),
- ("floor_plan.py", "        self.overhead.append(Fixture(\"door_header\", rect))\n", "        pass\n"),
- ("map_data.py", "    \"door_header\": (120, 125),", "    \"door_header\": (145, 150),"),
- ("floor_plan.py", "            overhead=tuple(self.overhead),\n", ""),
+# M2a (2026-12-12): the 15 earlier cases (stairs, eyes, tilt, floor edge,
+# pit walls, landing) all made tests fail; these are the ones added after
+# the user saw the landing below through the floor, and the sky under the
+# parapet from down the stairs.
+ ("floor_plan.py", "Step(\"stair_edge\", (x, flights_bottom, STAIR_WIDTH, 1))", "Step(\"stair_edge\", (down_x, flights_bottom, FLIGHT, 1))"),
+ ("fp_renderer.py", "            if eye > high and segment.fixture in SOLID_FROM_ABOVE:", "            if False:"),
+ ("fp_renderer.py", '        *(f"stair_{way}_{step}" for way in ("up", "down") for step in range(1, 12)),\n', ""),
+ ("fp_renderer.py", "        below_eye = -eye\n", "        below_eye = min(0.0, eye - 80) - eye\n"),
+ ("fp_renderer.py", "        above_eye = (FP_CEILING_HEIGHT if ceiling is None else ceiling) - eye", "        above_eye = (FP_CEILING_HEIGHT if ceiling is None else ceiling) + max(0.0, eye - 80) - eye"),
+ ("floor_plan.py", '                self.scenery.append(Fixture("shaft_wall", rect))', "                pass"),
 ]
 for path, old, new in cases:
     src = Path(path); bak = S / (src.name + ".bak")

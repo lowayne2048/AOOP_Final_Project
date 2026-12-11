@@ -296,7 +296,7 @@ def test_a_classroom_door_is_as_high_as_the_windows_with_a_vent_over_it(plan) ->
     )  # thicker
     assert FP_FIXTURE_HEIGHTS["door_mullion"] == (FP_FIXTURE_HEIGHTS["door_header"][1], 2.9 * PX_PER_M)
     for gap_x, gap_width in doors:
-        kinds = sorted(f.kind for f in plan.map.overhead if gap_x <= f.rect[0] < gap_x + gap_width)
+        kinds = sorted(f.kind for f in plan.map.scenery if gap_x <= f.rect[0] < gap_x + gap_width)
         assert kinds == ["door_header", "door_mullion", "window_lintel"]
         body = pygame.Rect(0, 0, 24, 24)
         body.center = (gap_x + gap_width // 2, hallway_wall + 7)
@@ -307,7 +307,7 @@ def test_a_classroom_door_is_as_high_as_the_windows_with_a_vent_over_it(plan) ->
 
     gap_x, gap_width = doors[5]
     eye = FirstPersonCamera((gap_x + gap_width // 2, hallway_wall - 250), 90)
-    open_top = GameMap(replace(plan.map, overhead=()), game_map.stall_manager)
+    open_top = GameMap(replace(plan.map, scenery=()), game_map.stall_manager)
     assert _view(game_map, eye) != _view(open_top, eye)
 
 
@@ -377,22 +377,21 @@ def test_a_classroom_has_its_blackboard_desks_and_two_doors(plan) -> None:
 
 @pytest.mark.parametrize("floor", FLOORS)
 def test_the_stairs_go_up_on_the_left_and_down_on_the_right(floor) -> None:
+    # M2a: walked steps (map_data.Step), no longer fixtures in the way.
     plan = floor_plan(floor)
-    steps = sorted(
-        (f for f in plan.map.fixtures if f.kind.startswith("stair_") and f.kind[6:].isdigit()),
-        key=lambda f: (f.rect[0], -f.rect[1]),
-    )
-    downs = [f for f in plan.map.fixtures if f.kind == "stair_down"]
+    ups = sorted((s for s in plan.map.steps if s.kind.startswith("stair_up")), key=lambda s: (s.rect[0], -s.rect[1]))
+    downs = [s for s in plan.map.steps if s.kind.startswith("stair_down")]
+    assert not any(f.kind.startswith(("stair", "landing")) for f in plan.map.fixtures)
     if floor == max(FLOORS):
-        assert steps == []
+        assert ups == []
     else:
-        assert len(steps) == 2 * TREADS
-        heights = [FP_FIXTURE_HEIGHTS[f.kind][1] for f in steps[:TREADS]]
-        assert heights == [round(step * 7.5) for step in range(1, TREADS + 1)]  # 15 cm risers
-        for step in steps[:TREADS]:
+        assert len(ups) == 2 * TREADS
+        heights = [step.height for step in ups[:TREADS]]
+        assert heights == [step * 7.5 for step in range(1, TREADS + 1)]  # 15 cm risers
+        for step in ups[:TREADS - 1]:
             assert step.rect[3] in (13, 14)  # 27 cm treads
-        assert FP_FIXTURE_HEIGHTS["stair_landing"][1] == 1.8 * PX_PER_M
-    assert len(downs) == (0 if floor == min(FLOORS) else 2)
+        assert FP_FIXTURE_HEIGHTS["landing_up"][1] == 1.8 * PX_PER_M
+    assert len(downs) == (0 if floor == min(FLOORS) else 2 * TREADS)
     for down in downs:
         stairs = next(r for r in plan.stairwells if _inside(r, down.rect))
         assert down.rect[0] > stairs[0] + stairs[2] // 2
@@ -560,7 +559,8 @@ def test_the_hallway_ceiling_is_3_2_m_and_the_sky_shows_over_the_parapet(plan) -
 def test_a_floor_moved_moves_its_sky_and_keeps_its_ceiling(plan) -> None:
     moved = plan.map.translated(30, 40)
     assert moved.sky == tuple((x + 30, y + 40, w, h) for x, y, w, h in plan.map.sky)
-    assert moved.overhead == tuple(f.translated(30, 40) for f in plan.map.overhead) != ()
+    assert moved.scenery == tuple(f.translated(30, 40) for f in plan.map.scenery) != ()
+    assert moved.steps == tuple(s.translated(30, 40) for s in plan.map.steps) != ()
     assert moved.ceiling_height == plan.map.ceiling_height
 
 

@@ -49,6 +49,9 @@ class FirstPersonCamera:
     horizon: float = DEFAULT_HORIZON
     # M1a: looking up (positive) or down (negative), degrees.
     pitch_deg: float = 0.0
+    # M2a: how high the eyes are over the floor (px; map_data.FP_EYE_HEIGHT
+    # standing on it, more or less on a staircase).
+    eye_height: float = 80.0
 
     def horizon_row(self, height: int) -> float:
         """Where eye level is on a view ``height`` rows high: ``horizon``

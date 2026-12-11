@@ -29,6 +29,7 @@ from map_data import (
     MapData,
     Point,
     RectData,
+    Step,
     floor_label,
     restroom_id,
 )
@@ -140,7 +141,8 @@ class _Floor:
         self.openings: list[tuple[int, int]] = []
         # M1b.1: gaps in the outer (top) wall: windows (x, width).
         self.outer_openings: list[tuple[int, int]] = []
-        self.overhead: list[Fixture] = []
+        self.scenery: list[Fixture] = []
+        self.steps: list[Step] = []
         self.top = WALL
         self.bottom = WALL + ROOM_DEPTH  # the hallway wall's top
         self.hallway_top = self.bottom + WALL
@@ -194,7 +196,8 @@ class _Floor:
             # Past the parapet, and (M1b.1) outside the outer wall, seen
             # through the classroom windows.
             sky=((0, bounds[3] + SKY_GAP, width, 4), (0, -4 - SKY_GAP, width, 4)),
-            overhead=tuple(self.overhead),
+            scenery=tuple(self.scenery),
+            steps=tuple(self.steps),
             ceiling_height=CEILING,
         )
         return FloorPlan(
@@ -282,15 +285,15 @@ class _Floor:
     def door(self, x: int) -> None:
         """M1b.1: a classroom doorway in the hallway wall, 2.4 m high (as
         the windows' top): a gap in the wall, and over the way through
-        (overhead: in no one's way) a thicker frame, a vent of two panes as
+        (scenery: in no one's way) a thicker frame, a vent of two panes as
         the windows' and the wall from 2.9 m to the ceiling."""
         self.openings.append((x, CLASSROOM_DOOR))
         rect = (x, self.bottom, CLASSROOM_DOOR, WALL)
-        self.overhead.append(Fixture("door_header", rect))
-        self.overhead.append(Fixture("window_lintel", rect))
+        self.scenery.append(Fixture("door_header", rect))
+        self.scenery.append(Fixture("window_lintel", rect))
         frame_y = self.bottom + (WALL - MULLION[1]) // 2
         middle = x + CLASSROOM_DOOR // 2
-        self.overhead.append(
+        self.scenery.append(
             Fixture("door_mullion", (middle - MULLION[0] // 2, frame_y, MULLION[0], MULLION[1]))
         )
 
@@ -316,31 +319,66 @@ class _Floor:
 
     def stairwell(self, x: int) -> RectData:
         """Against the hallway, open to it: a landing at the hallway, the
-        flights (up on the left, down on the right; not on the top and
-        bottom floors) and the landing halfway up. M1b: seen, not walked."""
+        flights either side of a solid wall and the landing at the back.
+        M2a: walked (map_data.Step): up the left flight to the landing
+        halfway to the floor above (it reaches across the back, over the
+        landing halfway to the floor below), and on from it up the next
+        floor's right flight; down this floor's right flight to the landing
+        halfway down. The top floor has no flight up, the bottom one none
+        down: walled, the landing behind them still there."""
         top = self.bottom - STAIR_DEPTH
         self.walls.append((x, WALL, STAIR_WIDTH, top - WALL))
         self.openings.append((x, STAIR_WIDTH))
         flights_top = top + LANDING
         flights_bottom = self.bottom - LANDING
-        self.walls.append((x + FLIGHT, flights_top, STAIR_WALL, flights_bottom - flights_top))
+        flight_length = flights_bottom - flights_top
+        self.walls.append((x + FLIGHT, flights_top, STAIR_WALL, flight_length))
         up_x, down_x = x, x + FLIGHT + STAIR_WALL
-        if self.floor < max(FLOORS):
+        landing = (x, top, STAIR_WIDTH, flights_top - top)
+
+        def treads(flight_x: int, kind: str) -> None:
             for step in range(1, TREADS + 1):
                 near = flights_bottom - round((step - 1) * TREAD)
-                far = flights_bottom - round(step * TREAD)
-                self.fixtures.append(Fixture(f"stair_{step}", (up_x, far, FLIGHT, near - far), "Stairs up"))
-            self.fixtures.append(
-                Fixture("stair_landing", (x, top, STAIR_WIDTH, flights_top - top), "Landing")
-            )
+                # The last tread reaches the landing: nowhere is off the steps.
+                far = flights_top if step == TREADS else flights_bottom - round(step * TREAD)
+                self.steps.append(Step(f"{kind}_{step}", (flight_x, far, FLIGHT, near - far)))
+
+        # The floor's edge (drawn as the floor), all along the flights'
+        # front: past the top of the way down only what is above its line is
+        # seen, and under the flight up and the wall between them nothing
+        # below the floor is (the landing below, the walls round the way
+        # down, the flight up seen from above: fp_renderer.SOLID_FROM_ABOVE).
+        self.steps.append(Step("stair_edge", (x, flights_bottom, STAIR_WIDTH, 1)))
+        if self.floor < max(FLOORS):
+            treads(up_x, "stair_up")
+            self.steps.append(Step("landing_up", landing))
+            # The walls round the staircase on up past the ceiling (as the
+            # pit walls below), the wall between the flights too.
+            for rect in (
+                (x, top - 1, STAIR_WIDTH, 1),
+                (x - 1, top, 1, self.bottom - top),
+                (x + STAIR_WIDTH, top, 1, self.bottom - top),
+                (x + FLIGHT, flights_top, STAIR_WALL, flight_length),
+            ):
+                self.scenery.append(Fixture("shaft_wall", rect))
         else:
-            self.walls.append((up_x, top, FLIGHT, flights_bottom - top))
+            self.walls.append((up_x, flights_top, FLIGHT, flight_length))
         if self.floor > min(FLOORS):
-            self.fixtures.append(
-                Fixture("stair_down", (down_x, flights_top, FLIGHT, flights_bottom - flights_top), "Stairs down")
-            )
+            treads(down_x, "stair_down")
+            self.steps.append(Step("landing_down", landing))
+            # The walls round the way down, from its bottom up to the floor,
+            # each one inside its wall, the face towards the way down on the
+            # wall's face (fp_renderer.FLUSH_FACES: drawn there all the same).
+            for rect in (
+                (x, top - 1, STAIR_WIDTH, 1),  # the back wall
+                (x - 1, top, 1, flights_top - top),  # the left one, by the landing
+                (x + STAIR_WIDTH, top, 1, flights_bottom - top),  # the right one
+                (down_x - 1, flights_top, 1, flight_length),  # the wall between the flights
+                (x, flights_top, down_x - x, 1),  # under the flight up
+            ):
+                self.scenery.append(Fixture("pit_wall", rect))
         else:
-            self.walls.append((down_x, flights_top, FLIGHT, flights_bottom - flights_top))
+            self.walls.append((down_x, flights_top, FLIGHT, flight_length))
         return (x, top, STAIR_WIDTH, STAIR_DEPTH)
 
 

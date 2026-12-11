@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from enum import Enum, auto
 from random import Random
@@ -19,7 +20,7 @@ from layout_prototypes import BODIES as LAYOUT_BODIES
 from layout_prototypes import WALK_SPEED as LAYOUT_WALK_SPEED
 from layout_prototypes import SPEED_SCALE as LAYOUT_SPEED_SCALE
 from layout_prototypes import LayoutPrototype
-from floor_plan import FloorPlan
+from floor_plan import FLIGHT, STAIR_WALL, TREAD, FloorPlan, floor_plan
 from hud import (
     GameOverAction,
     GameOverPanel,
@@ -31,6 +32,9 @@ from hud import (
 )
 from map_data import (
     FLOORS,
+    FP_EYE_HEIGHT,
+    FP_FLOOR_HEIGHT,
+    FP_RISER,
     HALLWAY_MAP,
     HALLWAY_MAPS,
     HOME_FLOOR,
@@ -84,6 +88,15 @@ FP_PITCH_DEG_S = 90.0
 # M1b: at the start, facing the blackboard (M1b.1: on a classroom's right
 # wall: the windows on the left, the doors on the right).
 FLOOR_START_YAW_DEG = 0.0
+# M2a: on a staircase the eyes follow the steps this smoothly (s), and the
+# view tilts by itself towards half the stairs' slope (the user: whoever
+# climbs or goes down stairs looks along half their slope), facing up them
+# up, down them down, at this pace; not for a while after the player has
+# tilted it.
+EYE_FOLLOW_S = 0.08
+STAIR_PITCH_DEG = math.degrees(math.atan(0.5 * FP_RISER / TREAD))
+AUTO_PITCH_DEG_S = 45.0
+MANUAL_PITCH_HOLD_S = 1.5
 # R1b: the top-down map in a corner of the first-person view.
 FP_MINIMAP_SIZE = (240, 180)
 FP_MINIMAP_MARGIN = 8
@@ -155,6 +168,8 @@ class SceneManager:
         self.game_over_remaining = 0.0
         self.mouse_position = (-1, -1)
         self.urgency: UrgencySystem | None = None
+        # M2a: set when the player tilts the view (FloorScene reads it).
+        self.pitch_touched = False
         self.player: Player | None = None
         # One hallway per floor (07A-1); hallway_scene is the one on the
         # player's floor.
@@ -388,6 +403,7 @@ class SceneManager:
             return
         pitch = self.player.pitch_deg + degrees
         self.player.pitch_deg = max(-FP_PITCH_LIMIT_DEG, min(FP_PITCH_LIMIT_DEG, pitch))
+        self.pitch_touched = True  # M2a: the stairs leave the view alone a while
 
     def start_new_character(self, gender: str) -> None:
         if gender not in ("male", "female"):
@@ -1416,7 +1432,13 @@ class FloorScene(RestroomScene):
     first person with no scene change. Stalls work as in a restroom (both
     restrooms' at once: one stall manager for the floor). The top-down map
     (debug key 7, and in the corner of the first-person view) follows the
-    player. No NPCs yet."""
+    player. No NPCs yet.
+
+    M2a: every floor, one at a time: the stairs are walked (map_data.Step),
+    the player as high as the step they stand on (``elevation``, px over
+    the floor they are on), and on to the next floor up or down as they go
+    past halfway: the floor's map, stalls and label change, nothing else.
+    The view is drawn from that floor alone (M2b: both, on a staircase)."""
 
     def __init__(
         self,
@@ -1427,11 +1449,129 @@ class FloorScene(RestroomScene):
     ) -> None:
         stalls = StallManager(plan.location_id, plan.map.stalls, any_restroom=True)
         super().__init__(manager, player, renderer, plan.map, stalls)
+        self.plans = {
+            floor: plan if floor == plan.floor else floor_plan(floor) for floor in FLOORS
+        }
+        self.maps = {plan.floor: self.game_map}
+        for floor, other in self.plans.items():
+            if floor != plan.floor:
+                manager_ = StallManager(other.location_id, other.map.stalls, any_restroom=True)
+                self.maps[floor] = GameMap(other.map, manager_)
         self.plan = plan
+        self.elevation = 0.0
+        self.eye_elevation = 0.0
+        self._auto_pitch = False
+        self._pitch_hold_s = 0.0
         _, _, width, height = plan.map.walkable_bounds
         sky = max((rect[1] + rect[3] for rect in plan.map.sky), default=height)
         # The whole floor, drawn only where it is seen (_view).
         self.surface = pygame.Surface((width, max(height, sky)))
+
+    @property
+    def floor(self) -> int:
+        return self.plan.floor
+
+    def update(self, dt: float, pressed_keys: Sequence[bool]) -> None:
+        super().update(dt, pressed_keys)
+        if self.manager.state is not GameState.PLAYING:
+            return
+        uphill = self._follow_steps()
+        follow = min(1.0, max(0.0, dt) / EYE_FOLLOW_S)
+        self.eye_elevation += (self.elevation - self.eye_elevation) * follow
+        self._tilt_on_stairs(dt, uphill)
+
+    def fp_camera(self) -> FirstPersonCamera:
+        camera = super().fp_camera()
+        camera.eye_height = FP_EYE_HEIGHT + self.eye_elevation
+        return camera
+
+    # --- M2a: the stairs ------------------------------------------------------
+
+    def _follow_steps(self) -> float | None:
+        """Stand on the step under the player's middle: of those there,
+        the one nearest how high they are now (so the landing halfway up
+        and the one halfway down, one over the other, are told apart; each
+        floor has both). On a landing, the floor of the flight on that side
+        of the wall between the flights. Returns which way is up the flight
+        they are on (a yaw), or None."""
+        center = self.player.rect.center
+        found = [
+            (step.height, step.kind)
+            for step in self.plan.map.steps
+            if pygame.Rect(step.rect).collidepoint(center)
+        ]
+        if not found:
+            self.elevation = 0.0
+            return None
+        height, kind = min(found, key=lambda entry: abs(entry[0] - self.elevation))
+        half = FP_FLOOR_HEIGHT / 2
+        if kind.startswith("landing"):
+            # Halfway between two floors: the lower one's on the left (its
+            # flight up), the upper one's on the right (its flight down).
+            on_left = center[0] < self._wall_between_flights(center[0])
+            if on_left and height <= -half:
+                height += FP_FLOOR_HEIGHT
+                self._change_floor(-1)
+            elif not on_left and height >= half:
+                height -= FP_FLOOR_HEIGHT
+                self._change_floor(1)
+        elif height > half:
+            height -= FP_FLOOR_HEIGHT
+            self._change_floor(1)
+        elif height < -half:
+            height += FP_FLOOR_HEIGHT
+            self._change_floor(-1)
+        self.elevation = height
+        if kind.startswith("stair_up"):
+            return -90.0  # up the left flight: towards the back
+        if kind.startswith("stair_down"):
+            return 90.0  # up the right flight: towards the hallway
+        return None
+
+    def _wall_between_flights(self, x: float) -> float:
+        """The middle of the wall between the flights of the staircase
+        nearest ``x``."""
+        stairs = min(self.plan.stairwells, key=lambda r: abs(r[0] + r[2] / 2 - x))
+        return stairs[0] + FLIGHT + STAIR_WALL / 2
+
+    def _change_floor(self, offset: int) -> None:
+        """Go on to the floor ``offset`` up (or down): its map and stalls,
+        the player where they are; the eyes stay where they are."""
+        floor = self.floor + offset
+        self.plan = self.plans[floor]
+        self.game_map = self.maps[floor]
+        self.stall_manager = self.game_map.stall_manager
+        self.manager.floor = floor
+        self.eye_elevation -= offset * FP_FLOOR_HEIGHT
+
+    def _tilt_on_stairs(self, dt: float, uphill: float | None) -> None:
+        """Towards half the stairs' slope on a flight (more the more the
+        player faces along it), back to level off it; not while the player
+        has just tilted the view, and off the stairs only if it was the
+        stairs that tilted it."""
+        if self.manager.pitch_touched:
+            self.manager.pitch_touched = False
+            self._pitch_hold_s = MANUAL_PITCH_HOLD_S
+            self._auto_pitch = False
+        if self._pitch_hold_s > 0:
+            self._pitch_hold_s = max(0.0, self._pitch_hold_s - max(0.0, dt))
+            return
+        if not self.manager.first_person_controls:
+            return
+        player = self.player
+        if uphill is not None:
+            facing = math.cos(math.radians(player.yaw_deg - uphill))
+            target = STAIR_PITCH_DEG * facing
+            self._auto_pitch = True
+        elif self._auto_pitch:
+            target = 0.0
+        else:
+            return
+        step = AUTO_PITCH_DEG_S * max(0.0, dt)
+        difference = target - player.pitch_deg
+        player.pitch_deg += max(-step, min(step, difference))
+        if uphill is None and player.pitch_deg == 0.0:
+            self._auto_pitch = False
 
     def _view(self, size: tuple[int, int]) -> pygame.Rect:
         rect = pygame.Rect((0, 0), size)

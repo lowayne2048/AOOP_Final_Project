@@ -43,6 +43,24 @@ class Fixture:
 
 
 @dataclass(frozen=True)
+class Step:
+    """M2a: somewhere to stand above or below the floor (a stair's tread, a
+    landing; floor_plan): walked over, never in the way. Its top is how high
+    whoever stands on it is; it is drawn as a box between the two heights
+    FP_FIXTURE_HEIGHTS gives its kind."""
+
+    kind: str
+    rect: RectData
+
+    @property
+    def height(self) -> float:
+        return FP_FIXTURE_HEIGHTS[self.kind][1]
+
+    def translated(self, dx: int, dy: int) -> "Step":
+        return replace(self, rect=_moved_rect(self.rect, dx, dy))
+
+
+@dataclass(frozen=True)
 class StallConfig:
     stall_id: str
     restroom_id: str
@@ -143,10 +161,12 @@ class MapData:
     # block. And the ceiling's height here (None: FP_CEILING_HEIGHT).
     sky: tuple[RectData, ...] = ()
     ceiling_height: int | None = None
-    # M1b.1: fixtures over everyone's head (as a door's frame and the vent
-    # over it): seen in first person, never in anyone's way, not drawn from
-    # above.
-    overhead: tuple[Fixture, ...] = ()
+    # Fixtures seen in first person but never in anyone's way, not drawn
+    # from above: over everyone's head (M1b.1: a door's frame and the vent
+    # over it) or below the floor (M2a: the walls down a staircase).
+    scenery: tuple[Fixture, ...] = ()
+    # M2a: the stairs and landings of the big map's staircases.
+    steps: tuple[Step, ...] = ()
 
     def translated(self, dx: int, dy: int) -> "MapData":
         """The same map ``dx``, ``dy`` further on (R1d-2b)."""
@@ -164,7 +184,8 @@ class MapData:
                 None if self.npc_layout is None else self.npc_layout.translated(dx, dy)
             ),
             sky=tuple(_moved_rect(rect, dx, dy) for rect in self.sky),
-            overhead=tuple(fixture.translated(dx, dy) for fixture in self.overhead),
+            scenery=tuple(fixture.translated(dx, dy) for fixture in self.scenery),
+            steps=tuple(step.translated(dx, dy) for step in self.steps),
         )
 
 
@@ -178,6 +199,9 @@ RESTROOM_VIEW_SIZE = (800, 600)
 # "stall" is a stall's toilet.
 FP_CEILING_HEIGHT = 150
 FP_EYE_HEIGHT = 80
+# M2a: the big map's floors are 3.6 m apart, 24 risers of 15 cm.
+FP_FLOOR_HEIGHT = 180
+FP_RISER = FP_FLOOR_HEIGHT / 24
 # R1d-1.1: stall partitions, front panels and doors (stall doors and the
 # tool closet's): from 16 cm off the floor to 2.2 m (R1d-1.2). A metal
 # foot under the front end of each partition fills the gap below it.
@@ -203,17 +227,13 @@ FP_FIXTURE_HEIGHTS = {
     "screen_wall": (0, 120),
     # M1b, the big map: a classroom's desks (0.76 m), chairs (seat 0.45 m),
     # the teacher's desk (1.0 m), the blackboard (0.9 to 2.1 m) and the
-    # cabinets at the back (1.2 m); the hallway's parapet (1.3 m); a
-    # staircase's landing halfway up (1.8 m) and the way down (a dark hole,
-    # M1b: not walked yet). Each step up is a box of its own (stair_1 ...).
+    # cabinets at the back (1.2 m); the hallway's parapet (1.3 m).
     "desk": (0, 38),
     "chair": (0, 22),
     "teacher_desk": (0, 50),
     "blackboard": (45, 105),
     "cabinet": (0, 60),
     "parapet": (0, 65),
-    "stair_landing": (0, 90),
-    "stair_down": (0, 1),
     # M1b.1: a classroom window (floor_plan): the sill to 1.0 m, the wall
     # over it from 2.9 m to the 3.2 m ceiling, the frame between.
     "window_sill": (0, 50),
@@ -225,7 +245,27 @@ FP_FIXTURE_HEIGHTS = {
     # window_lintel).
     "door_header": (120, 125),
     "door_mullion": (125, 145),
-    **{f"stair_{step}": (0, round(step * 7.5)) for step in range(1, 13)},
+    # M2a: a staircase's steps (map_data.Step), 15 cm risers: the treads up
+    # from this floor, each a box from the floor; the landing halfway up, a
+    # 0.2 m slab (under it the way down goes on); the treads down to the
+    # landing halfway down, boxes from that landing; and the edge of the
+    # floor along the top of the way down, a face as the floor behind it is
+    # drawn, so what is below the floor is not seen through it.
+    **{f"stair_up_{step}": (0, step * FP_RISER) for step in range(1, 12)},
+    "landing_up": (FP_FLOOR_HEIGHT / 2 - 10, FP_FLOOR_HEIGHT / 2),
+    **{f"stair_down_{step}": (-FP_FLOOR_HEIGHT / 2, -step * FP_RISER) for step in range(1, 12)},
+    # Down to the floor below: its top is seen by its far face (a thin one
+    # would leave the floor showing).
+    "landing_down": (-FP_FLOOR_HEIGHT, -FP_FLOOR_HEIGHT / 2),
+    "stair_edge": (-FP_FLOOR_HEIGHT / 2, 0),
+    # The walls round the way down, from its bottom up to the floor (walls
+    # stop at the floor; MapData.scenery).
+    "pit_wall": (-FP_FLOOR_HEIGHT / 2, 0),
+    # And the walls round a staircase on up, from the big map's ceiling
+    # (3.2 m, floor_plan.CEILING) as far as the floor above's: only a
+    # staircase is open over the ceiling (other walls stop at it, and at the
+    # floor).
+    "shaft_wall": (160, 160 + FP_FLOOR_HEIGHT),
 }
 
 STALL_WALL_X = 450

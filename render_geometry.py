@@ -98,8 +98,10 @@ def static_segments(data: MapData) -> tuple[Segment, ...]:
         segments.extend(rect_segments(partition, "partition"))
     for fixture in data.fixtures:
         segments.extend(rect_segments(fixture.rect, "fixture", fixture.kind))
-    for fixture in data.overhead:  # M1b.1
+    for fixture in data.scenery:  # M1b.1, M2a
         segments.extend(rect_segments(fixture.rect, "fixture", fixture.kind))
+    for step in data.steps:  # M2a
+        segments.extend(rect_segments(step.rect, "fixture", step.kind))
     for door in data.doors:
         exit_face = _exit_face(door.rect, data.walkable_bounds)
         if exit_face is not None:
