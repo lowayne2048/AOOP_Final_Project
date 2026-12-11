@@ -1166,9 +1166,12 @@ class RestroomTraffic:
             # Still on the way to the line.
             trip.walk(dt, self._bodies)
             return
-        # In line: move up as places come free, never round or through. Not
-        # in it yet (its place moved back while it came, someone cut in):
-        # along beside the line to its place first, then step in (07B-3a).
+        self._move_up(trip, queue, index, dt)
+
+    def _move_up(self, trip: NPCTrip, queue: StallQueue, index: int, dt: float) -> None:
+        """In line: move up as places come free, never round or through. Not
+        in it yet (its place moved back while it came, someone cut in):
+        along beside the line to its place first, then step in (07B-3a)."""
         row = queue.line
         spot = queue.spot(index)
         here = trip.npc.position

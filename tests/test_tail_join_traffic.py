@@ -25,7 +25,7 @@ from restroom_layout import TailJoinLayout
 from scenes import SceneManager, update_stall_doors
 from stall_queue import PLAYER
 from stall_manager import StallManager
-from tail_join_traffic import TailJoinTraffic
+from tail_join_traffic import MOVE_UP_AFTER, MOVE_UP_PACE, PLAYER_HOLD_S, TailJoinTraffic
 from traffic_settings import traffic_settings
 
 V5 = LAYOUTS_BY_NAME["V5"]
@@ -384,6 +384,136 @@ def test_moving_up_one_place_at_a_time_it_would_wait_behind_the_player(monkeypat
     monkeypatch.setattr(TailJoinTraffic, "_walk_up_to_the_line", lambda self, trip: None)
     run, trip, queue = _at_the_foot_of_its_line_behind_the_player()
     assert not _until(run, lambda: _here(trip) == queue.spot(0), 8)
+
+
+# --- Moving up in line (R1d-3c-2a) ---------------------------------------------------------
+
+
+def _player_in_line_between_two():
+    """An occupied stall's line: an NPC first, the player second (standing
+    at their place, as a rect), an NPC third."""
+    run = _Run(5, populate=False)
+    traffic = run.traffic
+    traffic.stop_arrivals()
+    traffic.place_in_stall(run.stall(1), 300)
+    queue = run.queue(1)
+    first, last = traffic._new_trip(), traffic._new_trip()
+    queue.join(first.npc)
+    queue.join(PLAYER)
+    queue.join(last.npc)
+    for trip, index in ((first, 0), (last, 2)):
+        trip.queue = queue
+        trip.npc.place(ROOM, queue.spot(index))
+        trip._phase = TripPhase.QUEUED
+    run.player = pygame.Rect(0, 0, 25, 13)
+    run.player.center = queue.spot(1)
+    return run, queue, last
+
+
+def _step_with_player(run, seconds, each=None) -> None:
+    for _ in range(round(seconds * 60)):
+        run.traffic.update_player(run.player.center)
+        run.step()
+        if each is not None:
+            each()
+
+
+def test_a_player_a_little_out_of_line_keeps_their_place_for_a_moment() -> None:
+    run, queue, last = _player_in_line_between_two()
+    run.player.move_ip(30, 0)  # out of the strip counted as the line
+    _step_with_player(run, PLAYER_HOLD_S - 0.1)
+    assert queue.position_of(PLAYER) == 1
+    run.player.move_ip(-30, 0)  # back in: still second
+    _step_with_player(run, 0.5)
+    assert queue.position_of(PLAYER) == 1
+    assert _here(last) == queue.spot(2)
+
+
+def test_staying_out_of_line_the_player_leaves_it() -> None:
+    run, queue, last = _player_in_line_between_two()
+    run.player.move_ip(30, 0)
+    _step_with_player(run, PLAYER_HOLD_S + 0.1)
+    assert PLAYER not in queue
+    # Well away from the line, or in another line, they leave it at once.
+    for away in ((0, 200), (60, 0)):
+        run, queue, _ = _player_in_line_between_two()
+        run.player.move_ip(*away)
+        _step_with_player(run, 0.1)
+        assert PLAYER not in queue
+
+
+def test_out_of_line_but_still_in_the_way_the_player_is_not_pressed_against() -> None:
+    # R1d-3c-2a (the user's manual test): a little to the side the player
+    # was taken out of the line, and the one behind moved up into them,
+    # pushing against them for as long as they stood there.
+    run, queue, last = _player_in_line_between_two()
+    run.player.move_ip(22, 0)
+    pressed = []
+    _step_with_player(run, 4.0, lambda: pressed.append(last.walker.blocked_by is PLAYER))
+    assert PLAYER not in queue
+    assert not any(pressed)
+    assert _here(last) == queue.spot(2) or queue.line.along(_here(last)) > queue.line.along(queue.spot(1)) + 20
+
+
+def test_well_out_of_the_way_the_one_behind_moves_up() -> None:
+    run, queue, last = _player_in_line_between_two()
+    run.player.move_ip(40, 0)
+    _step_with_player(run, PLAYER_HOLD_S + 2.5)
+    assert _here(last) == queue.spot(1)
+
+
+def test_bumping_into_the_player_moving_up_it_goes_back_to_its_place() -> None:
+    run, queue, last = _player_in_line_between_two()
+    beside = run.player.center
+    run.player.move_ip(0, 200)
+    line = queue.line
+    started = line.along(queue.spot(2))
+    _step_with_player(run, 0.1)
+    assert PLAYER not in queue
+
+    def moved_on() -> bool:
+        return line.along(_here(last)) < started - 6
+
+    for _ in range(5 * 60):
+        _step_with_player(run, FRAME)
+        if moved_on():
+            break
+    assert moved_on()
+    run.player.center = beside  # steps back in front of it
+    touched = []
+    _step_with_player(run, 3.0, lambda: touched.append(last.npc.rect.colliderect(run.player)))
+    assert _here(last) == queue.spot(2)
+    assert not any(touched[60:])
+
+
+def test_up_the_line_one_after_another_and_slowly() -> None:
+    # Two a place behind their places: the second sets off only once the
+    # first has moved half a place on, both at half their pace.
+    run = _Run(5, populate=False)
+    traffic = run.traffic
+    traffic.stop_arrivals()
+    traffic.place_in_stall(run.stall(1), 300)
+    queue = run.queue(1)
+    line = queue.line
+    front, back = traffic._new_trip(), traffic._new_trip()
+    for trip, index in ((front, 0), (back, 1)):
+        queue.join(trip.npc)
+        trip.queue = queue
+        trip.npc.place(ROOM, queue.spot(index + 1))
+        trip._phase = TripPhase.QUEUED
+    front_from = line.along(_here(front))
+    back_from = line.along(_here(back))
+    front_moved_when_back_set_off = None
+    steps = []
+    for _ in range(4 * 60):
+        before = pygame.Vector2(front.npc.position)
+        run.step()
+        steps.append(front.npc.position.distance_to(before))
+        if front_moved_when_back_set_off is None and line.along(_here(back)) < back_from - 0.5:
+            front_moved_when_back_set_off = front_from - line.along(_here(front))
+    assert _here(front) == queue.spot(0) and _here(back) == queue.spot(1)
+    assert front_moved_when_back_set_off >= line.spacing * MOVE_UP_AFTER - 3
+    assert max(steps) <= front.npc.walk_speed * MOVE_UP_PACE * FRAME + 0.01
 
 
 def test_the_head_waits_while_someone_is_between_it_and_the_door() -> None:

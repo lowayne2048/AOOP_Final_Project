@@ -22,6 +22,7 @@ with A* instead (routing_walker), round the lines people stand in
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from random import Random
 
 import pygame
@@ -40,6 +41,20 @@ from stall import Stall
 from stall_manager import StallManager
 from stall_queue import PLAYER, StallQueue
 from traffic_settings import DEFAULT_TRAFFIC_SETTINGS, TrafficSettings
+
+
+# R1d-3c-2a: the player stepping out of their line keeps their place this
+# long, as long as they stay this far beside it (a shoulder's width more
+# than the strip counted as the line).
+PLAYER_HOLD_S = 1.0
+PLAYER_DRIFT = 25
+# Moving up in line (and back to its place) at this share of walking speed;
+# only once whoever is ahead has moved this share of a place on.
+MOVE_UP_PACE = 0.5
+MOVE_UP_AFTER = 0.5
+# Bumping into the player while moving up: back to its place and wait at
+# least this long before trying again.
+BACK_OFF_S = 1.0
 
 
 class TailJoinTraffic(RestroomTraffic):
@@ -67,6 +82,13 @@ class TailJoinTraffic(RestroomTraffic):
         # R1d-3c: held up, its NPCs find another way with A*.
         self.queue_space = QueueSpace(self._queues.values())
         self.router = Router(self.restroom_id, self.queue_space)
+        # R1d-3c-2a: since when the player has stood out of their line (None
+        # while in it); NPCs moving up in line, from where; NPCs going back
+        # to their place after bumping into the player, and the seconds
+        # still to wait there.
+        self._player_out_since: float | None = None
+        self._moving_up: dict[NPCTrip, Point] = {}
+        self._backing: dict[NPCTrip, tuple[Point, float]] = {}
 
     def update(
         self,
@@ -76,7 +98,34 @@ class TailJoinTraffic(RestroomTraffic):
     ) -> None:
         if bodies is not None:
             self.router.prepare(self._person_bodies.values(), bodies)
+        for moving in (self._moving_up, self._backing):
+            for trip in [trip for trip in moving if trip.queue is None]:
+                del moving[trip]
         super().update(dt, is_reserved, bodies)
+
+    def update_player(self, position: Point | None) -> None:
+        """R1d-3c-2a: a player who steps a little out of their line, not
+        into another one, keeps their place for PLAYER_HOLD_S: they have
+        not left it."""
+        if self._keeps_player_place(position):
+            self._player_position = position
+            return
+        self._player_out_since = None
+        super().update_player(position)
+
+    def _keeps_player_place(self, position: Point | None) -> bool:
+        queue = next((queue for queue in self._queues.values() if PLAYER in queue), None)
+        if queue is None or position is None:
+            return False
+        if any(other.lane_contains(position) for other in self._queues.values()):
+            return False
+        if self._player_out_since is None:
+            self._player_out_since = self.elapsed_s
+        if self.elapsed_s - self._player_out_since >= PLAYER_HOLD_S:
+            return False
+        line = queue.line
+        beside = replace(line, half_width=line.half_width + PLAYER_DRIFT)
+        return beside.strip_contains(position, queue.capacity)
 
     # --- Who walks in ----------------------------------------------------------
 
@@ -238,6 +287,92 @@ class TailJoinTraffic(RestroomTraffic):
                 behind = max(behind, theirs + row.spacing)
         if mine > behind + 1:
             trip.waypoints = [row.point(behind, row.across(here))]
+
+    def _move_up(self, trip: NPCTrip, queue: StallQueue, index: int, dt: float) -> None:
+        """R1d-3c-2a: up its line as people do: only once whoever is ahead
+        (in the line or not, the player too) has moved half a place on, at
+        half its pace, never closer than a place behind them. Bumping into
+        the player on the way (they step in ahead of it), back to where it
+        stood, to wait there until the way is clear. Stepping into the line from beside it is as
+        before."""
+        row = queue.line
+        npc = trip.npc
+        here = (npc.position.x, npc.position.y)
+        spot = queue.spot(index)
+        backing = self._backing.get(trip)
+        if backing is not None:
+            where, wait_s = backing
+            if trip.walk_to(where, dt * MOVE_UP_PACE, self._bodies, may_pass_through=False, may_detour=False):
+                wait_s -= dt
+                if wait_s > 0 or self._nearest_ahead(trip, row, where, spot)[1] is PLAYER:
+                    self._backing[trip] = (where, max(0.0, wait_s))
+                    return
+                del self._backing[trip]
+            return
+        in_its_column = abs(row.across(here) - row.across(spot)) <= 1
+        if not in_its_column or row.along(here) <= row.along(spot) + 1:
+            self._moving_up.pop(trip, None)
+            super()._move_up(trip, queue, index, dt)
+            return
+        start = self._moving_up.get(trip)
+        ahead, who = self._nearest_ahead(trip, row, here, spot)
+        if who is not None and who is not PLAYER and (queue.position_of(who) or -1) > index:
+            # Someone who joined later stands ahead: they are ahead (as
+            # _fall_in_as_standing, without bumping into them first).
+            queue.swap(trip.npc, who)
+            return
+        if start is None:
+            if ahead is not None and ahead > row.along(spot) - row.spacing * MOVE_UP_AFTER:
+                return  # whoever is ahead has not moved on yet
+            start = self._moving_up[trip] = here
+        to = row.along(spot)
+        if ahead is not None:
+            to = max(to, ahead + row.spacing)
+        if to >= row.along(here):
+            if who is PLAYER and row.along(here) < row.along(start) - 1:
+                # The player stepped in ahead on its way: back to its place.
+                del self._moving_up[trip]
+                self._backing[trip] = (start, BACK_OFF_S)
+            return
+        trip.walk_to(
+            row.point(to, row.across(spot)),
+            dt * MOVE_UP_PACE,
+            self._bodies,
+            may_pass_through=False,
+            may_detour=False,
+        )
+
+    def _nearest_ahead(
+        self, trip: NPCTrip, row: QueueLine, here: Point, spot: Point
+    ) -> tuple[float | None, object | None]:
+        """How far along the line the nearest person is who stands in the
+        way from ``here`` up to a place beyond ``spot``, and who (an NPC or
+        PLAYER; None, None: nobody)."""
+        bodies = self._bodies
+        if bodies is None:
+            return None, None
+        npc = trip.npc
+        body = npc.rect.copy()
+        body.center = (round(here[0]), round(here[1]))
+        beyond = body.copy()
+        bx, by = row.point(row.along(spot) - row.spacing, row.across(spot))
+        beyond.center = (round(bx), round(by))
+        way = body.union(beyond)
+        others: list[tuple[pygame.Rect, object]] = [
+            (other.rect, other) for other in bodies.npcs_at(self.restroom_id) if other is not npc
+        ]
+        player = bodies.player_rect_at(self.restroom_id)
+        if player is not None:
+            others.append((player, PLAYER))
+        mine = row.along(here)
+        ahead = [
+            (row.along(rect.center), who)
+            for rect, who in others
+            if rect.colliderect(way) and row.along(rect.center) < mine
+        ]
+        if not ahead:
+            return None, None
+        return max(ahead, key=lambda found: found[0])
 
     def _fall_in_as_standing(self, trip: NPCTrip) -> None:
         """A line goes by who stands ahead: walking up its line, an NPC held
