@@ -516,6 +516,57 @@ def test_up_the_line_one_after_another_and_slowly() -> None:
     assert max(steps) <= front.npc.walk_speed * MOVE_UP_PACE * FRAME + 0.01
 
 
+# --- Finding a stall taken (R1d-3c-2b) --------------------------------------------------------
+
+
+def _push_doors(lined_up_for: int | None):
+    """Every stall taken behind a shut door, someone lined up for one if
+    ``lined_up_for``; an NPC sent in. The stalls whose doors it went for,
+    in turn, how far down it ever was once it had pushed the first, and the
+    trip once it lined up."""
+    run = _Run(3, populate=False)
+    traffic = run.traffic
+    traffic.stop_arrivals()
+    for index in range(3):
+        traffic.place_in_stall(run.stall(index), 300)
+    if lined_up_for is not None:
+        traffic.place_in_line(run.stall(lined_up_for), 1)
+    for _ in range(60):
+        run.step()
+    trip = traffic.send_in()
+    went_for: list = []
+    lowest = []
+
+    def track() -> None:
+        if trip.stall is not None and (not went_for or went_for[-1] is not trip.stall):
+            went_for.append(trip.stall)
+        if went_for and went_for[0] in trip.known_taken:
+            lowest.append(went_for[0].queue_line.along(_here(trip)))
+
+    assert _until(run, lambda: trip.phase is TripPhase.QUEUED and trip.stall is None, 20, track)
+    return run, went_for, max(lowest), trip
+
+
+def test_found_taken_with_nobody_lined_up_it_tries_the_next_door_along_the_doors() -> None:
+    run, went_for, lowest, trip = _push_doors(None)
+    assert len(went_for) == 3 and len(set(went_for)) == 3
+    # Never back down below the heads of the lines in between.
+    head = went_for[0].queue_line
+    assert lowest < head.along(head.head) - 10
+    # Every door tried: it lines up for the last, right there.
+    assert trip.queue is run.traffic.queue_for(went_for[-1])
+    assert _until(run, lambda: _here(trip) == trip.queue.spot(0), 3)
+
+
+def test_found_taken_with_someone_lined_up_elsewhere_it_lines_up_right_there() -> None:
+    run, went_for, lowest, trip = _push_doors(2)
+    assert len(went_for) == 1
+    assert trip.queue is run.traffic.queue_for(went_for[0])
+    assert trip.queue.position_of(trip.npc) == 0
+    head = went_for[0].queue_line
+    assert lowest <= head.along(head.head) + 1
+
+
 def test_the_head_waits_while_someone_is_between_it_and_the_door() -> None:
     run = _Run(6, populate=False)
     traffic = run.traffic

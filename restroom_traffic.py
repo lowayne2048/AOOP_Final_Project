@@ -1223,7 +1223,7 @@ class RestroomTraffic:
         assert stall is not None
         if not trip.has_turn and not self._try_door(trip, stall, is_reserved):
             trip.known_taken.add(stall)
-            self._head_for_a_stall(trip, is_reserved)
+            self._found_taken(trip, stall, is_reserved)
             return
         # From here on the stall is this NPC's, even before it is inside.
         if not self._stall_manager.enter_stall(trip.npc, stall).success:
@@ -1234,6 +1234,10 @@ class RestroomTraffic:
             self._head_for_a_stall(trip, is_reserved)
             return
         trip.enter(TripPhase.OPENING_DOOR)
+
+    def _found_taken(self, trip: NPCTrip, stall: Stall, is_reserved: StallFilter) -> None:
+        """At the door of ``stall``, found someone in it: pick again."""
+        self._head_for_a_stall(trip, is_reserved)
 
     def _try_door(self, trip: NPCTrip, stall: Stall, is_reserved: StallFilter) -> bool:
         """Push the door of a stall that might be free; True if it is.

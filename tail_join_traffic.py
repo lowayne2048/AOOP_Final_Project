@@ -37,7 +37,7 @@ from queue_space import QueueSpace
 from restroom_layout import Lane, QueueLine, TailJoinLayout
 from restroom_traffic import RestroomTraffic, StallFilter, _rect_between, _without_repeats
 from routing_walker import Router, RoutingWalker
-from stall import Stall
+from stall import Availability, Stall
 from stall_manager import StallManager
 from stall_queue import PLAYER, StallQueue
 from traffic_settings import DEFAULT_TRAFFIC_SETTINGS, TrafficSettings
@@ -184,6 +184,66 @@ class TailJoinTraffic(RestroomTraffic):
         assert line is not None
         door = stall.interaction_point
         return self._route_up(trip, line, line.across(door), door)
+
+    def _found_taken(self, trip: NPCTrip, stall: Stall, is_reserved: StallFilter) -> None:
+        """R1d-3c-2b (the user's rule): found someone in it, an NPC does not
+        go back the way it came. Anyone lined up for another stall means
+        every stall is taken: the one in front of it, nobody lined up for
+        it, is the best bet, and it lines up for it right there. Nobody
+        lined up anywhere: along between the heads of the lines and the
+        doors to push the nearest other door that might give."""
+        others = [other for other in self._stall_manager.stalls.values() if other is not stall]
+        queue = self._queues[stall]
+        usable = stall.availability is Availability.AVAILABLE and not queue.is_full
+        if any(len(self._queues[other]) > 0 for other in others):
+            if usable:
+                self._line_up_here(trip, queue)
+                return
+            super()._found_taken(trip, stall, is_reserved)
+            return
+        here = (trip.npc.position.x, trip.npc.position.y)
+        row = stall.queue_line
+        assert row is not None
+        might_give = [
+            other
+            for other in others
+            if self._looks(trip, other, is_reserved) in ("empty", "unknown")
+        ]
+        if might_give:
+            nearest = min(might_give, key=lambda other: abs(row.across(other.interaction_point) - row.across(here)))
+            trip.stall = nearest
+            trip.has_turn = False
+            trip.waypoints = self._along_the_doors(here, stall, nearest)
+            trip.enter(TripPhase.TO_STALL)
+            return
+        if usable:
+            self._line_up_here(trip, queue)
+            return
+        super()._found_taken(trip, stall, is_reserved)
+
+    def _line_up_here(self, trip: NPCTrip, queue: StallQueue) -> None:
+        trip.stall = None
+        trip.has_turn = False
+        index = queue.join(trip.npc)
+        trip.queue = queue
+        trip.waypoints = self._route_to_line(trip, queue, index)
+        trip.enter(TripPhase.QUEUED)
+
+    def _along_the_doors(self, here: Point, stall: Stall, other: Stall) -> list[Point]:
+        """From the door of ``stall`` to that of ``other``: along halfway
+        between the doors and the heads of the lines."""
+        row = stall.queue_line
+        assert row is not None
+        door = other.interaction_point
+        between = (row.along(stall.interaction_point) + row.along(row.head)) / 2
+        return self._from_here(
+            here,
+            [
+                row.point(between, row.across(here)),
+                row.point(between, row.across(door)),
+                door,
+            ],
+        )
 
     def _route_to_line(self, trip: NPCTrip, queue: StallQueue, index: int) -> list[Point]:
         """To the foot of the line: the place itself is walked to from there
