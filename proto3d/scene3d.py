@@ -29,6 +29,13 @@ SLAB = 2.0  # px: the floor's and the ceiling's thickness
 EXIT_DEPTH = 1.0  # px: the way out, a thin lit panel on the edge
 FLOOR_COLOR = (150, 156, 150)
 CEILING_COLOR = (150, 156, 164)
+# T1-3: floors in a group of their own, tiled (TILE_M square tiles, grout
+# lines between), the texture laid by world position (no texture
+# coordinates in the boxes).
+TILE_M = 0.3
+TILE_PX = 64
+GROUT_PX = 3
+GROUT = 0.72  # how dark the grout is (the tile 1.0, times the floor's color)
 
 
 @dataclass(frozen=True)
@@ -97,6 +104,47 @@ def _rgba(color: tuple[int, int, int]) -> tuple[float, float, float, float]:
     return (color[0] / 255, color[1] / 255, color[2] / 255, 1.0)
 
 
+def group_of(kind: str) -> str:
+    """Which merged group a box goes in: unlit, the floors (tiled), lit."""
+    if kind in UNLIT:
+        return "unlit"
+    return "floor" if kind == "floor" else "lit"
+
+
+_tiles = None
+
+
+def tile_texture():
+    """T1-3: one tile and the grout along two of its edges (repeated)."""
+    global _tiles
+    if _tiles is None:
+        from panda3d.core import PNMImage, SamplerState, Texture
+
+        image = PNMImage(TILE_PX, TILE_PX, 3)
+        image.fill(1.0, 1.0, 1.0)
+        for a in range(TILE_PX):
+            for b in range(GROUT_PX):
+                image.setXel(a, b, GROUT, GROUT, GROUT)
+                image.setXel(b, a, GROUT, GROUT, GROUT)
+        _tiles = Texture("tiles")
+        _tiles.load(image)
+        _tiles.setWrapU(SamplerState.WM_repeat)
+        _tiles.setWrapV(SamplerState.WM_repeat)
+        _tiles.setMinfilter(SamplerState.FT_linear_mipmap_linear)
+        _tiles.setAnisotropicDegree(4)
+    return _tiles
+
+
+def lay_tiles(group: NodePath) -> None:
+    """The tiles over everything under ``group``, by world position (x, y)."""
+    from panda3d.core import TexGenAttrib, TextureStage
+
+    stage = TextureStage.getDefault()
+    group.setTexture(stage, tile_texture())
+    group.setTexGen(stage, TexGenAttrib.MWorldPosition)
+    group.setTexScale(stage, 1 / TILE_M, 1 / TILE_M)
+
+
 def box_color(box: Box) -> tuple[int, int, int]:
     return {"floor": FLOOR_COLOR, "ceiling": CEILING_COLOR}.get(box.kind) or _color(box.kind)
 
@@ -108,12 +156,14 @@ def scene_from_boxes(boxes: list[Box], merge: bool = True, color=box_color, name
     root = NodePath(name)
     scene = Scene3D(root, list(boxes))
     for box in scene.boxes:
-        group_name = "unlit" if box.kind in UNLIT else "lit"
+        group_name = group_of(box.kind)
         group = scene.groups.get(group_name)
         if group is None:
             group = scene.groups[group_name] = root.attachNewNode(group_name)
             if group_name == "unlit":
                 group.setLightOff(1)
+            if group_name == "floor":
+                lay_tiles(group)
             group.attachNewNode("boxes")  # merged below, under the group's light setting
         low, high = box_corners(box.rect, box.low, box.high)
         group.find("boxes").attachNewNode(box_node(box.kind, low, high, _rgba(color(box))))

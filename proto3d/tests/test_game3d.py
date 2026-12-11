@@ -16,7 +16,6 @@ from panda3d.core import NodePath  # noqa: E402
 from proto3d import replay  # noqa: E402
 from proto3d.game3d import Frontend, hud_lines, new_game  # noqa: E402
 from proto3d.input3d import InputAdapter  # noqa: E402
-from proto3d.view3d import NPC_HEIGHT  # noqa: E402
 from proto3d.world3d import heading, panel_placement, to_world  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -131,9 +130,14 @@ def test_the_door_panels_swing_with_the_stall_doors() -> None:
         assert abs((view.node.getH() - facing + 180) % 360 - 180) < 1e-3
 
 
-def test_each_npc_in_sight_is_a_column_on_its_body() -> None:
+def test_each_npc_in_sight_is_a_person_on_its_body() -> None:
+    """T1-3 (was a column, T1-2a): a person on the middle of the NPC's body,
+    its shoulders along the body's shoulders (the way it lies in the game),
+    as tall as people3d says; the rest hidden."""
+    from proto3d.people3d import HEIGHT_M
+
     frontend = _frontend()
-    seen = set()
+    seen, settled = set(), 0
     for frame in range(1150, replay.frame_count(), 30):  # from the first coming in, on
         _play(frontend, frame)
         scene = frontend.manager.current_scene
@@ -142,14 +146,23 @@ def test_each_npc_in_sight_is_a_column_on_its_body() -> None:
         for npc in shown:
             node = frontend.view.npcs[npc.npc_id]
             assert not node.isHidden()
-            low, high = node.getTightBounds(root)
             x, y, width, height = npc.rect
-            assert _close(tuple(low), to_world(x, y + height, 0))
-            assert _close(tuple(high), to_world(x + width, y, NPC_HEIGHT))
+            assert _close(tuple(node.getPos()), to_world(x + width / 2, y + height / 2, 0))
+            facing = frontend.view.facings[npc.npc_id]
+            if facing.shown != facing.target:
+                continue  # turning
+            settled += 1
+            low, high = node.getTightBounds(root)
+            shoulders, depth = (s / 50 for s in npc.body)
+            across, along = (high.y - low.y, high.x - low.x) if npc.lies_across else (high.x - low.x, high.y - low.y)
+            assert abs(across - shoulders) < 1e-4 and along <= depth + 1e-4
+            assert abs(low.z) < 1e-4 and abs(high.z - HEIGHT_M[npc.gender]) < 1e-4
+            corner_low, corner_high = to_world(x, y + height, 0), to_world(x + width, y, 0)
+            assert all(corner_low[i] - 1e-4 <= low[i] and high[i] <= corner_high[i] + 1e-4 for i in (0, 1))
         hidden = set(frontend.view.npcs) - {npc.npc_id for npc in shown}
         assert all(frontend.view.npcs[npc_id].isHidden() for npc_id in hidden)
         seen |= {npc.npc_id for npc in shown}
-    assert len(seen) >= 2
+    assert len(seen) >= 2 and settled >= 5
 
 
 def test_the_hud_says_what_the_game_says() -> None:

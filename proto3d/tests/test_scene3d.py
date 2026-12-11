@@ -67,7 +67,8 @@ def test_the_floor_and_ceiling_cover_the_room(data) -> None:
 
 def test_merged_by_light_into_few_nodes_with_windows_and_the_way_out_unlit(data) -> None:
     scene = build_scene(data)
-    assert set(scene.groups) == {"lit", "unlit"}
+    assert set(scene.groups) == {"lit", "unlit", "floor"}  # T1-3: the floor tiled, apart
+    assert scene.groups["floor"].hasTexture() and not scene.groups["lit"].hasTexture()
     assert scene.groups["unlit"].hasLightOff() and not scene.groups["lit"].hasLightOff()
     unlit = {b.kind for b in scene.boxes if b.kind in UNLIT}
     assert unlit == {"window", "exit"}

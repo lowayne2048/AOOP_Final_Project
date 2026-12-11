@@ -3,12 +3,13 @@
     .venv3d/bin/python -m proto3d.game3d                 # V5, as main.py --layout V5
     .venv3d/bin/python -m proto3d.game3d --seed 7 --fixed
     .venv3d/bin/python -m proto3d.game3d --map male      # T1-2b: the big map, as main.py --map
-    .venv3d/bin/python -m proto3d.game3d --report        # T1-2b: its frame times, JSON
+    .venv3d/bin/python -m proto3d.game3d --report [V5] [--no-shadows] [--no-per-pixel]  # frame times, JSON
 
 Each frame as game.py's: the frame's events to SceneManager.handle_event,
 then turn_view and update with the held keys; render() is never called, the
 3D view reads the state instead (View3D). WASD walk, Shift run, left-drag or
-arrows look, E / L / F at a stall, Esc pause, F12 a screenshot; close the
+arrows look, E / L / F at a stall, Esc pause, F12 a screenshot, F5 / F6
+shadows and per-pixel lighting off and on (T1-3); close the
 window to quit. ``--fixed``: every frame 1/60 s (as the debug tools' clock).
 """
 
@@ -18,7 +19,7 @@ import argparse
 from pathlib import Path
 from time import perf_counter
 
-from proto3d.app import add_lights, load_pygame
+from proto3d.app import load_pygame
 from proto3d.env import configure, driver_info
 from proto3d.env_check import frame_stats
 from proto3d.input3d import InputAdapter
@@ -63,13 +64,16 @@ def use_sky(base) -> None:
 class Frontend:
     """The game, the input adapter and the view; ``step`` is one frame."""
 
-    def __init__(self, manager, render, camera) -> None:
+    def __init__(self, manager, render, camera, lighting=None) -> None:
+        """``lighting``: a lighting3d.Lighting to keep over the player (None:
+        no lights, as in tests with no window)."""
         from proto3d.view3d import View3D
 
         self.manager = manager
         self.input = InputAdapter()
         self.view = View3D(render, camera, manager)
-        self.view.sync()
+        self.lighting = lighting
+        self._show(0.0)
 
     def step(self, dt: float) -> None:
         for event in self.input.take_events():
@@ -77,7 +81,17 @@ class Frontend:
         keys = self.input.held()
         self.manager.turn_view(dt, keys)
         self.manager.update(dt, keys)
-        self.view.sync()
+        self._show(dt)
+
+    def _show(self, dt: float) -> None:
+        self.view.sync(dt)
+        scene = self.view.game_scene()
+        if self.lighting is not None and scene is not None:
+            from map_data import FP_CEILING_HEIGHT
+
+            ceiling = scene.game_map.data.ceiling_height or FP_CEILING_HEIGHT
+            position = self.view.camera.getPos()
+            self.lighting.follow(position.getX(), position.getY(), self.view.base_height(scene), ceiling)
 
 
 def hud_lines(manager) -> tuple[list[str], list[str], str]:
@@ -127,18 +141,22 @@ class Game3D:
         base.disableMouse()
         use_sky(base)
         setup_lens(base.camLens, size[0] / size[1])
-        add_lights(base)
+        from proto3d.lighting3d import Lighting
+
+        self.lighting = Lighting(base.render)
         self.info = driver_info(base)
         clock = ClockObject.getGlobalClock()
         clock.setMode(ClockObject.MLimited)
         clock.setFrameRate(FRAME_RATE)
-        self.frontend = Frontend(manager, base.render, base.camera)
+        self.frontend = Frontend(manager, base.render, base.camera, self.lighting)
         thrower = base.buttonThrowers[0].node()
         thrower.setButtonDownEvent("t1-down")
         thrower.setButtonUpEvent("t1-up")
         base.accept("t1-down", self.frontend.input.press)
         base.accept("t1-up", self.frontend.input.release)
         base.accept("f12", self.screenshot)
+        base.accept("f5", lambda: self.lighting.set_shadows(not self.lighting.shadows))
+        base.accept("f6", lambda: self.lighting.set_per_pixel(not self.lighting.per_pixel))
         base.accept("window-event", self._resize)
 
         def text(pos, align, scale=0.05):
@@ -180,7 +198,8 @@ class Game3D:
         self.bottom.setText("\n".join(bottom))
         self.middle.setText(middle)
         stats = frame_stats(self.frame_times)
-        self.corner.setText(f"{self.info['renderer']}\nframe {stats['mean_ms']} ms (p95 {stats['p95_ms']})")
+        light = f"shadows {'on' if self.lighting.shadows else 'off'} (F5), per-pixel {'on' if self.lighting.per_pixel else 'off'} (F6)"
+        self.corner.setText(f"{self.info['renderer']}\nframe {stats['mean_ms']} ms (p95 {stats['p95_ms']})\n{light}")
         return task.cont
 
     def run(self) -> None:
@@ -193,32 +212,34 @@ REPORT_SPOTS = [(2100, 553, 2), (900, 250, 3), (3300, 553, 1), (600, 553, 4)]
 WARM_UP_FRAMES = 120
 
 
-def report_map(size=(1280, 720), seconds_per_spot: float = 3.0) -> dict:
-    """T1-2b: frame times on the big map, windowed, no frame limit: the
-    replay's stairs route played (the game each frame, fixed 1/60 s), then
-    turning round at a few spots in the building (the camera only)."""
+def report(route: str = "stairs", shadows: bool = True, per_pixel: bool = True, size=(1280, 720),
+           seconds_per_spot: float = 3.0) -> dict:
+    """Frame times, windowed, no frame limit: a replay route played (the
+    game each frame, fixed 1/60 s; T1-2b), then on the big map turning
+    round at a few spots in the building (the camera only); T1-3 with the
+    shadows and the per-pixel lighting on or off."""
     import math
 
-    notes = configure("T1-2b report", size=size)
+    notes = configure("T1 report", size=size)
     from direct.showbase.ShowBase import ShowBase
-    from panda3d.core import GeomNode
 
     from map_data import FP_EYE_HEIGHT
     from proto3d import replay
     from proto3d.camera3d import place_camera, setup_lens
+    from proto3d.lighting3d import Lighting
     from proto3d.world3d import floor_height
 
-    manager = replay.start_route("stairs")
+    manager = replay.start_route(route)
     base = ShowBase()
     setup_lens(base.camLens, size[0] / size[1])
-    add_lights(base)
     use_sky(base)
-    frontend = Frontend(manager, base.render, base.camera)
+    lighting = Lighting(base.render, shadows=shadows, per_pixel=per_pixel)
+    frontend = Frontend(manager, base.render, base.camera, lighting)
     frontend.input.pointer(replay.POINTER_START)
     engine = base.graphicsEngine
-    route, simulated = [], []
+    played, simulated = [], []
     previous = perf_counter()
-    for pressed, released, pointer in replay.frames(replay.STAIRS_SCRIPT):
+    for pressed, released, pointer in replay.frames(replay.ROUTES[route]["script"]):
         for name in pressed:
             frontend.input.press(name)
         for name in released:
@@ -229,29 +250,35 @@ def report_map(size=(1280, 720), seconds_per_spot: float = 3.0) -> dict:
         simulated.append((perf_counter() - started) * 1000)
         engine.renderFrame()
         now = perf_counter()
-        route.append((now - previous) * 1000)
+        played.append((now - previous) * 1000)
         previous = now
     sweep = []
-    for x, y, floor in REPORT_SPOTS:
-        start = previous = perf_counter()
-        while previous - start < seconds_per_spot:
-            t = previous - start
-            place_camera(base.camera, x, y, floor_height(floor) + FP_EYE_HEIGHT, t * 120.0, 10 * math.sin(t * 2))
-            engine.renderFrame()
-            now = perf_counter()
-            sweep.append((now - previous) * 1000)
-            previous = now
+    if replay.ROUTES[route]["big_map"] is not None:
+        for x, y, floor in REPORT_SPOTS:
+            start = previous = perf_counter()
+            while previous - start < seconds_per_spot:
+                t = previous - start
+                place_camera(base.camera, x, y, floor_height(floor) + FP_EYE_HEIGHT, t * 120.0, 10 * math.sin(t * 2))
+                lighting.follow(base.camera.getX(), base.camera.getY(), floor_height(floor), 160)
+                engine.renderFrame()
+                now = perf_counter()
+                sweep.append((now - previous) * 1000)
+                previous = now
     nodes = frontend.view.scene.root.findAllMatches("**/+GeomNode")
     result = {
         "driver": driver_info(base)["renderer"],
         "notes": notes,
+        "route": route,
+        "shadows": shadows,
+        "per_pixel": per_pixel,
         "boxes": len(frontend.view.scene.boxes),
         "doors": len(frontend.view.scene.doors),
         "geom_nodes": nodes.getNumPaths(),
-        "route": frame_stats(route[WARM_UP_FRAMES:]),
-        "route_simulation": frame_stats(simulated[WARM_UP_FRAMES:]),
-        "sweep": frame_stats(sweep),
+        "played": frame_stats(played[WARM_UP_FRAMES:]),
+        "simulation": frame_stats(simulated[WARM_UP_FRAMES:]),
     }
+    if sweep:
+        result["sweep"] = frame_stats(sweep)
     base.destroy()
     return result
 
@@ -262,12 +289,15 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=None)
     parser.add_argument("--fixed", action="store_true", help="every frame 1/60 s")
     parser.add_argument("--map", choices=("male", "female"), help="T1-2b: the big map, at the desk on 2F")
-    parser.add_argument("--report", action="store_true", help="T1-2b: frame times on the big map, JSON")
+    parser.add_argument("--report", choices=("stairs", "V5"), nargs="?", const="stairs",
+                        help="T1-2b: frame times on a replay route (the big map's stairs by default), JSON")
+    parser.add_argument("--no-shadows", action="store_true", help="T1-3: the key light casts none")
+    parser.add_argument("--no-per-pixel", action="store_true", help="T1-3: lighting per vertex")
     args = parser.parse_args()
     if args.report:
         import json
 
-        print(json.dumps(report_map()))
+        print(json.dumps(report(args.report, not args.no_shadows, not args.no_per_pixel)))
         return
     Game3D(args.layout, args.seed, args.fixed, big_map=args.map).run()
 

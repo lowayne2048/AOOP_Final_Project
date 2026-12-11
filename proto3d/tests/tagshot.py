@@ -55,8 +55,19 @@ class TagCamera:
         self.scene = scene_from_boxes(boxes, color=lambda box: colors.get(tag_of(box), (128, 128, 128)))
         self.scene.root.reparentTo(self.render)
 
-    def count(self, x: float, y: float, eye: float, yaw: float, pitch: float = 0.0) -> Counter:
-        """Pixels of each tag seen from map (x, y), ``eye`` px over the
+    def show_nodes(self, tagged: dict[str, object], colors: dict[str, tuple[int, int, int]]) -> None:
+        """T1-3: whole node trees (a scene, people), each one flat color by
+        its tag (textures, lights and shaders off)."""
+        self.colors = colors
+        for tag, node in tagged.items():
+            node.reparentTo(self.render)
+            node.setColor(*(c / 255 for c in colors[tag]), 1, 1)
+            node.setTextureOff(1)
+            node.setLightOff(1)
+            node.setShaderOff(1)
+
+    def shot(self, x: float, y: float, eye: float, yaw: float, pitch: float = 0.0):
+        """The picture (a PNMImage) from map (x, y), ``eye`` px over the
         ground floor's floor."""
         from panda3d.core import PNMImage
 
@@ -67,6 +78,12 @@ class TagCamera:
         self.engine.renderFrame()
         image = PNMImage()
         assert self.buffer.getScreenshot(image)
+        return image
+
+    def count(self, x: float, y: float, eye: float, yaw: float, pitch: float = 0.0) -> Counter:
+        """Pixels of each tag seen from map (x, y), ``eye`` px over the
+        ground floor's floor."""
+        image = self.shot(x, y, eye, yaw, pitch)
         by_color = {color: tag for tag, color in self.colors.items()}
         seen: Counter = Counter()
         for px in range(image.getXSize()):

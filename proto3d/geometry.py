@@ -43,3 +43,30 @@ def box_node(name: str, low: tuple[float, float, float], high: tuple[float, floa
     node = GeomNode(name)
     node.addGeom(geom)
     return node
+
+
+def disc_node(name: str, radius: float, color: Color, segments: int = 32) -> GeomNode:
+    """T1-3: a flat disc of ``radius`` round the origin, facing up (+Z)."""
+    from math import cos, pi, sin
+
+    data = GeomVertexData(name, GeomVertexFormat.getV3n3c4(), Geom.UHStatic)
+    data.setNumRows(segments + 1)
+    vertex = GeomVertexWriter(data, "vertex")
+    normal = GeomVertexWriter(data, "normal")
+    tint = GeomVertexWriter(data, "color")
+    for index in range(segments + 1):
+        if index == 0:
+            vertex.addData3(0, 0, 0)
+        else:
+            angle = 2 * pi * (index - 1) / segments
+            vertex.addData3(radius * cos(angle), radius * sin(angle), 0)
+        normal.addData3(0, 0, 1)
+        tint.addData4(*color)
+    triangles = GeomTriangles(Geom.UHStatic)
+    for index in range(1, segments + 1):
+        triangles.addVertices(0, index, index % segments + 1)  # counter-clockwise from above
+    geom = Geom(data)
+    geom.addPrimitive(triangles)
+    node = GeomNode(name)
+    node.addGeom(geom)
+    return node

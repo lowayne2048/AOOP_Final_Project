@@ -194,7 +194,6 @@ def run_panda(route: str = "V5", offscreen: bool = False) -> dict:
     configure("T1-2a replay", size=(640, 360), offscreen=offscreen)
     from direct.showbase.ShowBase import ShowBase
 
-    from proto3d.app import add_lights
     from proto3d.camera3d import setup_lens
     from proto3d.game3d import Frontend, use_sky
 
@@ -202,9 +201,10 @@ def run_panda(route: str = "V5", offscreen: bool = False) -> dict:
     manager = start_route(route)
     base = ShowBase()
     setup_lens(base.camLens, 640 / 360)
-    add_lights(base)
     use_sky(base)
-    frontend = Frontend(manager, base.render, base.camera)
+    from proto3d.lighting3d import Lighting
+
+    frontend = Frontend(manager, base.render, base.camera, Lighting(base.render))
     frontend.input.pointer(POINTER_START)
     trace = _Trace()
     for pressed, released, pointer in frames(script):

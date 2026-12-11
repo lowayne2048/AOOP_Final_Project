@@ -1,21 +1,27 @@
 """T1-2a: the game's state, as it is, in the 3D view (read only).
 
 Each frame: the camera at the player's eyes (the scene's fp_camera), every
-stall door where StallDoor has it, each NPC on screen a column on its body's
-rect (people come in T1-3). The static scene is built once for each restroom
-the player is in (scene3d.build_scene); on the big map (FloorScene) the
-whole building, every floor's doors (T1-2b).
+stall door where StallDoor has it, each NPC on screen a person standing on
+its body (T1-3, people3d: facing as the game has it), and the circles on the
+floor where the player may line up (as the top-down map's). The static
+scene is built once for each restroom the player is in
+(scene3d.build_scene); on the big map (FloorScene) the whole building,
+every floor's doors (T1-2b).
 """
 
 from __future__ import annotations
 
-from proto3d.camera3d import place_camera
-from proto3d.geometry import box_node
 from proto3d.building3d import build_building
+from proto3d.camera3d import place_camera
+from proto3d.geometry import disc_node
+from proto3d.people3d import Facing, build_person, person_heading
 from proto3d.scene3d import DoorView, build_scene
 from proto3d.world3d import PX_PER_M, floor_height, to_world
 
-NPC_HEIGHT = 85.0  # px: 1.7 m, a column for now (T1-3: people)
+SPOT_COLOR = (1.0, 1.0, 1.0, 0.55)  # map_renderer.draw_player_spot: glowing white
+SPOT_GLOW = (1.0, 1.0, 1.0, 0.2)
+SPOT_GLOW_PX = 5
+SPOT_LIFT_PX = 0.4  # over the floor's top
 
 
 class View3D:
@@ -25,8 +31,15 @@ class View3D:
         self.manager = manager
         self.scene = None  # scene3d.Scene3D of the restroom on screen
         self.built_for = None  # the game scene it was built for
-        self.npcs: dict[str, object] = {}  # npc_id -> NodePath
+        self.npcs: dict[str, object] = {}  # npc_id -> NodePath (a person)
+        self.facings: dict[str, Facing] = {}
         self.npc_root = render.attachNewNode("npcs")
+        self.spots: list = []  # NodePaths, reused
+        self.spot_root = render.attachNewNode("player spots")
+        self.spot_root.setLightOff(1)
+        self.spot_root.setTransparency(1)  # TransparencyAttrib.M_alpha
+        self.spot_root.setDepthWrite(False)
+        self.spot_root.setBin("transparent", 0)
 
     def game_scene(self):
         """The restroom on screen (None: not a restroom, no 3D of it yet)."""
@@ -41,7 +54,7 @@ class View3D:
         floor = getattr(scene, "floor", None)
         return floor_height(floor) if isinstance(floor, int) else 0.0
 
-    def sync(self) -> None:
+    def sync(self, dt: float = 0.0) -> None:
         scene = self.game_scene()
         if scene is not self.built_for:
             self._rebuild(scene)
@@ -49,7 +62,8 @@ class View3D:
             return
         for door in self.scene.doors.values():
             door.sync()
-        self._sync_npcs(scene)
+        self._sync_npcs(scene, dt)
+        self._sync_spots(scene)
         camera = scene.fp_camera()
         x, y = camera.position
         eye = self.base_height(scene) + camera.eye_height
@@ -86,22 +100,50 @@ class View3D:
             npcs.append(own.occupant)
         return npcs
 
-    def _sync_npcs(self, scene) -> None:
+    def walkers(self) -> dict:
+        """Each NPC's walker (how it moves: NPCWalker.velocity, .faces)."""
+        return {trip.npc: trip.walker for traffic in self.manager.traffic.values() for trip in traffic.trips}
+
+    def _sync_npcs(self, scene, dt: float) -> None:
         shown = {npc.npc_id: npc for npc in self.shown_npcs(scene)}
         for npc_id, node in self.npcs.items():
             if npc_id not in shown:
                 node.hide()
         base = self.base_height(scene)
+        walkers = self.walkers() if shown else {}
         for npc_id, npc in shown.items():
             node = self.npcs.get(npc_id)
             if node is None:
-                from map_renderer import NPC_COLORS
-
-                color = NPC_COLORS[npc.gender]  # as on the map
-                rgba = (color[0] / 255, color[1] / 255, color[2] / 255, 1.0)
-                node = self.npc_root.attachNewNode(box_node(f"npc-{npc_id}", (0, 0, 0), (1, 1, 1), rgba))
+                shoulders, depth = npc.body if npc.body is not None else npc.rect.size
+                node = self.npc_root.attachNewNode(f"npc-{npc_id}")
+                build_person(npc.gender, shoulders / PX_PER_M, depth / PX_PER_M).reparentTo(node)
                 self.npcs[npc_id] = node
-            x, y, width, height = npc.rect
-            node.setPos(*to_world(x, y + height, base))
-            node.setScale(width / PX_PER_M, height / PX_PER_M, NPC_HEIGHT / PX_PER_M)
+                self.facings[npc_id] = Facing()
+            yaw = self.facings[npc_id].update(npc, walkers.get(npc), dt)
+            x, y, width, height = npc.rect  # its exact middle (a body may be 25 px wide)
+            node.setPos(*to_world(x + width / 2, y + height / 2, base))
+            node.setH(person_heading(yaw))
             node.show()
+
+    def player_spots(self, scene) -> list:
+        """Where the circles glow (the restroom's traffic, as its render)."""
+        traffic = self.manager.traffic.get(scene.stall_manager.restroom_id)
+        return list(traffic.player_spots()) if traffic is not None else []
+
+    def _sync_spots(self, scene) -> None:
+        from tail_join_traffic import PLAYER_SPOT_RADIUS
+
+        spots = self.player_spots(scene)
+        while len(self.spots) < len(spots):
+            spot = self.spot_root.attachNewNode("spot")
+            radius = PLAYER_SPOT_RADIUS / PX_PER_M
+            spot.attachNewNode(disc_node("glow", radius + SPOT_GLOW_PX / PX_PER_M, SPOT_GLOW)).setZ(0.001)
+            spot.attachNewNode(disc_node("circle", radius, SPOT_COLOR)).setZ(0.002)
+            self.spots.append(spot)
+        base = self.base_height(scene) + SPOT_LIFT_PX
+        for index, node in enumerate(self.spots):
+            if index < len(spots):
+                node.setPos(*to_world(*spots[index], base))
+                node.show()
+            else:
+                node.hide()
