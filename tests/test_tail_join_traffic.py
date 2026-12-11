@@ -62,10 +62,15 @@ class _Run:
             self.traffic.populate_initial()
         self.game_map = GameMap(self.map, self.stalls)
         self.maps = {ROOM: self.game_map, HALLWAY: GameMap(HALLWAY_MAPS[HOME_FLOOR])}
+        # The player standing in the restroom (a rect), if anywhere.
+        self.player: pygame.Rect | None = None
 
     def bodies(self) -> Bodies:
         walkers = {trip.npc: trip.walker for trip in self.traffic.trips}
-        return Bodies(walkers.keys(), None, None, walkers.get, self.maps)
+        player = self.player
+        if player is None:
+            return Bodies(walkers.keys(), None, None, walkers.get, self.maps)
+        return Bodies(walkers.keys(), ROOM, lambda: player, walkers.get, self.maps)
 
     def step(self) -> None:
         self.traffic.update(FRAME, bodies=self.bodies())
@@ -252,6 +257,44 @@ def test_with_its_line_empty_it_walks_straight_up_it_to_the_door() -> None:
     assert off_the_column and max(off_the_column) <= 1
 
 
+def test_with_the_way_in_taken_it_comes_in_by_the_way_out() -> None:
+    # R1d-3c-1.1: the player stands between the entry and the look point;
+    # the stalls can be seen from the way out level with it as well.
+    run = _Run(3, populate=False)
+    run.traffic.stop_arrivals()
+    run.player = pygame.Rect(0, 0, 25, 13)
+    run.player.center = (375, 500)
+    trip = run.traffic.send_in()
+    picked_at = []
+    touched = []
+
+    def track() -> None:
+        if trip.npc.location == ROOM:
+            touched.append(trip.npc.rect.colliderect(run.player))
+            if trip.phase is TripPhase.TO_RESTROOM:
+                picked_at[:] = [_here(trip)]
+
+    assert _until(run, lambda: trip.phase not in (TripPhase.TO_RESTROOM,), 10, track)
+    assert abs(WAYS.out_lane.offset(picked_at[0])) <= 1
+    assert not any(touched)
+    assert _until(run, lambda: trip.phase is TripPhase.OPENING_DOOR, 10, track)
+
+
+def test_choosing_on_the_way_out_it_walks_along_it_to_its_line() -> None:
+    run = _Run(3, populate=False)
+    run.traffic.stop_arrivals()
+    trip = run.traffic.send_in()
+    spot = WAYS.out_lane.level_with(WAYS.look_point)
+    trip.npc.place(ROOM, spot)
+    stall = run.stall(2)
+    route = run.traffic._route_to_door(trip, stall)
+    line = stall.queue_line
+    assert route == [
+        WAYS.out_lane.level_with(line.point(line.along(spot), line.across(stall.interaction_point))),
+        stall.interaction_point,
+    ]
+
+
 @pytest.mark.parametrize("index", [0, 1, 2])
 def test_out_of_a_stall_it_goes_down_beside_its_own_line(index) -> None:
     run = _Run(4, populate=False)
@@ -300,6 +343,47 @@ def test_held_up_in_its_line_by_a_later_joiner_ahead_it_lets_them_go_first() -> 
         5,
     )
     assert queue.members == (second.npc, first.npc)
+
+
+def _at_the_foot_of_its_line_behind_the_player():
+    """The only one in line for an occupied stall, standing a place below
+    the line's last place, with the player in the column between."""
+    run = _Run(5, populate=False)
+    traffic = run.traffic
+    traffic.stop_arrivals()
+    stall = run.stall(1)
+    traffic.place_in_stall(stall, 300)
+    queue = run.queue(1)
+    line = queue.line
+    trip = traffic._new_trip()
+    queue.join(trip.npc)
+    trip.queue = queue
+    head = line.along(line.place(0))
+    trip.npc.place(ROOM, line.point(head + 4 * line.spacing, line.across(line.head)))
+    trip._phase = TripPhase.QUEUED
+    run.player = pygame.Rect(0, 0, 25, 13)
+    run.player.center = line.point(head + 2 * line.spacing, line.across(line.head))
+    return run, trip, queue
+
+
+def test_from_the_foot_of_its_line_it_walks_up_round_whoever_is_in_the_way() -> None:
+    """R1d-3c-1.1: up its line from the foot it walks like anywhere else
+    (round the player standing in the column), not one place at a time."""
+    run, trip, queue = _at_the_foot_of_its_line_behind_the_player()
+    touched = []
+    assert _until(
+        run,
+        lambda: _here(trip) == queue.spot(0),
+        8,
+        lambda: touched.append(trip.npc.rect.colliderect(run.player)),
+    )
+    assert not any(touched)
+
+
+def test_moving_up_one_place_at_a_time_it_would_wait_behind_the_player(monkeypatch) -> None:
+    monkeypatch.setattr(TailJoinTraffic, "_walk_up_to_the_line", lambda self, trip: None)
+    run, trip, queue = _at_the_foot_of_its_line_behind_the_player()
+    assert not _until(run, lambda: _here(trip) == queue.spot(0), 8)
 
 
 def test_the_head_waits_while_someone_is_between_it_and_the_door() -> None:

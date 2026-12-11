@@ -171,7 +171,7 @@ def test_someone_who_only_just_stopped_is_waited_for_a_while_first(no_look_ahead
 def test_finding_no_way_it_waits_and_looks_again_a_moment_later(no_look_ahead, monkeypatch) -> None:
     calls = []
     monkeypatch.setattr(
-        Router, "way_round", lambda self, npc, route, blocker, bodies: calls.append(1)
+        Router, "way_round", lambda self, npc, route, blocker, bodies, instead=None: calls.append(1)
     )
     room = _Room(player=(480, 500))
     walker = room.npc(1, (420, 500), [(560, 500)])
@@ -193,6 +193,18 @@ def test_where_it_goes_after_its_route_is_headed_for_instead(no_look_ahead) -> N
     room.run(walker, 3.0)
     assert walker.reroutes == 1
     assert walker.npc.position.distance_to(place) < 1
+
+
+def test_with_someone_at_the_end_another_spot_as_good_is_headed_for(no_look_ahead) -> None:
+    # R1d-3c-1.1: the look point taken, the stalls are seen from the way out.
+    end = (386.0, 500.0)
+    other = (386.0, 466.0)
+    room = _Room(player=(380, 500))
+    walker = room.npc(1, (343, 500), [end])
+    walker.instead_of_end = lambda: other
+    assert room.run(walker, 3.0)
+    assert walker.reroutes == 1
+    assert walker.npc.position == pygame.Vector2(other)
 
 
 def test_with_nowhere_to_head_on_it_waits_at_the_end_of_its_route(no_look_ahead) -> None:
@@ -227,11 +239,100 @@ def test_a_way_it_cannot_set_off_on_still_ends_in_passing_through(no_look_ahead,
     stander.still_s = STANDING_S + 1
     walker = room.npc(1, (440, 500), [(560, 500)])
     monkeypatch.setattr(
-        Router, "way_round", lambda self, npc, route, blocker, bodies: ([(480.0, 500.0)], [(560, 500)])
+        Router, "way_round", lambda self, npc, route, blocker, bodies, instead=None: ([(480.0, 500.0)], [(560, 500)])
     )
     room.run(walker, 4.0)
     assert walker.reroutes >= 2
     assert walker.pass_throughs >= 1
+
+
+# --- Never into a wall (R1d-3c-1.1) ---------------------------------------------------------
+
+# Straight down from above the screen wall in front of the stalls to below it.
+_OVER_THE_SCREEN = ((300, 420), [(300, 470)])
+
+
+def _walk_watching_walls(monkeypatch=None, *, check=True) -> tuple[RoutingWalker, bool, int]:
+    """An NPC sent straight through the screen wall: the walker, whether it
+    got there, and how many frames its body was in a wall."""
+    if not check:
+        monkeypatch.setattr(Router, "through_walls", lambda self, npc, route, bodies: (route, 0))
+    room = _Room()
+    at, route = _OVER_THE_SCREEN
+    walker = room.npc(1, at, route)
+    room.router.prepare([walker.npc.body], room.bodies())
+    in_wall = 0
+    for _ in range(round(10 / FRAME)):
+        if walker.walk(FRAME, room.bodies()):
+            return walker, True, in_wall
+        in_wall += room.router.in_a_wall(walker.npc.rect)
+    return walker, False, in_wall
+
+
+def test_a_route_through_a_wall_is_walked_round_it_from_the_start() -> None:
+    walker, arrived, in_wall = _walk_watching_walls()
+    assert arrived and in_wall == 0
+    assert walker.wall_fixes == 1
+    assert walker.wall_stops == 0
+
+
+def test_unchecked_it_stops_at_the_wall_and_finds_a_way_round(monkeypatch) -> None:
+    walker, arrived, in_wall = _walk_watching_walls(monkeypatch, check=False)
+    assert in_wall == 0
+    assert walker.wall_stops >= 1
+    assert arrived and walker.reroutes >= 1
+
+
+def test_without_the_guard_it_would_walk_through_the_wall(monkeypatch) -> None:
+    monkeypatch.setattr(RoutingWalker, "_walks_into_wall", lambda self, previous: False)
+    _, _, in_wall = _walk_watching_walls(monkeypatch, check=False)
+    assert in_wall > 0
+
+
+def test_stopped_at_a_wall_without_looking_for_a_way_it_stays_there(monkeypatch) -> None:
+    monkeypatch.setattr(RoutingWalker, "_on_wall", lambda self, bodies: None)
+    _, arrived, in_wall = _walk_watching_walls(monkeypatch, check=False)
+    assert in_wall == 0 and not arrived
+
+
+# In the way in, beside the end of the wall along the bottom, lying across
+# (turned walking down to get round someone): up and to the right the wall's
+# corner is in the way of a body lying either way.
+_BY_THE_DOORWAY = (343.21, 521.17)
+
+
+def _in_the_doorway(room: _Room, route) -> RoutingWalker:
+    walker = room.npc(1, _BY_THE_DOORWAY)
+    walker.npc.turn_body(pygame.Vector2(1, 0), lambda rect: True)
+    assert walker.npc.lies_across
+    room.router.prepare([walker.npc.body], room.bodies())
+    walker.waypoints = list(route)
+    walker._unchecked = False  # as a way back onto its route is (07B-2)
+    return walker
+
+
+@pytest.mark.parametrize("going_round", [False, True])
+def test_a_way_round_a_wall_that_first_steps_back_is_walked_from_its_start(going_round) -> None:
+    # R1d-3c-1.1: the first point, a step back to the left, was taken as
+    # passed; it walked into the corner again and again, for good. Going
+    # round someone into the wall, it gives that up for the way found too.
+    room = _Room()
+    walker = _in_the_doorway(room, [(366, 502), (386, 500)])
+    if going_round:
+        walker.detour[:] = [(350.0, 521.0)]
+    assert room.run(walker, 3.0)
+    assert walker.wall_stops <= 2
+
+
+def test_stopped_by_a_wall_it_takes_nothing_on_its_route_as_passed() -> None:
+    room = _Room()
+    into_the_corner = (350.0, 521.0)
+    walker = _in_the_doorway(room, [into_the_corner, (300, 521)])
+    walker._retry_s = 0.5
+    for _ in range(3):
+        walker.walk(FRAME, room.bodies())
+    assert walker.wall_stops >= 1
+    assert walker.waypoints[0] == into_the_corner
 
 
 # --- What is in the way ---------------------------------------------------------------------

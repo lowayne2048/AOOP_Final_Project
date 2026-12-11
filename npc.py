@@ -141,6 +141,11 @@ class NPC:
         rect.center = (round(self.position.x), round(self.position.y))
         return rect
 
+    @property
+    def lies_across(self) -> bool:
+        """Whether its body lies across the map (walking left or right)."""
+        return self._facing_across
+
     def set_body(self, body: Body | None) -> None:
         """Take a person-shaped body (across, front to back), or the plain
         square again (None); the centre stays where it is."""

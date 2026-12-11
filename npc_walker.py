@@ -253,7 +253,8 @@ class NPCWalker:
             npc, npc.rect, previous, ignore_npcs=self.passing_through
         )
         off_route = bool(saved_detour) and bodies.blocked_by_map(npc.location, npc.rect)
-        if blocker is None and not off_route:
+        walled = self._walks_into_wall(previous)
+        if blocker is None and not off_route and not walled:
             self._turn_body(npc.position - start, bodies)
             self._moved(bodies)
             # 07B-3a.2: walking a way round is not being stuck.
@@ -263,9 +264,13 @@ class NPCWalker:
         npc.position.update(start)
         targets[:] = saved
         self.detour[:] = saved_detour
-        if off_route:
+        if off_route or (walled and saved_detour):
+            # A way round someone into a wall is given up: back onto the route.
             self.detour.clear()
             self.rejoining = True
+        if walled:
+            self._on_wall(bodies)
+            return
         if blocker is None:
             self._track_progress(dt, held=False)
             return
@@ -356,6 +361,16 @@ class NPCWalker:
         ):
             self.passing_through = True
             self.pass_throughs += 1
+
+    def _walks_into_wall(self, previous: pygame.Rect) -> bool:
+        """R1d-3c-1.1: whether this step took the body into a wall, a fixture
+        or out of the room (from clear of them). Never here: routes are
+        trusted; the routing walker (V5) checks."""
+        return False
+
+    def _on_wall(self, bodies: Bodies) -> None:
+        """R1d-3c-1.1: a step into a wall was taken back; what next (the
+        routing walker finds a way round)."""
 
     def _find_another_way(
         self, blocker: object, bodies: Bodies, *, may_detour: bool

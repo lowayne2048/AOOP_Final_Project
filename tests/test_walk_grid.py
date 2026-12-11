@@ -20,24 +20,22 @@ ROOM = pygame.Rect(0, 0, 200, 200)
 
 
 def _grid(walls, bounds=ROOM, body=MALE) -> WalkGrid:
-    rects = [pygame.Rect(wall) for wall in walls]
-
-    def blocked(rect: pygame.Rect) -> bool:
-        return not bounds.contains(rect) or rect.collidelist(rects) != -1
-
-    return WalkGrid(bounds, body, blocked)
+    return WalkGrid(bounds, body, [pygame.Rect(wall) for wall in walls])
 
 
-def _walk_is_clear(walls, start, points, body=MALE, bounds=ROOM) -> bool:
+def _walk_is_clear(walls, start, points, body=MALE, bounds=ROOM, lying=None) -> bool:
     """Every 1 px step along the path keeps the body (lying the way it
-    walks) out of the walls and in bounds."""
+    walks, turning as body_shape turns it, from ``lying`` if given) out of
+    the walls and in bounds."""
     from body_shape import body_size, faces_across, yaw_of
 
     rects = [pygame.Rect(wall) for wall in walls]
     here = pygame.Vector2(start)
+    across = None if lying is None else bool(lying)
     for point in points:
         stretch = pygame.Vector2(point) - here
-        size = body_size(body, faces_across(yaw_of(stretch.x, stretch.y), None))
+        across = faces_across(yaw_of(stretch.x, stretch.y), across)
+        size = body_size(body, across)
         steps = max(1, int(stretch.length()))
         for step in range(1, steps + 1):
             centre = here + stretch * (step / steps)
@@ -97,7 +95,9 @@ def test_a_wall_is_walked_round_and_the_way_is_pulled_straight() -> None:
     path = find_path(obstacles, (30, 150), (170, 150))
     assert path is not None and path[-1] == (170, 150)
     straight = smooth(obstacles, (30, 150), path)
-    assert len(straight) <= 5 < len(path)
+    # A handful of corners (more near the slants: a body there has to fit
+    # either way it may lie), far fewer than cells.
+    assert len(straight) <= 8 and 3 * len(straight) < len(path)
     assert _walk_is_clear(walls, (30, 150), straight)
     assert all(clear_sight(obstacles, a, b) for a, b in zip([(30, 150), *straight], straight))
 
@@ -192,3 +192,75 @@ def test_the_room_lines_take_up_moves_with_the_restroom(offset) -> None:
     base = _v5_queues()
     base.queues[1].join(MaleNormalStudent("n", "N"))
     assert traffic.queue_space.rects() == [r.move(offset) for r in base.queue_space.rects()]
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_every_way_found_is_walkable_by_a_body_turning_as_it_walks(seed) -> None:
+    # R1d-3c-1.1: in narrow corners an NPC pressed into a wall on ways found
+    # for a body that turned on the spot or kept lying the other way.
+    rng = Random(seed)
+    walls = [
+        (rng.randrange(10, 170), rng.randrange(10, 170), rng.randrange(6, 40), rng.randrange(6, 40))
+        for _ in range(7)
+    ]
+    grid = _grid(walls)
+    obstacles = Obstacles(grid)
+    tried = 0
+    for _ in range(400):
+        if tried == 12:
+            break
+        start = (rng.randrange(15, 185) + 0.5, rng.randrange(15, 185) + 0.5)
+        goal = (rng.randrange(15, 185), rng.randrange(15, 185))
+        lying = rng.randrange(2)
+        body = pygame.Rect((0, 0), MALE[::-1] if lying else MALE)
+        body.center = (round(start[0]), round(start[1]))
+        if grid.blocked(body):
+            continue
+        path = find_path(obstacles, start, goal, lying)
+        if path is None:
+            continue
+        tried += 1
+        for way in (path, smooth(obstacles, start, path)):
+            assert _walk_is_clear(walls, start, way, lying=lying), (start, goal, lying, way)
+    assert tried == 12
+
+
+def test_a_goal_shut_off_is_known_to_have_no_way_without_a_search(monkeypatch) -> None:
+    # R1d-3c-1.1: two people and a wall shutting off a corner used to be
+    # searched room-wide, every second, a few hundred ms each time.
+    import types
+
+    import walk_grid
+
+    walls = [(0, 120, 120, 10), (120, 120, 10, 80)]
+    obstacles = Obstacles(_grid(walls))
+
+    def no_search(heap):
+        raise AssertionError("searched")
+
+    monkeypatch.setattr(
+        walk_grid, "heapq", types.SimpleNamespace(heapify=lambda heap: None, heappop=no_search, heappush=None)
+    )
+    assert find_path(obstacles, (170, 30), (60, 170)) is None
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_knowing_a_goal_shut_off_never_loses_a_way(seed, monkeypatch) -> None:
+    import walk_grid
+
+    rng = Random(seed)
+    walls = [
+        (rng.randrange(10, 170), rng.randrange(10, 170), rng.randrange(6, 40), rng.randrange(6, 40))
+        for _ in range(9)
+    ]
+    obstacles = Obstacles(_grid(walls))
+    for _ in range(4):
+        obstacles.shut_rect(pygame.Rect(rng.randrange(0, 180), rng.randrange(0, 180), 14, 14))
+    cases = []
+    for _ in range(40):
+        start = (rng.randrange(15, 185) + 0.5, rng.randrange(15, 185) + 0.5)
+        goal = (rng.randrange(15, 185), rng.randrange(15, 185))
+        cases.append((start, goal, rng.randrange(2)))
+    found = [find_path(obstacles, *case) for case in cases]
+    monkeypatch.setattr(walk_grid, "CUT_OFF_CELLS", 0)
+    assert found == [find_path(obstacles, *case) for case in cases]

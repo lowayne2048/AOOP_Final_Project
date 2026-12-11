@@ -96,7 +96,22 @@ class TailJoinTraffic(RestroomTraffic):
         walker = trip.walker
         assert isinstance(walker, RoutingWalker)
         walker.heading_on = lambda: self._beyond_route(trip)
+        walker.instead_of_end = lambda: self._other_look_spot(trip)
         return trip
+
+    def _other_look_spot(self, trip: NPCTrip) -> Point | None:
+        """R1d-3c-1.1: walking in to the look point, the stalls can be seen as
+        well from the way out level with it (past the end of the wall too):
+        with someone standing at the look point, in by the way out instead."""
+        ways = self._ways
+        if (
+            trip.phase is not TripPhase.TO_RESTROOM
+            or trip.npc.location != self.restroom_id
+            or not trip.waypoints
+            or trip.waypoints[-1] != ways.look_point
+        ):
+            return None
+        return ways.out_lane.level_with(ways.look_point)
 
     @staticmethod
     def _beyond_route(trip: NPCTrip) -> Point | None:
@@ -136,11 +151,15 @@ class TailJoinTraffic(RestroomTraffic):
     ) -> list[Point]:
         """Along ``in_lane`` to the column ``across`` of ``row`` (out from
         in among the lines down a gap first), then up it to ``last``; just
-        up it when already in that column."""
+        up it when already in that column. R1d-3c-1.1: come in by the way
+        out (the way in was taken), along that to the column instead."""
         here = (trip.npc.position.x, trip.npc.position.y)
         ways = self._ways
         if abs(row.across(here) - across) <= 1:
             return [] if last is None else [last]
+        if abs(ways.out_lane.offset(here)) <= 1 and not ways.among_the_lines(here):
+            column = ways.out_lane.level_with(row.point(row.along(here), across))
+            return self._from_here(here, [column] if last is None else [column, last])
         route: list[Point] = []
         point = here
         if ways.among_the_lines(here):
@@ -191,7 +210,34 @@ class TailJoinTraffic(RestroomTraffic):
 
     def _step_queued(self, trip: NPCTrip, dt: float, is_reserved: StallFilter) -> None:
         self._fall_in_as_standing(trip)
+        self._walk_up_to_the_line(trip)
         super()._step_queued(trip, dt, is_reserved)
+
+    def _walk_up_to_the_line(self, trip: NPCTrip) -> None:
+        """R1d-3c-1.1: still more than a place behind its own place (up from
+        the line's foot), an NPC walks there like anywhere else (round
+        whoever else is in the way, A* if need be). Someone of its own line
+        up the same column it stops a place behind instead: the last place,
+        and anyone in its line, it meets as someone in line (moving up,
+        swapping with a later joiner who got there first)."""
+        queue = trip.queue
+        if queue is None or trip.waypoints or trip.npc.location != self.restroom_id:
+            return
+        index = queue.position_of(trip.npc)
+        if index is None:
+            return
+        row = queue.line
+        here = (trip.npc.position.x, trip.npc.position.y)
+        mine = row.along(here)
+        behind = row.along(queue.spot(index)) + row.spacing
+        for other in queue.members:
+            if other is trip.npc or other is PLAYER:
+                continue
+            theirs = row.along(other.position)
+            if theirs < mine and abs(row.across(other.position) - row.across(here)) < NPC.SIZE:
+                behind = max(behind, theirs + row.spacing)
+        if mine > behind + 1:
+            trip.waypoints = [row.point(behind, row.across(here))]
 
     def _fall_in_as_standing(self, trip: NPCTrip) -> None:
         """A line goes by who stands ahead: walking up its line, an NPC held

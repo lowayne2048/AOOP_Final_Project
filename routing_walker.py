@@ -25,7 +25,7 @@ from npc import NPC
 from npc_walker import PROGRESS_PX, STILL_SPEED, NPCWalker
 from queue_space import LINE_COST, QueueSpace
 from stall_queue import PLAYER
-from walk_grid import Obstacles, WalkGrid, find_path, smooth
+from walk_grid import Obstacles, WalkGrid, clear_sight, find_path, smooth
 
 # Held up this long on its route, an NPC looks for another way.
 REROUTE_AFTER_S = 0.5
@@ -57,6 +57,11 @@ class Router:
         self.restroom_id = restroom_id
         self.queue_space = queue_space
         self._grids: dict[tuple[int, int], WalkGrid] = {}
+        # R1d-3c-1.1: walls, fixtures and the bounds of the room (no doors),
+        # once its map is known.
+        self._walls: Callable[[pygame.Rect], bool] | None = None
+        # Each body's grid with nothing laid on it (walls only).
+        self._bare: dict[tuple[int, int], Obstacles] = {}
         # How long each search took (s), for measuring.
         self.search_times: list[float] = []
 
@@ -84,9 +89,43 @@ class Router:
                     or rect.collidelist(game_map.fixtures) != -1
                 )
 
-            grid = WalkGrid(bounds, body, blocked)
+            self._walls = blocked
+            grid = WalkGrid(bounds, body, [*game_map.walls, *game_map.fixtures])
             self._grids[body] = grid
+            self._bare[body] = Obstacles(grid)
         return grid
+
+    def in_a_wall(self, rect: pygame.Rect) -> bool:
+        """Whether ``rect`` is in a wall, a fixture or out of the room (False
+        while the room's map is not known yet)."""
+        return self._walls is not None and self._walls(rect)
+
+    def through_walls(self, npc: NPC, route: list[Point], bodies: Bodies) -> tuple[list[Point], int]:
+        """``route`` from where ``npc`` stands, with every straight stretch
+        that runs into a wall or fixture replaced by a way round it (A*,
+        walls only), and how many were. A stretch with no way round is left
+        (the walker will not step into the wall anyway)."""
+        grid = self.grid_for(npc, bodies)
+        if grid is None:
+            return route, 0
+        bare = self._bare[npc.body or _SQUARE]
+        result: list[Point] = []
+        fixed = 0
+        here: Point = (npc.position.x, npc.position.y)
+        lying: int | None = _lying(npc)
+        for point in route:
+            if clear_sight(bare, here, point):
+                result.append(point)
+            else:
+                path = find_path(bare, here, point, lying)
+                if path is None:
+                    result.append(point)
+                else:
+                    result += smooth(bare, here, path)
+                    fixed += 1
+            here = point
+            lying = None
+        return result, fixed
 
     def obstacles_for(
         self, npc: NPC, blocker: object | None, bodies: Bodies
@@ -134,13 +173,22 @@ class Router:
         return obstacles
 
     def way_round(
-        self, npc: NPC, route: list[Point], blocker: object, bodies: Bodies
+        self,
+        npc: NPC,
+        route: list[Point],
+        blocker: object,
+        bodies: Bodies,
+        instead: Point | None = None,
     ) -> tuple[list[Point], list[Point]] | None:
         """A way for ``npc`` from where it stands round ``blocker`` and back
         onto ``route`` (the points still ahead), and the rest of the route
-        after that; None when there is no way (or nothing to go round)."""
+        after that; None when there is no way (or nothing to go round).
+        ``instead`` (R1d-3c-1.1) is a spot that serves as well as the end of
+        the route, for when someone stands there."""
         if not route:
             return None
+        if blocker is None:
+            return self._back_onto(npc, route, bodies)
         if blocker is PLAYER:
             player = bodies.player_rect_at(self.restroom_id)
             if player is None:
@@ -148,9 +196,12 @@ class Router:
             blocker_at = pygame.Vector2(player.center)
         else:
             blocker_at = pygame.Vector2(blocker.position)  # type: ignore[attr-defined]
-        # Standing where the route ends: nothing to go round.
+        # Standing where the route ends: nothing to go round, unless another
+        # spot will do as well.
         if blocker_at.distance_to(route[-1]) < NPC.SIZE:
-            return None
+            if instead is None or blocker_at.distance_to(instead) < NPC.SIZE:
+                return None
+            route = [*route[:-1], instead]
         started = time.perf_counter()
         try:
             obstacles = self.obstacles_for(npc, blocker, bodies)
@@ -160,7 +211,7 @@ class Router:
             past = pygame.Vector2(here).distance_to(blocker_at) + REJOIN_PAST
             for _ in range(REJOIN_TRIES):
                 rejoin, rest = _along(here, route, past)
-                path = find_path(obstacles, here, rejoin)
+                path = find_path(obstacles, here, rejoin, _lying(npc))
                 if path is not None:
                     return smooth(obstacles, here, path), rest
                 if not rest:
@@ -169,6 +220,31 @@ class Router:
             return None
         finally:
             self.search_times.append(time.perf_counter() - started)
+
+
+    def _back_onto(
+        self, npc: NPC, route: list[Point], bodies: Bodies
+    ) -> tuple[list[Point], list[Point]] | None:
+        """R1d-3c-1.1: a wall in the way (no one): a way to the next points
+        of ``route``, the first one it can reach."""
+        started = time.perf_counter()
+        try:
+            obstacles = self.obstacles_for(npc, None, bodies)
+            if obstacles is None:
+                return None
+            here = (npc.position.x, npc.position.y)
+            for index, point in enumerate(route[:REJOIN_TRIES]):
+                path = find_path(obstacles, here, point, _lying(npc))
+                if path is not None:
+                    return smooth(obstacles, here, path), list(route[index + 1:])
+            return None
+        finally:
+            self.search_times.append(time.perf_counter() - started)
+
+
+def _lying(npc: NPC) -> int:
+    """How ``npc``'s body lies now, as walk_grid counts it."""
+    return 1 if npc.lies_across else 0
 
 
 def _along(here: Point, route: list[Point], distance: float) -> tuple[Point, list[Point]]:
@@ -191,11 +267,18 @@ class RoutingWalker(NPCWalker):
     way (see the module); anywhere else it walks as any other."""
 
     def __init__(self, npc: NPC, router: Router) -> None:
+        # R1d-3c-1.1: a new route is checked for walls before it is walked.
+        self._waypoints: list[Point] = []
+        self._unchecked = False
         super().__init__(npc)
         self.router = router
-        # How many times it found another way, and found none.
+        # How many times it found another way, and found none; how many
+        # stretches of a new route ran into a wall and were walked round, and
+        # how many steps into a wall were taken back.
         self.reroutes = 0
         self.no_way = 0
+        self.wall_fixes = 0
+        self.wall_stops = 0
         # Seconds before it may look for another way again.
         self._retry_s = 0.0
         # Walking a way it found (until its last point is behind it).
@@ -205,24 +288,78 @@ class RoutingWalker(NPCWalker):
         # line from the line's foot): a way round someone standing at the
         # end of the route may head straight there.
         self.heading_on: Callable[[], Point | None] = lambda: None
+        # R1d-3c-1.1: a spot that serves as well as the end of its route, if
+        # any (seeing the stalls from the way out when someone stands at the
+        # look point): taken when someone stands at the end.
+        self.instead_of_end: Callable[[], Point | None] = lambda: None
+
+    @property  # type: ignore[override]
+    def waypoints(self) -> list[Point]:
+        return self._waypoints
+
+    @waypoints.setter
+    def waypoints(self, points: list[Point]) -> None:
+        self._waypoints = points
+        self._unchecked = True
+
+    def _in_its_room(self) -> bool:
+        return self.npc.location == self.router.restroom_id
 
     def walk(self, dt: float, bodies: Bodies | None = None, *, may_detour: bool = True) -> bool:
         self._retry_s = max(0.0, self._retry_s - dt)
+        if self._unchecked and bodies is not None and self._in_its_room():
+            # A new route (ways drawn for where people are meant to be) from
+            # wherever it stands now: round any wall on the way.
+            self._unchecked = False
+            route, fixed = self.router.through_walls(self.npc, self._waypoints, bodies)
+            if fixed:
+                self._waypoints[:] = route
+                self.wall_fixes += fixed
         if self._way_end is not None and self._way_end not in self.waypoints:
             self._way_end = None
         self._walking_route = True
-        if self._way_end is not None and bodies is not None:
+        if bodies is not None and self._in_its_room():
             self._face_the_way(bodies)
         try:
             return super().walk(dt, bodies, may_detour=may_detour)
         finally:
             self._walking_route = False
 
+    def _walks_into_wall(self, previous: pygame.Rect) -> bool:
+        """In its restroom nobody ever steps into a wall or a fixture, nor out
+        of the room (someone already in one may step out)."""
+        router = self.router
+        return (
+            self._in_its_room()
+            and router.in_a_wall(self.npc.rect)
+            and not router.in_a_wall(previous)
+        )
+
+    def _on_wall(self, bodies: Bodies) -> None:
+        """A step into a wall taken back: its way from here runs into it; find
+        one round it to its next route points (not every frame)."""
+        self.wall_stops += 1
+        if not self._walking_route or self._retry_s > 0 or not self.waypoints:
+            return
+        found = self.router.way_round(self.npc, list(self.waypoints), None, bodies)
+        self._retry_s = RETRY_AFTER_S
+        if found is None:
+            self.no_way += 1
+            return
+        way, rest = found
+        self.waypoints[:] = way + rest
+        self._leg_start = pygame.Vector2(self.npc.position)
+        # The way starts here: none of it is behind (it may first step back).
+        self.rejoining = False
+        self._way_end = way[-1]
+        self.reroutes += 1
+
     def _face_the_way(self, bodies: Bodies) -> None:
-        """On a way it found, turn to the next stretch before stepping
-        (where the turned body fits): the way was found for a body lying
-        along each stretch, and turning only after a step, it would bump
-        into the very one it is getting round on the first one."""
+        """In its restroom, turn to the next stretch before stepping (where
+        the turned body fits): ways are found and checked for a body lying
+        along each stretch (walk_grid), and turning only after a step it
+        would bump into the very one it is getting round, or a wall's
+        corner, on the first one."""
         if self.detour or not self.waypoints:
             return
         heading = pygame.Vector2(self.waypoints[0]) - self.npc.position
@@ -274,7 +411,7 @@ class RoutingWalker(NPCWalker):
         after = self.heading_on()
         if after is not None and after != route[-1]:
             route.append(after)
-        found = self.router.way_round(npc, route, blocker, bodies)
+        found = self.router.way_round(npc, route, blocker, bodies, self.instead_of_end())
         if found is None:
             self.no_way += 1
             self._retry_s = RETRY_AFTER_S
