@@ -14,7 +14,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 
 1. 每個階段：先提出具體計畫 → 使用者確認 → 實作 → 跑完整 pytest → 回報。
 2. 回報內容：改動檔案、測試結果、手動驗證步驟、`git status`、未解決問題。
-3. 使用者手動測試，回覆沒問題後，由 Claude 選擇性 `git add`（只加該階段的檔案，不用 `git add .`）、commit、push origin main，不必再問。
+3. 使用者手動測試，回覆沒問題後，由 Claude 選擇性 `git add`（只加該階段的檔案，不用 `git add .`）、commit、push origin main，不必再問。（T1 期間例外：T1 Panda3D 試驗的提交在 `t1-panda3d` 分支、push origin t1-panda3d，main 不動，直到 T2 決定；見 `docs/T1_PANDA3D_PLAN.md`）
 4. 使用者確認前不 commit、不 push。先看 `git status`／`git log`，使用者可能已自行提交。
 5. 禁止 `git reset --hard`、`git restore` 等會覆蓋修改的指令。
 6. 不為了讓測試通過而刪測試。若規格改變導致測試要改，回報中逐一列出修改／移除的測試。
@@ -31,6 +31,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 ## 指令
 
 - 測試：`.venv/bin/python -m pytest -q -n auto --dist worksteal`（平行執行，約 30～45 秒；串行約 115 秒。系統沒有 `python` 指令。只跑單一檔案或少數測試時不必加 `-n`）
+- T1 原型（`t1-panda3d` 分支）：環境 `.venv3d`（`.venv3d/bin/pip install -r requirements-3d.txt`），測試 `.venv3d/bin/python -m pytest -q proto3d/tests`；正式測試照舊用 `.venv`
 - 執行：`.venv/bin/python main.py`；開發工具 `--debug`、`--seed N`、`--speed 1|2|4|8`、`--scenario 名稱`、`--list-scenarios`、`--layout 名稱`、`--list-layouts`、`--map [male|female]`（數字鍵 1～9 操作，見 README「開發工具」）
 
 ## 架構
