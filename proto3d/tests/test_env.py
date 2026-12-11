@@ -62,3 +62,24 @@ def test_the_simulation_is_the_same_with_panda3d_drawing() -> None:
     assert drawn["digest"] == game["digest"]
     assert game["player_moved"] and game["npcs"] >= 10
     assert {"TO_STALL", "USING", "TO_EXIT"} <= set(game["phases"])
+
+
+def test_a_running_prototype_stops_when_told_to() -> None:
+    # pygame (SDL) would turn SIGTERM into a quit event of its own, which
+    # nothing reads when Panda3D runs the loop: the process went on (T1-1).
+    import signal
+    import time
+
+    process = subprocess.Popen(
+        [sys.executable, "-m", "proto3d.sim_trace", "--panda", "--offscreen", "--frames", "100000000"],
+        cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    try:
+        time.sleep(4.0)  # well into the frames
+        assert process.poll() is None
+        process.send_signal(signal.SIGTERM)
+        assert process.wait(timeout=5) == -signal.SIGTERM
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()

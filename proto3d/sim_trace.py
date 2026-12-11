@@ -68,6 +68,9 @@ def state(manager) -> tuple:
 def run(frames: int = FRAMES, panda: bool = False, offscreen: bool = False) -> dict:
     os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
     os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+    # SDL would turn Ctrl+C and SIGTERM into its own quit event, which
+    # nothing reads here (Panda3D runs the loop): the process would not stop.
+    os.environ.setdefault("SDL_NO_SIGNAL_HANDLERS", "1")
     import pygame
 
     pygame.init()
