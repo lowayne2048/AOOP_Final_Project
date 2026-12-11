@@ -172,6 +172,21 @@ class Router:
                 obstacles.add_cost(rect.inflate(size, size), WALKER_COST)
         return obstacles
 
+    def way_to(self, npc: NPC, goal: Point, bodies: Bodies) -> list[Point] | None:
+        """R1d-3c-2c: a way for ``npc`` from where it stands to ``goal``,
+        round everyone in the way (lines cost more to cross), pulled
+        straight; None if there is none."""
+        started = time.perf_counter()
+        try:
+            obstacles = self.obstacles_for(npc, None, bodies)
+            if obstacles is None:
+                return None
+            here = (npc.position.x, npc.position.y)
+            path = find_path(obstacles, here, goal, _lying(npc))
+            return None if path is None else smooth(obstacles, here, path)
+        finally:
+            self.search_times.append(time.perf_counter() - started)
+
     def way_round(
         self,
         npc: NPC,

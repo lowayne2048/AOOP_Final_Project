@@ -1007,7 +1007,7 @@ class RestroomTraffic:
             return
 
         queue = self._shortest_queue(
-            [stall for stall, look in looks.items() if look == "taken"]
+            trip, [stall for stall, look in looks.items() if look == "taken"]
         )
         if queue is None:
             # Every line is full: give up and go back.
@@ -1119,7 +1119,7 @@ class RestroomTraffic:
             return self._still_free(stall, is_reserved)
         return self._looks(trip, stall, is_reserved) in ("empty", "unknown")
 
-    def _shortest_queue(self, stalls: list[Stall]) -> StallQueue | None:
+    def _shortest_queue(self, trip: NPCTrip, stalls: list[Stall]) -> StallQueue | None:
         open_queues = [
             self._queues[stall]
             for stall in stalls
@@ -1129,7 +1129,13 @@ class RestroomTraffic:
         if not open_queues:
             return None
         shortest = min(len(queue) for queue in open_queues)
-        return self._rng.choice([q for q in open_queues if len(q) == shortest])
+        return self._one_of_the_shortest(
+            trip, [q for q in open_queues if len(q) == shortest]
+        )
+
+    def _one_of_the_shortest(self, trip: NPCTrip, queues: list[StallQueue]) -> StallQueue:
+        """Which of these lines, all as short, ``trip`` joins: any."""
+        return self._rng.choice(queues)
 
     def _wait_in_line(self, trip: NPCTrip, dt: float, is_reserved: StallFilter) -> None:
         queue = trip.queue

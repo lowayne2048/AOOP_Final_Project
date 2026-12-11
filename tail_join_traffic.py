@@ -248,12 +248,27 @@ class TailJoinTraffic(RestroomTraffic):
     def _route_to_line(self, trip: NPCTrip, queue: StallQueue, index: int) -> list[Point]:
         """To the foot of the line: the place itself is walked to from there
         (up the line), wherever it is by then. Cutting in (someone behind),
-        up beside the line instead, then into the place."""
+        up beside the line instead, then into the place. R1d-3c-2c: from in
+        among the lines (changing its mind on the way to a door), straight
+        back to its place behind the last one, not down to the way in first:
+        round people standing and behind any line in the way (A*: going
+        through one costs far more)."""
         row = queue.line
-        across = row.across(queue.spot(index))
+        spot = queue.spot(index)
+        across = row.across(spot)
         if index + 1 < len(queue):
             across += row.approach_offset
+        here = (trip.npc.position.x, trip.npc.position.y)
+        if self._ways.among_the_lines(here) and self._bodies is not None:
+            way = self.router.way_to(trip.npc, row.point(row.along(spot), across), self._bodies)
+            if way is not None:
+                return way
         return self._route_up(trip, row, across, None)
+
+    def _one_of_the_shortest(self, trip: NPCTrip, queues: list[StallQueue]) -> StallQueue:
+        """R1d-3c-2c: the nearest place of those as short."""
+        here = trip.npc.position
+        return min(queues, key=lambda queue: here.distance_to(queue.spot(len(queue))))
 
     def _route_up(
         self, trip: NPCTrip, row: QueueLine, across: float, last: Point | None

@@ -567,6 +567,67 @@ def test_found_taken_with_someone_lined_up_elsewhere_it_lines_up_right_there() -
     assert lowest <= head.along(head.head) + 1
 
 
+# --- Changing its mind among the lines (R1d-3c-2c) ---------------------------------------
+
+
+def _lines_of(run, lengths) -> None:
+    for index, waiting in enumerate(lengths):
+        run.traffic.place_in_stall(run.stall(index), 300)
+        run.traffic.place_in_line(run.stall(index), waiting)
+    for _ in range(30):
+        run.step()
+
+
+def test_changing_its_mind_among_the_lines_it_goes_straight_back_behind_a_longer_line() -> None:
+    # Up the third column when its line formed: the shortest line is the
+    # first, the second (longer) in between. Not down to the way in, but
+    # back behind the second line's last one and over to its place.
+    run = _Run(3, populate=False)
+    traffic = run.traffic
+    traffic.stop_arrivals()
+    _lines_of(run, (1, 4, 2))
+    middle = run.queue(1)
+    last_of_middle = middle.line.along(middle.members[-1].position)
+    trip = traffic._new_trip()
+    trip.npc.place(ROOM, (496, 335))
+    traffic._bodies = run.bodies()
+    traffic._head_for_a_stall(trip, lambda stall: False)
+    queue = trip.queue
+    assert queue is run.queue(0)
+    # The way planned crosses the middle column behind its last one.
+    column = middle.line.across(middle.line.head)
+    here = _here(trip)
+    for start, end in zip([here, *trip.waypoints], trip.waypoints):
+        a, b = middle.line.across(start) - column, middle.line.across(end) - column
+        if a * b < 0:
+            share = a / (a - b)
+            along = middle.line.along(start) + share * (middle.line.along(end) - middle.line.along(start))
+            assert along > last_of_middle + 6
+    where = []
+    assert _until(
+        run,
+        lambda: _here(trip) == queue.spot(queue.position_of(trip.npc)),
+        15,
+        lambda: where.append(_here(trip)),
+    )
+    assert max(y for _, y in where) < WAYS.in_lane.start[1] - 60
+    crossing = [(x, y) for x, y in where if abs(middle.line.across((x, y)) - middle.line.across(middle.line.head)) <= 12]
+    assert crossing and all(middle.line.along(point) > last_of_middle + 6 for point in crossing)
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_of_lines_as_short_it_joins_the_nearest(seed) -> None:
+    run = _Run(seed, populate=False)
+    traffic = run.traffic
+    traffic.stop_arrivals()
+    _lines_of(run, (1, 3, 1))
+    trip = traffic._new_trip()
+    trip.npc.place(ROOM, (520, 400))
+    traffic._bodies = run.bodies()
+    traffic._head_for_a_stall(trip, lambda stall: False)
+    assert trip.queue is run.queue(2)
+
+
 def test_the_head_waits_while_someone_is_between_it_and_the_door() -> None:
     run = _Run(6, populate=False)
     traffic = run.traffic
