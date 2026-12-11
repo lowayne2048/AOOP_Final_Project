@@ -1,0 +1,6 @@
+# T1 Panda3D trial environment (.venv3d), docs/T1_PANDA3D_PLAN.md.
+# pygame, pytest and pytest-xdist match .venv so the simulation runs the same.
+panda3d==1.10.16
+pygame==2.6.1
+pytest==9.2.0
+pytest-xdist==3.8.0

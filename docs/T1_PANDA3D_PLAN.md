@@ -20,6 +20,7 @@ M2a、M2b-1 開始在自訂渲染器裡實作成熟 3D 引擎本來就有的功�
 - **虛擬環境**：`.venv3d`（`/usr/bin/python3.12 -m venv .venv3d`），不動現有 `.venv`。`.gitignore` 加 `.venv3d/`。
 - **可重現的相依**：`requirements-3d.txt` 固定版本：panda3d（T1-0 實際安裝的版本）、`pygame==2.6.1`、`pytest==9.2.0`、`pytest-xdist==3.8.0`（與 `.venv` 相同，模擬層的結果才可比較）。安裝：`.venv3d/bin/pip install -r requirements-3d.txt`。
 - **測試隔離**：原型的測試放在 `proto3d/tests/`，其 `conftest.py` 在匯入不到 panda3d 時整個略過，讓 `.venv` 的完整 pytest 不受影響。原型測試以 `.venv3d/bin/python -m pytest -q proto3d/tests` 執行；正式測試照舊用 `.venv`。
+- **WSLg 的 GPU**（T1-0 發現）：Mesa 預設選 llvmpipe（軟體算繪）；要設 `GALLIUM_DRIVER=d3d12` 才是 D3D12（Intel Iris Xe）。`proto3d/env.py` 的 `configure()` 在 WSL（有 `/dev/dxg`）自動設定；正式遷移時遊戲的進入點也要這樣做。
 - 原型程式放在 `proto3d/`，正式遊戲（`main.py`、`game.py`）不 import 它；進入點 `.venv3d/bin/python -m proto3d.app`。
 
 ## 架構與分工
