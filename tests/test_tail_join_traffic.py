@@ -959,6 +959,33 @@ def test_away_with_nobody_behind_only_their_own_circle_glows_in_their_line() -> 
     assert queue.spot(3) in traffic.player_spots()
 
 
+def test_the_last_circle_goes_only_once_someone_stands_in_it() -> None:
+    # R1d-3c-2e.3 (the user's rule): the last place of a line, someone on
+    # their way to it, still glows (the line was full as they set off); the
+    # player standing in it first, the one on the way picks again.
+    run, traffic = _lines_for_the_player()
+    queue = run.queue(1)
+    traffic.place_in_line(run.stall(1), 2)
+    for _ in range(30):
+        run.step()
+    assert len(queue) == 3
+    walking = traffic._new_trip()
+    walking.npc.place(ROOM, (150.0, 450.0))
+    queue.join(walking.npc)
+    walking.queue = queue
+    walking._phase = TripPhase.QUEUED
+    run.step()
+    assert queue.is_full
+    last = queue.line.place(3)
+    assert last in traffic.player_spots()
+    traffic.update_player(last)
+    assert queue.position_of(PLAYER) == 3
+    assert walking.npc not in queue
+    assert walking.queue is not queue
+    for _ in range(5):
+        run.step()
+
+
 def _cutting_in(run, queue, where):
     trip = run.traffic._new_trip()
     trip.npc.place(ROOM, where)
@@ -982,6 +1009,28 @@ def test_an_npc_cutting_in_squeezes_in_and_the_player_keeps_their_circle() -> No
         traffic.update_player(mine)
     assert queue.position_of(PLAYER) == 2
     assert queue.spot(2) == mine
+
+
+def test_squeezing_in_an_npc_steps_in_sideways_facing_the_door() -> None:
+    # R1d-3c-2e.3 (the user's rule): up beside the line facing the door, it
+    # does not turn to step in (nor turn back once there): like a crab.
+    run, traffic = _lines_for_the_player()
+    queue = run.queue(1)
+    row = queue.line
+    cutter = _cutting_in(run, queue, (150.0, 450.0))
+    npc = cutter.npc
+    sideways = 0.0
+    for _ in range(60 * 20):
+        was = pygame.Vector2(npc.position)
+        run.step()
+        if row.along(npc.position) <= row.along(queue.spot(1)):
+            sideways += abs(row.across(npc.position) - row.across(was))
+            assert not npc.lies_across
+        if math.dist(npc.position, queue.spot(0)) < 1:
+            break
+    assert math.dist(npc.position, queue.spot(0)) < 1
+    assert sideways > row.half_width
+    assert not npc.lies_across
 
 
 def test_someone_on_their_way_to_squeeze_in_holds_no_circle() -> None:

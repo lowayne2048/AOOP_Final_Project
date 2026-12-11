@@ -12,6 +12,9 @@ stateDiagram-v2
     TO_RESTROOM --> USING: 開局時已在隔間內（populate_initial）
 
     QUEUED --> TO_STALL: 輪到自己且隔間空出
+    QUEUED --> QUEUED: V5（R1d-3c-2e.3）：還在路上，位置被玩家先站進去，重選後改排別隊
+    QUEUED --> TO_STALL: V5：同上，重選後有看起來空的隔間
+    QUEUED --> TO_EXIT: V5：同上，重選後每條隊都滿
 
     TO_STALL --> OPENING_DOOR: 推門成功，門開始打開
     TO_STALL --> TO_STALL: 改變主意或推門發現有人，重選

@@ -41,7 +41,11 @@ TRANSITIONS: dict[TripPhase, frozenset[TripPhase]] = {
         TripPhase.TO_EXIT,       # every line full: go back
         TripPhase.USING,         # already inside when the attempt starts
     }),
-    TripPhase.QUEUED: frozenset({TripPhase.TO_STALL}),  # its turn
+    TripPhase.QUEUED: frozenset({
+        TripPhase.TO_STALL,      # its turn; or (R1d-3c-2e.3) turned away
+        TripPhase.QUEUED,        # from its line, the player standing in
+        TripPhase.TO_EXIT,       # the place first: choose again
+    }),
     TripPhase.TO_STALL: frozenset({
         TripPhase.OPENING_DOOR,  # the door gave
         TripPhase.TO_STALL,      # changed its mind, or found it taken:

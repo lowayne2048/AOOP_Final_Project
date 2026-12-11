@@ -110,6 +110,9 @@ class TailJoinTraffic(RestroomTraffic):
         self._moving_up: dict[NPCTrip, Point] = {}
         # (where to, seconds still to wait there, standing there yet)
         self._backing: dict[NPCTrip, tuple[Point, float, bool]] = {}
+        # Which stalls were reserved last frame (for an NPC turned away from
+        # its line by the player, update_player, to pick again).
+        self._is_reserved: StallFilter = lambda stall: False
 
     def update(
         self,
@@ -122,8 +125,30 @@ class TailJoinTraffic(RestroomTraffic):
         for moving in (self._moving_up, self._backing):
             for trip in [trip for trip in moving if trip.queue is None]:
                 del moving[trip]
+        for trip in self._trips:
+            trip.walker.faces = self._crab_facing(trip)
+        self._is_reserved = is_reserved
         super().update(dt, is_reserved, bodies)
         self._note_who_stands_in_line()
+
+    def _crab_facing(self, trip: NPCTrip) -> tuple[float, float] | None:
+        """R1d-3c-2e.3 (the user's rule): squeezing in ahead of the head of
+        a line, an NPC keeps facing the door it came up beside the line
+        facing, and steps in sideways (as people squeezing in do, and
+        facing the door it takes least room there)."""
+        queue = trip.queue
+        if (
+            trip.phase is not TripPhase.QUEUED
+            or queue is None
+            or not queue.squeezed
+            or queue.members[0] is not trip.npc
+            or trip.npc.location != self.restroom_id
+        ):
+            return None
+        row = queue.line
+        if row.along(trip.npc.position) > row.along(queue.spot(1)) + 1:
+            return None  # not up beside the line yet
+        return (-row.direction[0], -row.direction[1])
 
     def _note_who_stands_in_line(self) -> None:
         for trip in self._trips:
@@ -180,7 +205,13 @@ class TailJoinTraffic(RestroomTraffic):
             if mine is not None:
                 mine.remove(PLAYER)
             self._out_of_line()
+            turned_away = self._last_on_the_way(joining) if joining.is_full else None
+            if turned_away is not None:
+                joining.remove(turned_away.npc)
+                turned_away.queue = None
             joining.join(PLAYER)
+            if turned_away is not None:
+                self._head_for_a_stall(turned_away, self._is_reserved)
             place = self._next_place_before(joining)
             self._player_place_was = (joining, joining.spot(place))
             return
@@ -242,10 +273,28 @@ class TailJoinTraffic(RestroomTraffic):
             place -= 1
         return place
 
+    def _has_room(self, queue: StallQueue) -> bool:
+        """R1d-3c-2e.3 (the user's rule): whether a place of ``queue`` is
+        still free to stand in: full of people standing in it (someone
+        squeezed in takes none), not of anyone on their way (its circle goes
+        only once they stand in it)."""
+        if queue.stall.availability is not Availability.AVAILABLE:
+            return False
+        return self._next_place(queue) - queue.squeezed < queue.capacity
+
+    def _last_on_the_way(self, queue: StallQueue) -> NPCTrip | None:
+        """The last of ``queue`` still on their way to it (their place the
+        player took first, in a full line)."""
+        members = queue.members
+        for member in reversed(members[1:] if queue.squeezed else members):
+            if member is not PLAYER and member not in self._settled:
+                return next((trip for trip in self._trips if trip.npc is member), None)
+        return None
+
     def _at_next_place(self, queue: StallQueue, position: Point) -> bool:
         """Whether ``position`` is in the circle at the next place of
         ``queue``, one the player may join."""
-        if queue.stall.availability is not Availability.AVAILABLE or queue.is_full:
+        if not self._has_room(queue):
             return False
         spot = self._place_now(queue, self._next_place(queue))
         return math.dist(position, spot) <= PLAYER_SPOT_RADIUS
@@ -290,7 +339,7 @@ class TailJoinTraffic(RestroomTraffic):
                 away = position is None or math.dist(position, spot) > PLAYER_SPOT_RADIUS
                 if away:
                     spots.append(spot)
-            if queue.stall.availability is Availability.AVAILABLE and not queue.is_full:
+            if self._has_room(queue):
                 place = self._next_place(queue)
                 if not (away and index is not None and place == index + 1):
                     spots.append(self._place_now(queue, place))

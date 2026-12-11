@@ -138,6 +138,9 @@ class NPCWalker:
         self.velocity = pygame.Vector2()
         # 07B-3a.2: how long it has stood where it is.
         self.still_s = 0.0
+        # R1d-3c-2e.3: the way its body keeps facing whichever way it walks
+        # (sideways, like a crab), or None to face the way it walks.
+        self.faces: tuple[float, float] | None = None
 
     def record_motion(self, velocity: pygame.Vector2, dt: float) -> None:
         """How fast it moved this frame (for others to see)."""
@@ -246,7 +249,7 @@ class NPCWalker:
         if npc.position == start:
             return
         if bodies is None:
-            npc.turn_body(npc.position - start, lambda rect: True)
+            npc.turn_body(npc.position - start if self.faces is None else self.faces, lambda rect: True)
             return
 
         blocker = bodies.blocker(
@@ -497,7 +500,7 @@ class NPCWalker:
             return
         before = npc.rect
         npc.turn_body(
-            moved,
+            moved if self.faces is None else self.faces,
             lambda rect: not bodies.blocked_by_map(npc.location, rect)
             and bodies.blocker(npc, rect, before, ignore_npcs=self.passing_through) is None,
         )
