@@ -214,8 +214,9 @@ MOVED_MAP_FIELDS = {
     "partitions",
     "npc_layout",
     "sky", "scenery", "steps",  # M1b, M2a
+    "lifted",  # M2b
 }
-KEPT_MAP_FIELDS = {"name", "background", "gender", "ceiling_height"}  # M1b: a height
+KEPT_MAP_FIELDS = {"name", "background", "gender", "ceiling_height", "open_sky"}  # M1b: a height; M2b
 MOVED_STALL_FIELDS = {
     "door_rect",
     "interaction_point",

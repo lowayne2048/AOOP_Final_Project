@@ -19,8 +19,13 @@ from floor_plan import (
     SKY_GAP,
     PARAPET,
     PLAYER_SEAT,
+    ROOF,
     ROWS,
+    FLIGHT,
+    STAIR_WIDTH,
     TREADS,
+    WELL,
+    WELL_WALL,
     FloorPlan,
     floor_location,
     floor_plan,
@@ -95,7 +100,7 @@ def test_a_floor_is_stairs_restroom_six_classrooms_restroom_stairs(plan) -> None
         ["stairs", "restroom"] + ["classroom"] * 6 + ["restroom", "stairs"]
     )
     for stairs in plan.stairwells:
-        assert stairs[2:] == (3.2 * PX_PER_M, 6 * PX_PER_M)
+        assert stairs[2:] == (3.6 * PX_PER_M, 6 * PX_PER_M)  # M2b: with a well
     for classroom in plan.classrooms:
         assert classroom[2:] == (10 * PX_PER_M, 9 * PX_PER_M)  # 90 m²
     for restroom in plan.restrooms:
@@ -381,10 +386,8 @@ def test_the_stairs_go_up_on_the_left_and_down_on_the_right(floor) -> None:
     plan = floor_plan(floor)
     ups = sorted((s for s in plan.map.steps if s.kind.startswith("stair_up")), key=lambda s: (s.rect[0], -s.rect[1]))
     downs = [s for s in plan.map.steps if s.kind.startswith("stair_down")]
-    assert not any(f.kind.startswith(("stair", "landing")) for f in plan.map.fixtures)
-    if floor == max(FLOORS):
-        assert ups == []
-    else:
+    assert not any(f.kind.startswith(("stair_up", "stair_down", "landing")) for f in plan.map.fixtures)
+    if True:  # M2b: the top floor's go on up to the roof
         assert len(ups) == 2 * TREADS
         heights = [step.height for step in ups[:TREADS]]
         assert heights == [step * 7.5 for step in range(1, TREADS + 1)]  # 15 cm risers
@@ -395,6 +398,50 @@ def test_the_stairs_go_up_on_the_left_and_down_on_the_right(floor) -> None:
     for down in downs:
         stairs = next(r for r in plan.stairwells if _inside(r, down.rect))
         assert down.rect[0] > stairs[0] + stairs[2] // 2
+
+
+def test_a_staircase_has_two_flights_and_a_well_between_low_walls() -> None:
+    # M2b (the user): 1.5 m flights, 0.16 m low walls 1.1 m over the
+    # treads, a 0.28 m well.
+    assert STAIR_WIDTH == 2 * FLIGHT + 2 * WELL_WALL + WELL
+    assert (FLIGHT, WELL_WALL, WELL) == (1.5 * PX_PER_M, 8, 14)
+    for step in range(1, TREADS + 1):
+        for way in ("up", "down"):
+            over = FP_FIXTURE_HEIGHTS[f"well_wall_{way}_{step}"][1] - FP_FIXTURE_HEIGHTS[f"stair_{way}_{step}"][1]
+            assert over == pytest.approx(1.1 * PX_PER_M)
+    plan = floor_plan(2)
+    walls = [f.rect for f in plan.map.fixtures if f.kind.startswith("well_wall_up")]
+    assert {rect[0] for rect in walls} == {x + FLIGHT for x, *_ in plan.stairwells}
+    assert {rect[2] for rect in walls} == {WELL_WALL}
+
+
+@pytest.mark.parametrize("floor", FLOORS)
+def test_each_staircase_shows_the_other_floors_ones_over_and_under_it(floor) -> None:
+    # M2b: the floors' staircases stand one over the other, seen up and down
+    # the well: each floor's map has the others' (not walked on: lifted).
+    plan = floor_plan(floor)
+    lifts = {box.lift for box in plan.map.lifted if box.kind != "open_sky"}
+    assert lifts == {(other - floor) * 180 for other in (*FLOORS, ROOF) if other != floor}
+    for box in plan.map.lifted:
+        other = floor_plan(floor + round(box.lift / 180))
+        assert any(f.rect == box.rect and f.kind == box.kind for f in (*other.map.fixtures, *other.map.steps)) or box.kind in ("shaft_wall", "open_sky", "front_slab")
+
+
+def test_the_roof_has_only_the_stairs_and_the_sky() -> None:
+    # M2b: 4F, the roof: the flights down at both ends, fenced, sky all
+    # round; nothing else on it yet (the user).
+    roof = floor_plan(ROOF)
+    below = floor_plan(max(FLOORS))
+    assert roof.map.open_sky and not below.map.open_sky
+    assert roof.map.walls == () and roof.classrooms == () and roof.restrooms == ()
+    assert roof.stairwells == below.stairwells
+    assert roof.map.walkable_bounds == below.map.walkable_bounds
+    assert not any(s.kind.startswith("stair_up") for s in roof.map.steps)
+    assert sum(1 for s in roof.map.steps if s.kind.startswith("stair_down")) == 2 * TREADS
+    kinds = {f.kind for f in roof.map.fixtures}
+    assert {"stair_parapet", "roof_guard"} <= kinds
+    with pytest.raises(ValueError):
+        floor_plan(ROOF + 1)
 
 
 @pytest.mark.parametrize("gender", ["male", "female"])
@@ -561,6 +608,7 @@ def test_a_floor_moved_moves_its_sky_and_keeps_its_ceiling(plan) -> None:
     assert moved.sky == tuple((x + 30, y + 40, w, h) for x, y, w, h in plan.map.sky)
     assert moved.scenery == tuple(f.translated(30, 40) for f in plan.map.scenery) != ()
     assert moved.steps == tuple(s.translated(30, 40) for s in plan.map.steps) != ()
+    assert moved.lifted == tuple(b.translated(30, 40) for b in plan.map.lifted) != ()  # M2b
     assert moved.ceiling_height == plan.map.ceiling_height
 
 

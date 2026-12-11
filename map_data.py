@@ -61,6 +61,22 @@ class Step:
 
 
 @dataclass(frozen=True)
+class Lifted:
+    """M2b: a box of another floor's staircase (a step, a wall round the
+    well, a slab, the sky over the stairs), as it is seen from this floor:
+    ``lift`` px higher than FP_FIXTURE_HEIGHTS gives its kind (lower if
+    negative). Seen in first person only: never in the way, not walked on,
+    not drawn from above."""
+
+    kind: str
+    rect: RectData
+    lift: float
+
+    def translated(self, dx: int, dy: int) -> "Lifted":
+        return replace(self, rect=_moved_rect(self.rect, dx, dy))
+
+
+@dataclass(frozen=True)
 class StallConfig:
     stall_id: str
     restroom_id: str
@@ -167,6 +183,11 @@ class MapData:
     scenery: tuple[Fixture, ...] = ()
     # M2a: the stairs and landings of the big map's staircases.
     steps: tuple[Step, ...] = ()
+    # M2b: the other floors' staircases, one over the other with this
+    # floor's (a staircase is one shaft through the building), and nothing
+    # over this map but the sky (the roof: no ceiling).
+    lifted: tuple[Lifted, ...] = ()
+    open_sky: bool = False
 
     def translated(self, dx: int, dy: int) -> "MapData":
         """The same map ``dx``, ``dy`` further on (R1d-2b)."""
@@ -186,6 +207,7 @@ class MapData:
             sky=tuple(_moved_rect(rect, dx, dy) for rect in self.sky),
             scenery=tuple(fixture.translated(dx, dy) for fixture in self.scenery),
             steps=tuple(step.translated(dx, dy) for step in self.steps),
+            lifted=tuple(box.translated(dx, dy) for box in self.lifted),
         )
 
 
@@ -198,10 +220,15 @@ RESTROOM_VIEW_SIZE = (800, 600)
 # Fixtures are boxes between two heights, seen over: kind -> (bottom, top).
 # "stall" is a stall's toilet.
 FP_CEILING_HEIGHT = 150
+FP_CEILING_HEIGHT = 150
 FP_EYE_HEIGHT = 80
 # M2a: the big map's floors are 3.6 m apart, 24 risers of 15 cm.
 FP_FLOOR_HEIGHT = 180
 FP_RISER = FP_FLOOR_HEIGHT / 24
+# M2b: how deep a flight's treads are as boxes (0.5 m: the flight's slab
+# under them), and "as far down (or up) as there is anything".
+FP_STAIR_SLAB = 25
+FP_DEEP = 8 * FP_FLOOR_HEIGHT
 # R1d-1.1: stall partitions, front panels and doors (stall doors and the
 # tool closet's): from 16 cm off the floor to 2.2 m (R1d-1.2). A metal
 # foot under the front end of each partition fills the gap below it.
@@ -245,27 +272,58 @@ FP_FIXTURE_HEIGHTS = {
     # window_lintel).
     "door_header": (120, 125),
     "door_mullion": (125, 145),
-    # M2a: a staircase's steps (map_data.Step), 15 cm risers: the treads up
-    # from this floor, each a box from the floor; the landing halfway up, a
-    # 0.2 m slab (under it the way down goes on); the treads down to the
-    # landing halfway down, boxes from that landing; and the edge of the
-    # floor along the top of the way down, a face as the floor behind it is
-    # drawn, so what is below the floor is not seen through it.
-    **{f"stair_up_{step}": (0, step * FP_RISER) for step in range(1, 12)},
+    # M2a, M2b: a staircase (floor_plan), 15 cm risers. Each tread is a box
+    # FP_STAIR_SLAB deep under its top (the flight's underside, stepped:
+    # under it the floor below's staircase is seen); the landings are 0.2 m
+    # slabs. Up from this floor to the landing halfway up; down from it to
+    # the landing halfway down.
+    **{f"stair_up_{step}": (step * FP_RISER - FP_STAIR_SLAB, step * FP_RISER) for step in range(1, 12)},
     "landing_up": (FP_FLOOR_HEIGHT / 2 - 10, FP_FLOOR_HEIGHT / 2),
-    **{f"stair_down_{step}": (-FP_FLOOR_HEIGHT / 2, -step * FP_RISER) for step in range(1, 12)},
-    # Down to the floor below: its top is seen by its far face (a thin one
-    # would leave the floor showing).
-    "landing_down": (-FP_FLOOR_HEIGHT, -FP_FLOOR_HEIGHT / 2),
-    "stair_edge": (-FP_FLOOR_HEIGHT / 2, 0),
-    # The walls round the way down, from its bottom up to the floor (walls
-    # stop at the floor; MapData.scenery).
-    "pit_wall": (-FP_FLOOR_HEIGHT / 2, 0),
-    # And the walls round a staircase on up, from the big map's ceiling
-    # (3.2 m, floor_plan.CEILING) as far as the floor above's: only a
-    # staircase is open over the ceiling (other walls stop at it, and at the
-    # floor).
-    "shaft_wall": (160, 160 + FP_FLOOR_HEIGHT),
+    **{
+        f"stair_down_{step}": (-step * FP_RISER - FP_STAIR_SLAB, -step * FP_RISER)
+        for step in range(1, 12)
+    },
+    "landing_down": (-FP_FLOOR_HEIGHT / 2 - 10, -FP_FLOOR_HEIGHT / 2),
+    # The floor's edge along the flights' front, drawn as the floor behind it
+    # (all of what is below the floor past it is hidden by the floor), and
+    # (M2b) the ceiling's, drawn as the ceiling while the eyes are under it.
+    "stair_edge": (-FP_DEEP, 0),
+    "ceiling_edge": (160, 160 + FP_DEEP),
+    # M2b: the low walls round the well between the flights, 1.1 m over the
+    # treads (the user), from the flight's underside: along each flight a
+    # piece a tread long and as deep, across the well's ends at the landings
+    # and at the floor.
+    **{
+        f"well_wall_up_{step}": (step * FP_RISER - FP_STAIR_SLAB, step * FP_RISER + 55)
+        for step in range(1, 12)
+    },
+    **{
+        f"well_wall_down_{step}": (-step * FP_RISER - FP_STAIR_SLAB, -step * FP_RISER + 55)
+        for step in range(1, 12)
+    },
+    "well_wall_front": (-20, 55),
+    "well_wall_landing_up": (FP_FLOOR_HEIGHT / 2 - 20, FP_FLOOR_HEIGHT / 2 + 55),
+    "well_wall_landing_down": (-FP_FLOOR_HEIGHT / 2 - 20, -FP_FLOOR_HEIGHT / 2 + 55),
+    # The ground floor's has no way down: under the flight from the landing
+    # up to the floor above it is solid, up to that flight's underside
+    # (seen from the ground floor, the floor above's treads are 3.6 m up).
+    **{
+        f"stair_under_{step}": (0, FP_FLOOR_HEIGHT - step * FP_RISER - FP_STAIR_SLAB)
+        for step in range(1, 12)
+    },
+    # A floor's slab along the front of the flights, seen from the others.
+    "front_slab": (-20, 0),
+    # The walls round a staircase, a whole storey (from the floor to the
+    # floor above), seen from the other floors; on this floor, from the
+    # ceiling (3.2 m, floor_plan.CEILING) up to the floor above's.
+    "shaft_wall": (0, FP_FLOOR_HEIGHT),
+    "shaft_wall_top": (160, FP_FLOOR_HEIGHT),
+    # On the roof: round the way down, parapets on the staircase's walls
+    # (1.3 m, as the hallway's) and a low wall (1.1 m) along its front; and
+    # the sky over it all (seen from the floors under the roof).
+    "stair_parapet": (0, 65),
+    "roof_guard": (0, 55),
+    "open_sky": (0, FP_DEEP),
 }
 
 STALL_WALL_X = 450

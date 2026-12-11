@@ -10,7 +10,7 @@ import pygame
 import pytest
 
 import walk_grid
-from floor_plan import FLIGHT, LANDING, STAIR_WALL, TREAD, floor_plan
+from floor_plan import FLIGHT, LANDING, ROOF, STAIR_WALL, TREAD, WELL_WALL, floor_plan
 from fp_camera import FirstPersonCamera, project
 import fp_renderer
 from fp_renderer import WALL_COLORS, FirstPersonRenderer
@@ -99,11 +99,9 @@ def test_the_staircases_stand_one_over_the_other_and_have_no_gaps() -> None:
         game_map = GameMap(plan.map, StallManager(plan.location_id, plan.map.stalls, any_restroom=True))
         for py in range(top + 6, flights_bottom, 3):
             for px in (STAIRS.up_x, STAIRS.down_x):
-                walled = (
-                    flights_top <= py + 6
-                    and ((px == STAIRS.up_x and floor == max(FLOORS)) or (px == STAIRS.down_x and floor == min(FLOORS)))
-                )
-                if walled:
+                # M2b: the top floor's flight goes on up to the roof; under
+                # the ground floor's right one is solid.
+                if flights_top <= py + 6 and px == STAIRS.down_x and floor == min(FLOORS):
                     continue
                 assert any(rect.collidepoint(px, py) for rect in rects), (floor, px, py)
                 body = pygame.Rect(0, 0, 20, 10)
@@ -159,22 +157,60 @@ def test_walking_down_the_stairs_goes_on_to_the_floor_below() -> None:
     assert (2, -FP_FLOOR_HEIGHT / 2) in seen and (1, FP_FLOOR_HEIGHT / 2) in seen
 
 
-def test_the_top_and_bottom_floors_have_no_stairs_beyond() -> None:
+def _push_north(manager: SceneManager, frames: int = 60) -> None:
+    for _ in range(frames):
+        manager.player.yaw_deg = -90.0
+        manager.update(FRAME_S, {**KEYS, pygame.K_w: True})
+
+
+UP_A_FLOOR = [
+    (STAIRS.up_x, STAIRS.front),
+    (STAIRS.up_x, STAIRS.back),
+    (STAIRS.down_x, STAIRS.back),
+    (STAIRS.down_x, STAIRS.front),
+]
+
+
+def test_the_stairs_go_on_up_to_the_roof_and_no_further() -> None:
+    # M2b: the user wanted a way up to the roof (4F) from both ends.
     manager = _game()
     scene = manager.current_scene
-    _put(manager, (STAIRS.up_x, STAIRS.hallway))
-    _walk(manager, [(STAIRS.up_x, STAIRS.front), (STAIRS.up_x, STAIRS.back), (STAIRS.down_x, STAIRS.back),
-                    (STAIRS.down_x, STAIRS.front)])
-    assert scene.floor == 3
-    # 3F: the left flight up is walled.
     player = manager.player
+    _put(manager, (STAIRS.up_x, STAIRS.hallway))
+    _walk(manager, UP_A_FLOOR)
+    assert scene.floor == 3
+    heights = [_height(entry) for entry in _walk(manager, UP_A_FLOOR)]
+    assert (scene.floor, scene.elevation) == (ROOF, 0.0)
+    assert manager.floor == ROOF
+    assert max(heights) == ROOF * FP_FLOOR_HEIGHT
+    assert all(0 <= b - a <= FP_RISER for a, b in zip(heights, heights[1:]))
+    assert scene.game_map.data.open_sky
+    # On the roof the flight up from 3F is fenced off at its foot.
     _walk(manager, [(STAIRS.up_x, STAIRS.front)])
     start = player.rect.center
-    for _ in range(60):
-        player.yaw_deg = -90.0
-        manager.update(FRAME_S, {**KEYS, pygame.K_w: True})
-    assert player.rect.bottom >= STAIRS.flights[1] - 1 and scene.elevation == 0.0
-    assert player.rect.center[0] == start[0]
+    _push_north(manager)
+    assert player.rect.top >= STAIRS.flights[1] - 1 and scene.elevation == 0.0
+    assert player.rect.center[0] == start[0] and scene.floor == ROOF
+    # And back down again.
+    _walk(manager, [(STAIRS.down_x, STAIRS.front), *reversed(UP_A_FLOOR)])
+    assert (scene.floor, scene.elevation) == (3, 0.0)
+
+
+def test_under_the_ground_floors_flight_up_is_solid() -> None:
+    # M2b: no way down from 1F; what is under the flight up is solid.
+    manager = _game()
+    scene = manager.current_scene
+    player = manager.player
+    _put(manager, (STAIRS.down_x, STAIRS.hallway))
+    down = [(STAIRS.down_x, STAIRS.front), (STAIRS.down_x, STAIRS.back), (STAIRS.up_x, STAIRS.back),
+            (STAIRS.up_x, STAIRS.front), (STAIRS.down_x, STAIRS.front)]
+    _walk(manager, down)
+    assert scene.floor == 1
+    start = player.rect.center
+    _push_north(manager)
+    assert player.rect.top >= STAIRS.flights[1] - 1 and scene.elevation == 0.0
+    assert player.rect.center[0] == start[0] and scene.floor == 1
+    assert any(f.kind.startswith("stair_under") for f in scene.game_map.data.fixtures)
 
 
 def test_going_up_a_floor_to_a_restroom_there_and_using_it_wins(monkeypatch) -> None:
@@ -332,16 +368,26 @@ def test_what_is_below_the_floor_is_seen_only_through_the_way_down(monkeypatch, 
     # by the flight up: from the hallway, a ray that meets anything below
     # the floor goes through the floor in the way down (its flight and the
     # landing at its end), nowhere else.
-    below = [kind for kind, (_, high) in FP_FIXTURE_HEIGHTS.items() if high <= 0 and kind != "stair_edge"]
-    assert {"pit_wall", "landing_down", "stair_down_1"} <= set(below)
-    for kind in below:
-        monkeypatch.setitem(fp_renderer.FIXTURE_COLORS, kind, (255, 0, 255))
+    # M2b: whatever is all below the floor (the way down, the floor below's
+    # stairs and walls, map_data.Lifted), drawn magenta.
+    real_color = fp_renderer._color
+    below = set()
+
+    def color(segment):
+        if fp_renderer._heights(segment)[1] <= 0 and segment.fixture not in fp_renderer.FLOOR_EDGES:
+            below.add((segment.fixture, segment.lift))
+            return (255, 0, 255)
+        return real_color(segment)
+
+    monkeypatch.setattr(fp_renderer, "_color", color)
     plan = floor_plan(2)
     game_map = GameMap(plan.map, StallManager(plan.location_id, plan.map.stalls, any_restroom=True))
     x, top, width, depth = plan.stairwells[0]
     flights_top, flights_bottom = STAIRS.flights
     ways_down = [
-        pygame.Rect(x + FLIGHT + STAIR_WALL, top, FLIGHT, flights_bottom - top).inflate(4, 4),
+        # M2b: with the well and the low wall along the flight down (all of
+        # it under the floor towards its foot).
+        pygame.Rect(x + FLIGHT + WELL_WALL, top, width - FLIGHT - WELL_WALL, flights_bottom - top).inflate(4, 4),
         pygame.Rect(x, top, width, flights_top - top).inflate(4, 4),
     ]
     renderer = FirstPersonRenderer()
@@ -363,6 +409,7 @@ def test_what_is_below_the_floor_is_seen_only_through_the_way_down(monkeypatch, 
                 through = (spot[0] + dx * ahead, spot[1] + dy * ahead)
                 assert any(rect.collidepoint(through) for rect in ways_down), (spot, column, row, through)
     assert seen or yaw == -120.0  # the way down is in sight
+    assert ("stair_down_1", 0.0) in below and any(lift < 0 for _, lift in below)
 
 
 def test_the_steps_sides_against_the_walls_are_drawn() -> None:
@@ -426,3 +473,159 @@ def test_out_of_the_staircase_nothing_goes_past_the_floor_or_the_ceiling(where, 
                 sky += 1
                 assert top - 1 <= row <= bottom + 1, (column, row, top, bottom)
     assert sky > 0
+
+
+# --- M2b: the staircases one over the other ---------------------------------------
+
+
+def _floor_map(floor: int) -> GameMap:
+    plan = floor_plan(floor)
+    return GameMap(plan.map, StallManager(plan.location_id, plan.map.stalls, any_restroom=True))
+
+
+def _tagged_view(monkeypatch, game_map: GameMap, camera: FirstPersonCamera, tag) -> pygame.Surface:
+    """The view with every face ``tag(segment)`` gives a color drawn in it."""
+    real_color = fp_renderer._color
+
+    def color(segment):
+        return tag(segment) or real_color(segment)
+
+    monkeypatch.setattr(fp_renderer, "_color", color)
+    renderer = FirstPersonRenderer()
+    renderer.draw(pygame.Surface((1280, 720)), game_map, camera)
+    monkeypatch.setattr(fp_renderer, "_color", real_color)
+    return renderer.view
+
+
+def _pixels(view: pygame.Surface, test) -> list[tuple[int, int]]:
+    return [
+        (column, row)
+        for column in range(view.get_width())
+        for row in range(view.get_height())
+        if test(*tuple(view.get_at((column, row)))[:3])
+    ]
+
+
+@pytest.mark.parametrize("half", ["left", "right"])
+def test_from_either_half_of_the_landing_both_flights_are_seen(monkeypatch, half) -> None:
+    # The user could not see the flight up and the flight down together from
+    # the landing (one of them was a wall): the floors' stairs one over the
+    # other (map_data.Lifted). Left half: 2F's map; right half: 3F's.
+    floor, x, elevation = (2, STAIRS.up_x, FP_FLOOR_HEIGHT / 2) if half == "left" else (3, STAIRS.down_x, -FP_FLOOR_HEIGHT / 2)
+
+    def tag(segment):
+        on = floor + round(segment.lift / FP_FLOOR_HEIGHT)
+        fixture = segment.fixture or ""
+        if fixture.startswith("stair_up") and on == 2:  # the left flight, down to 2F
+            return (255, 0, 0)
+        if fixture.startswith("stair_down") and on == 3:  # the right flight, up to 3F
+            return (0, 255, 0)
+        return None
+
+    yaw = 60.0 if half == "left" else 120.0  # down the stairs, a little towards the other flight
+    camera = FirstPersonCamera((x, STAIRS.back + 5), yaw, pitch_deg=-35.0, eye_height=FP_EYE_HEIGHT + elevation)
+    view = _tagged_view(monkeypatch, _floor_map(floor), camera, tag)
+    assert len(_pixels(view, lambda r, g, b: r > 60 and g == b == 0)) > 300
+    assert len(_pixels(view, lambda r, g, b: g > 60 and r == b == 0)) > 300
+
+
+@pytest.mark.parametrize("spot", [(STAIRS.up_x, STAIRS.hallway), (STAIRS.down_x, STAIRS.flights[1] + 20)])
+def test_from_under_the_ceiling_what_is_over_it_is_seen_only_through_the_stairs(monkeypatch, spot) -> None:
+    # M2b: the floors above are there over the staircase; from the hallway
+    # (under the ceiling) a ray reaches one only past the ceiling's edge
+    # along the flights' front, below the ceiling (fp_renderer.FLOOR_EDGES).
+    from floor_plan import CEILING
+
+    def tag(segment):
+        low, _ = fp_renderer._heights(segment)
+        if low >= CEILING and segment.fixture not in fp_renderer.FLOOR_EDGES:
+            return (255, 0, 255)
+        return None
+
+    flights_bottom = STAIRS.flights[1]
+    seen = 0
+    for pitch in (15.0, 30.0):
+        camera = FirstPersonCamera(spot, -90.0, pitch_deg=pitch)
+        view = _tagged_view(monkeypatch, _floor_map(2), camera, tag)
+        horizon = camera.horizon_row(view.get_height())
+        for column, row in _pixels(view, lambda r, g, b: r > g + 40 and b > g + 40):
+            seen += 1
+            ahead = spot[1] - flights_bottom  # straight ahead, the ray's depth there
+            lowest = camera.eye_height - (row + 1 - horizon) * ahead / camera.focal
+            assert lowest <= CEILING + 1, (spot, pitch, column, row, lowest)
+    assert seen  # up the staircase
+
+
+def test_standing_on_the_landing_its_top_is_seen_out_to_its_edge(monkeypatch) -> None:
+    # M2b: a box's top is drawn from each column's far face on to where the
+    # ray meets the box (BOXED_KINDS), all the way from inside it: on the
+    # landing, looking along it, its top is all that is seen out to the far
+    # wall (no floor far below showing through it).
+    def tag(segment):
+        return (0, 255, 0) if segment.fixture == "landing_up" and segment.lift == 0 else None
+
+    camera = FirstPersonCamera(
+        (STAIRS.up_x, STAIRS.back + 5), 0.0, pitch_deg=-30.0, eye_height=FP_EYE_HEIGHT + FP_FLOOR_HEIGHT / 2
+    )
+    view = _tagged_view(monkeypatch, _floor_map(2), camera, tag)
+    x, top, width, depth = floor_plan(2).stairwells[0]
+    horizon = camera.horizon_row(view.get_height())
+    far = x + width - camera.position[0]  # the far wall, straight ahead
+    first = int(horizon + FP_EYE_HEIGHT * camera.focal / far) + 2
+    rows = range(first, view.get_height())
+    assert len(rows) > 50
+    for row in rows:
+        r, g, b = tuple(view.get_at((160, row)))[:3]
+        assert g > 60 and r == b == 0, (row, (r, g, b))
+
+
+def test_on_the_roof_the_sky_is_over_it() -> None:
+    from floor_plan import ROOF
+
+    camera = FirstPersonCamera((STAIRS.down_x + 400, STAIRS.hallway), -90.0)  # at the classrooms
+    views = []
+    for floor in (ROOF, max(FLOORS)):
+        renderer = FirstPersonRenderer()
+        renderer.draw(pygame.Surface((1280, 720)), _floor_map(floor), camera)
+        views.append(tuple(renderer.view.get_at((160, 5)))[:3])
+    assert views[0] == WALL_COLORS["sky"] != views[1]
+
+
+@pytest.mark.parametrize(
+    "floor, where, yaw, pitch, elevation",
+    [
+        (2, (STAIRS.up_x, STAIRS.hallway), -90.0, 0.0, 0.0),
+        (2, (STAIRS.up_x, STAIRS.hallway), -90.0, 30.0, 0.0),
+        (2, (STAIRS.down_x, STAIRS.flights[1] + 30), -95.0, -35.0, 0.0),
+        (2, (STAIRS.up_x, STAIRS.back + 5), 80.0, -20.0, FP_FLOOR_HEIGHT / 2),
+        (3, (STAIRS.down_x - 10, STAIRS.back + 5), 100.0, -50.0, -FP_FLOOR_HEIGHT / 2),
+        (1, (STAIRS.down_x, STAIRS.flights[1] + 30), -100.0, 20.0, 0.0),
+        (4, (STAIRS.down_x, STAIRS.front), -120.0, -30.0, 0.0),
+    ],
+)
+def test_faces_left_out_on_the_stairs_change_nothing_seen(monkeypatch, floor, where, yaw, pitch, elevation) -> None:
+    # M2b: faces all above or below the view, a box's far face when neither
+    # its top nor its bottom is seen, a step's side against a wall facing the
+    # eyes (FLANKED_KINDS) are not drawn (_on_screen, _box_face): the view is
+    # the same as with them.
+    game_map = _floor_map(floor)
+    camera = FirstPersonCamera(where, yaw, pitch_deg=pitch, eye_height=FP_EYE_HEIGHT + elevation)
+    renderer = FirstPersonRenderer()
+    renderer.draw(pygame.Surface((1280, 720)), game_map, camera)
+    culled = renderer.view.copy()
+    left_out = []
+
+    def every_face(segment, origin, eye, low, high):
+        # Far faces carry their box's top or bottom as before; none is left out.
+        drawn = real_box_face(segment, origin, eye, low, high)
+        if drawn == fp_renderer.LEFT_OUT:
+            left_out.append(segment)
+        return fp_renderer.CARRIES_TOP if drawn == fp_renderer.CARRIES_TOP else fp_renderer.PLAIN
+
+    real_box_face = fp_renderer._box_face
+    monkeypatch.setattr(fp_renderer, "_on_screen", lambda *args: True)
+    monkeypatch.setattr(fp_renderer, "_box_face", every_face)
+    renderer = FirstPersonRenderer()
+    renderer.draw(pygame.Surface((1280, 720)), game_map, camera)
+    assert left_out
+    assert pygame.image.tobytes(renderer.view, "RGB") == pygame.image.tobytes(culled, "RGB")

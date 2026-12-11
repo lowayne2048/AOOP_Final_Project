@@ -20,7 +20,7 @@ from layout_prototypes import BODIES as LAYOUT_BODIES
 from layout_prototypes import WALK_SPEED as LAYOUT_WALK_SPEED
 from layout_prototypes import SPEED_SCALE as LAYOUT_SPEED_SCALE
 from layout_prototypes import LayoutPrototype
-from floor_plan import FLIGHT, STAIR_WALL, TREAD, FloorPlan, floor_plan
+from floor_plan import FLIGHT, MAP_FLOORS, STAIR_WALL, TREAD, FloorPlan, floor_plan
 from hud import (
     GameOverAction,
     GameOverPanel,
@@ -1438,7 +1438,9 @@ class FloorScene(RestroomScene):
     the player as high as the step they stand on (``elevation``, px over
     the floor they are on), and on to the next floor up or down as they go
     past halfway: the floor's map, stalls and label change, nothing else.
-    The view is drawn from that floor alone (M2b: both, on a staircase)."""
+    The view is drawn from that floor's map alone (M2b: which holds the
+    other floors' stairs, map_data.Lifted); over the top floor is the roof
+    (floor_plan.ROOF), walked to up either staircase."""
 
     def __init__(
         self,
@@ -1450,7 +1452,7 @@ class FloorScene(RestroomScene):
         stalls = StallManager(plan.location_id, plan.map.stalls, any_restroom=True)
         super().__init__(manager, player, renderer, plan.map, stalls)
         self.plans = {
-            floor: plan if floor == plan.floor else floor_plan(floor) for floor in FLOORS
+            floor: plan if floor == plan.floor else floor_plan(floor) for floor in MAP_FLOORS
         }
         self.maps = {plan.floor: self.game_map}
         for floor, other in self.plans.items():

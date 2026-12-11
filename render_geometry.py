@@ -10,7 +10,7 @@ what the player sees and what they can reach come from one source.
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import hypot
 from typing import Literal
 
@@ -32,6 +32,11 @@ class Segment:
     kind: SegmentKind
     stall_id: str | None = None
     fixture: str | None = None
+    # M2b: how much higher than its kind's heights a face is (another
+    # floor's staircase), and the box (x, y, width, height) a fixture's
+    # face is a side of (its top and bottom are drawn from it).
+    lift: float = 0.0
+    box: RectData | None = None
 
     @property
     def length(self) -> float:
@@ -97,16 +102,25 @@ def static_segments(data: MapData) -> tuple[Segment, ...]:
     for partition in data.partitions:
         segments.extend(rect_segments(partition, "partition"))
     for fixture in data.fixtures:
-        segments.extend(rect_segments(fixture.rect, "fixture", fixture.kind))
+        segments.extend(_box_segments(fixture.rect, fixture.kind))
     for fixture in data.scenery:  # M1b.1, M2a
-        segments.extend(rect_segments(fixture.rect, "fixture", fixture.kind))
+        segments.extend(_box_segments(fixture.rect, fixture.kind))
     for step in data.steps:  # M2a
-        segments.extend(rect_segments(step.rect, "fixture", step.kind))
+        segments.extend(_box_segments(step.rect, step.kind))
+    for box in data.lifted:  # M2b
+        segments.extend(_box_segments(box.rect, box.kind, box.lift))
     for door in data.doors:
         exit_face = _exit_face(door.rect, data.walkable_bounds)
         if exit_face is not None:
             segments.append(exit_face)
     return tuple(segments)
+
+
+def _box_segments(rect: RectData, kind: str, lift: float = 0.0) -> tuple[Segment, ...]:
+    """A fixture's four faces, each knowing its box (M2b)."""
+    return tuple(
+        replace(segment, lift=lift, box=rect) for segment in rect_segments(rect, "fixture", kind)
+    )
 
 
 def _exit_face(rect: RectData, bounds: RectData) -> Segment | None:

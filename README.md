@@ -194,7 +194,7 @@ python main.py --list-scenarios     # 列出固定情境（07T-2b）
 python main.py --scenario between-aisles --speed 2   # 從固定情境開始（會自動開啟開發工具）
 python main.py --list-layouts       # 列出男廁布局原型（R1d）
 python main.py --layout V5          # 站在 2F 男廁布局 V5 的入口（第一人稱、便意凍結；會自動開啟開發工具；第一人稱還看不到 NPC，按 7 切回俯視或看小地圖）。V1～V4 是比較用的原型，不再開發，也沒有 NPC
-python main.py --map               # 大地圖（開發中，M2a）：1F～3F，男生從 2F 第 4 班座位出發，走到男廁鎖門過關；兩端樓梯間可走上下樓（第一人稱、便意凍結、還沒有 NPC）
+python main.py --map               # 大地圖（開發中，M2b）：1F～3F 與 4F 頂樓，男生從 2F 第 4 班座位出發，走到男廁鎖門過關；兩端樓梯間可走上下樓，有梯井、可看到上下層的樓梯（第一人稱、便意凍結、還沒有 NPC）
 python main.py --map female        # 同上，女生從第 3 班座位出發、走到女廁
 python main.py --help               # 列出所有選項
 ```

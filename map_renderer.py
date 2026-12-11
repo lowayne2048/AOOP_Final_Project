@@ -57,6 +57,15 @@ FIXTURE_COLORS = {
     **{f"stair_down_{step}": (150 - 6 * step, 152 - 6 * step, 154 - 6 * step) for step in range(1, 12)},
     "landing_up": (215, 218, 222),
     "landing_down": (80, 84, 88),
+    # M2b: the low walls round the well, the solid under the ground floor's
+    # last flight, the roof's parapets and low wall round the way down.
+    **{f"well_wall_{way}_{step}": (110, 116, 124) for way in ("up", "down") for step in range(1, 12)},
+    "well_wall_front": (110, 116, 124),
+    "well_wall_landing_up": (110, 116, 124),
+    "well_wall_landing_down": (110, 116, 124),
+    **{f"stair_under_{step}": (120, 124, 130) for step in range(1, 12)},
+    "stair_parapet": (150, 156, 164),
+    "roof_guard": (110, 116, 124),
     # M1b.1: a classroom window, seen from above as a pane in the wall.
     "window_sill": (205, 232, 245),
 }
