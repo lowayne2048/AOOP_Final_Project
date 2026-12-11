@@ -108,7 +108,8 @@ class TailJoinTraffic(RestroomTraffic):
         # circle moves on behind someone only once they stand there).
         self._settled: set[NPC] = set()
         self._moving_up: dict[NPCTrip, Point] = {}
-        self._backing: dict[NPCTrip, tuple[Point, float]] = {}
+        # (where to, seconds still to wait there, standing there yet)
+        self._backing: dict[NPCTrip, tuple[Point, float, bool]] = {}
 
     def update(
         self,
@@ -130,7 +131,12 @@ class TailJoinTraffic(RestroomTraffic):
             index = None if queue is None else queue.position_of(trip.npc)
             if queue is None or index is None or trip.phase is not TripPhase.QUEUED:
                 self._settled.discard(trip.npc)
-            elif math.dist(trip.npc.position, queue.spot(index)) <= PLAYER_SPOT_RADIUS:
+            elif any(
+                math.dist(trip.npc.position, place) <= PLAYER_SPOT_RADIUS
+                for place in (queue.spot(index), self._place_now(queue, index))
+            ):
+                # At its place, or (R1d-3c-2e.1) a place behind whoever is
+                # ahead of it, waiting for them to move up.
                 self._settled.add(trip.npc)
         self._settled &= {trip.npc for trip in self._trips}
 
@@ -189,7 +195,7 @@ class TailJoinTraffic(RestroomTraffic):
         if was is not None and was[0] is mine and row.along(spot) < row.along(was[1]):
             self._moved_up_from = (was[1], self.elapsed_s)
         self._player_place_was = (mine, spot)
-        if math.dist(position, spot) <= PLAYER_SPOT_RADIUS:
+        if math.dist(position, self._place_now(mine, index)) <= PLAYER_SPOT_RADIUS:
             self._player_out_since = None
             return
         moved_from = self._moved_up_from
@@ -241,11 +247,32 @@ class TailJoinTraffic(RestroomTraffic):
         ``queue``, one the player may join."""
         if queue.stall.availability is not Availability.AVAILABLE or queue.is_full:
             return False
-        spot = queue.spot(self._next_place(queue))
+        spot = self._place_now(queue, self._next_place(queue))
         return math.dist(position, spot) <= PLAYER_SPOT_RADIUS
 
+    def _place_now(self, queue: StallQueue, index: int) -> Point:
+        """R1d-3c-2e.1: where place ``index`` of ``queue`` is as the line
+        stands now (its circle, for the player): the place, or further back,
+        a place behind whoever is ahead in the line as they stand in it, when
+        they are not at their own place yet (they move up a while after the
+        line does, R1d-3c-2a); behind the player's own place if theirs."""
+        row = queue.line
+        spot = queue.spot(index)
+        along = row.along(spot)
+        if index > 0 and not (index == 1 and queue.squeezed):
+            ahead = queue.members[index - 1]
+            if ahead is PLAYER:
+                along = max(along, row.along(self._place_now(queue, index - 1)) + row.spacing)
+            else:
+                where = (ahead.position.x, ahead.position.y)
+                lags = row.along(where) - row.along(queue.spot(index - 1)) > PLAYER_SPOT_RADIUS
+                if ahead.location == self.restroom_id and queue.lane_contains(where) and lags:
+                    along = max(along, row.along(where) + row.spacing)
+        return row.point(along, row.across(spot))
+
     def player_spots(self) -> list[Point]:
-        """R1d-3c-2d: where the circles glow: each line's next place
+        """R1d-3c-2d: where the circles glow (R1d-3c-2e.1: never on someone
+        still to move up, _place_now): each line's next place
         (R1d-3c-2e: behind whoever stands in it, the player too, not yet
         behind someone on their way), and in the player's own line their
         place while they do not stand on it. Then, with nobody standing
@@ -256,15 +283,29 @@ class TailJoinTraffic(RestroomTraffic):
             index = queue.position_of(PLAYER)
             away = False
             if index is not None:
-                spot = queue.spot(index)
+                spot = self._place_now(queue, index)
                 away = position is None or math.dist(position, spot) > PLAYER_SPOT_RADIUS
                 if away:
                     spots.append(spot)
             if queue.stall.availability is Availability.AVAILABLE and not queue.is_full:
                 place = self._next_place(queue)
                 if not (away and index is not None and place == index + 1):
-                    spots.append(queue.spot(place))
-        return spots
+                    spots.append(self._place_now(queue, place))
+        return [spot for spot in spots if not self._on_someone(spot)]
+
+    def _on_someone(self, spot: Point) -> bool:
+        """R1d-3c-2e.1: whether a circle at ``spot`` would lie on an NPC
+        (one on their way to it, one still to move up in front of it)."""
+        x, y = spot
+        for trip in self._trips:
+            rect = trip.npc.rect
+            if trip.npc.location != self.restroom_id:
+                continue
+            nearest_x = min(max(x, rect.left), rect.right)
+            nearest_y = min(max(y, rect.top), rect.bottom)
+            if math.hypot(x - nearest_x, y - nearest_y) < PLAYER_SPOT_RADIUS:
+                return True
+        return False
 
     def _keeps_player_place(self, position: Point | None) -> bool:
         queue = next((queue for queue in self._queues.values() if PLAYER in queue), None)
@@ -521,6 +562,8 @@ class TailJoinTraffic(RestroomTraffic):
         queue = trip.queue
         if queue is None or trip.waypoints or trip.npc.location != self.restroom_id:
             return
+        if trip in self._backing:
+            return  # R1d-3c-2e.1: it waits (_move_up), not walks up at once
         index = queue.position_of(trip.npc)
         if index is None:
             return
@@ -550,13 +593,26 @@ class TailJoinTraffic(RestroomTraffic):
         spot = queue.spot(index)
         backing = self._backing.get(trip)
         if backing is not None:
-            where, wait_s = backing
-            if trip.walk_to(where, dt * MOVE_UP_PACE, self._bodies, may_pass_through=False, may_detour=False):
+            where, wait_s, standing = backing
+            # R1d-3c-2e.1: no further back than a place behind its own place
+            # as it is now (from further back it would walk up again at
+            # once); held up on the way (someone moved up into where it
+            # stood), it stands where it is.
+            back = min(row.along(where), row.along(spot) + row.spacing)
+            if back < row.along(here):
+                where, standing = here, True  # never forward: it stands
+            else:
+                where = row.point(back, row.across(spot))
+            arrived = trip.walk_to(where, dt * MOVE_UP_PACE, self._bodies, may_pass_through=False, may_detour=False)
+            standing = standing or arrived or trip.walker.blocked_by is not None
+            if standing:
                 wait_s -= dt
-                if wait_s > 0 or self._nearest_ahead(trip, row, where, spot)[1] is PLAYER:
-                    self._backing[trip] = (where, max(0.0, wait_s))
-                    return
-                del self._backing[trip]
+            # R1d-3c-2e: until the player is out of its own place (not out of
+            # the place ahead of it too: theirs, often).
+            if not standing or wait_s > 0 or self._nearest_ahead(trip, row, here, spot, places_beyond=0)[1] is PLAYER:
+                self._backing[trip] = (where, max(0.0, wait_s), standing)
+                return
+            del self._backing[trip]
             return
         in_its_column = abs(row.across(here) - row.across(spot)) <= 1
         if not in_its_column or row.along(here) <= row.along(spot) + 1:
@@ -578,10 +634,14 @@ class TailJoinTraffic(RestroomTraffic):
         if ahead is not None:
             to = max(to, ahead + row.spacing)
         if to >= row.along(here):
-            if who is PLAYER and row.along(here) < row.along(start) - 1:
-                # The player stepped in ahead on its way: back to its place.
+            stepped_in = ahead is not None and ahead + row.spacing > row.along(here) + 1
+            if who is PLAYER and stepped_in and row.along(here) < row.along(start) - 1:
+                # The player stepped in ahead on its way (R1d-3c-2e: closer
+                # than a place, not just where it stops a place behind them,
+                # as when they stand a little back in their circle): back to
+                # its place.
                 del self._moving_up[trip]
-                self._backing[trip] = (start, BACK_OFF_S)
+                self._backing[trip] = (start, BACK_OFF_S, False)
             return
         trip.walk_to(
             row.point(to, row.across(spot)),
@@ -592,11 +652,11 @@ class TailJoinTraffic(RestroomTraffic):
         )
 
     def _nearest_ahead(
-        self, trip: NPCTrip, row: QueueLine, here: Point, spot: Point
+        self, trip: NPCTrip, row: QueueLine, here: Point, spot: Point, *, places_beyond: int = 1
     ) -> tuple[float | None, object | None]:
         """How far along the line the nearest person is who stands in the
-        way from ``here`` up to a place beyond ``spot``, and who (an NPC or
-        PLAYER; None, None: nobody)."""
+        way from ``here`` up to ``places_beyond`` places beyond ``spot``, and who
+        (an NPC or PLAYER; None, None: nobody)."""
         bodies = self._bodies
         if bodies is None:
             return None, None
@@ -604,7 +664,7 @@ class TailJoinTraffic(RestroomTraffic):
         body = npc.rect.copy()
         body.center = (round(here[0]), round(here[1]))
         beyond = body.copy()
-        bx, by = row.point(row.along(spot) - row.spacing, row.across(spot))
+        bx, by = row.point(row.along(spot) - places_beyond * row.spacing, row.across(spot))
         beyond.center = (round(bx), round(by))
         way = body.union(beyond)
         others: list[tuple[pygame.Rect, object]] = [

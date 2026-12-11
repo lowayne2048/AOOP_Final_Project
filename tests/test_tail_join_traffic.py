@@ -494,6 +494,160 @@ def test_bumping_into_the_player_moving_up_it_goes_back_to_its_place() -> None:
     assert not any(touched[60:])
 
 
+def test_backed_off_it_moves_up_once_the_player_is_back_at_their_own_place() -> None:
+    # R1d-3c-2e (the user's screenshots): backed off, it waited for nobody
+    # to stand a place ahead of its own place too, which is the player's
+    # own place: it never moved up again.
+    run = _Run(5, populate=False)
+    traffic = run.traffic
+    traffic.stop_arrivals()
+    traffic.place_in_stall(run.stall(1), 300)
+    queue = run.queue(1)
+    line = queue.line
+    run.player = pygame.Rect(0, 0, 25, 13)
+    run.player.center = queue.spot(0)
+    traffic.update_player(run.player.center)
+    trip = traffic._new_trip()
+    queue.join(trip.npc)
+    trip.queue = queue
+    trip._phase = TripPhase.QUEUED
+    trip.npc.place(ROOM, line.place(2))
+    _step_with_player(run, 0.4)
+    run.player.center = line.place(1)  # steps back in front of it on its way
+    _step_with_player(run, 0.5)
+    assert trip in traffic._backing
+    run.player.center = queue.spot(0)  # back at their own place
+    touched = []
+    _step_with_player(run, 4.0, lambda: touched.append(trip.npc.rect.colliderect(run.player)))
+    assert queue.members == (PLAYER, trip.npc)
+    assert math.dist(_here(trip), queue.spot(1)) < 1
+    assert not any(touched)
+
+
+def test_behind_a_player_a_little_back_in_their_circle_it_stops_and_stays() -> None:
+    # R1d-3c-2e.1 (the user's manual test): stopping a place behind them
+    # counted as the player stepping in ahead: back, up, back again, and
+    # the one who came after it was held up.
+    run = _Run(5, populate=False)
+    traffic = run.traffic
+    traffic.stop_arrivals()
+    traffic.place_in_stall(run.stall(1), 300)
+    queue = run.queue(1)
+    line = queue.line
+    run.player = pygame.Rect(0, 0, 25, 13)
+    run.player.center = line.point(line.along(queue.spot(0)) + 10, line.across(queue.spot(0)))
+    traffic.update_player(run.player.center)
+    first, second = traffic._new_trip(), traffic._new_trip()
+    for trip, place in ((first, 2), (second, 3)):
+        queue.join(trip.npc)
+        trip.queue = queue
+        trip._phase = TripPhase.QUEUED
+        trip.npc.place(ROOM, line.place(place))
+    backed = []
+    _step_with_player(run, 6.0, lambda: backed.append(first in traffic._backing))
+    assert not any(backed)
+    assert queue.members == (PLAYER, first.npc, second.npc)
+    assert line.along(_here(first)) == line.along(run.player.center) + line.spacing
+    assert line.along(_here(second)) == line.along(_here(first)) + line.spacing
+
+
+def _backing_off_from(run, queue, trip, player_at):
+    """``trip`` moving up from a place behind its own; the player steps in
+    front of it (at ``player_at``) on its way and it backs off."""
+    traffic = run.traffic
+    run.player = pygame.Rect(0, 0, 25, 13)
+    run.player.center = (150, 450)
+    for _ in range(round(0.4 * 60)):
+        traffic.update_player(None)
+        run.step()
+    run.player.center = player_at
+    for _ in range(60):
+        run.step()
+        if trip in traffic._backing:
+            return
+    raise AssertionError("it did not back off")
+
+
+def _turns(points) -> int:
+    moves = [b - a for a, b in zip(points, points[1:])]
+    return sum(1 for a, b in zip(moves, moves[1:]) if a.length() > 0.05 and b.length() > 0.05 and a.dot(b) < 0)
+
+
+def _until_at_its_place(run, queue, trip, seconds):
+    seen = []
+    for _ in range(round(seconds * 60)):
+        run.traffic.update_player(None)
+        run.step()
+        seen.append(pygame.Vector2(trip.npc.position))
+    return seen
+
+
+def test_backing_off_where_someone_has_moved_up_it_waits_where_it_is() -> None:
+    # R1d-3c-2e.1 (the user's manual test): backing off to where it stood,
+    # taken meanwhile by the one behind, it never got there, pressed against
+    # them for good and never moved up again.
+    run = _Run(5, populate=False)
+    traffic = run.traffic
+    traffic.stop_arrivals()
+    traffic.place_in_stall(run.stall(1), 300)
+    queue = run.queue(1)
+    line = queue.line
+    traffic.place_in_line(run.stall(1), 1)
+    trip, behind = traffic._new_trip(), traffic._new_trip()
+    for npc_trip in (trip, behind):
+        queue.join(npc_trip.npc)
+        npc_trip.queue = queue
+        npc_trip._phase = TripPhase.QUEUED
+    trip.npc.place(ROOM, line.place(2))
+    behind.npc.place(ROOM, line.place(3))
+    _backing_off_from(run, queue, trip, line.place(1))
+    behind.npc.place(ROOM, line.place(2))  # moved up into where it stood
+    held = []
+    for _ in range(120):  # the player still in its place: it stands
+        run.step()
+        held.append(pygame.Vector2(trip.npc.position))
+    assert _turns(held) <= 1
+    assert held[30].distance_to(held[-1]) < 0.5
+    run.player = None  # gone
+    seen = _until_at_its_place(run, queue, trip, 5.0)
+    assert trip not in traffic._backing
+    assert math.dist(_here(trip), queue.spot(1)) < 1
+    assert _turns(seen) <= 2
+
+
+def test_backing_off_no_further_than_a_place_behind_its_place() -> None:
+    # The one ahead went in while it backed off: where it set off from was
+    # two places back now, and walking up the line pulled it on again at
+    # once (round the player, too).
+    run = _Run(5, populate=False)
+    traffic = run.traffic
+    traffic.stop_arrivals()
+    traffic.place_in_stall(run.stall(1), 300)
+    queue = run.queue(1)
+    line = queue.line
+    (head,) = traffic.place_in_line(run.stall(1), 1)
+    trip = traffic._new_trip()
+    queue.join(trip.npc)
+    trip.queue = queue
+    trip._phase = TripPhase.QUEUED
+    trip.npc.place(ROOM, line.place(2))
+    _backing_off_from(run, queue, trip, line.place(1))
+    queue.remove(head.npc)  # gone (as if into the stall)
+    traffic._trips.remove(head)
+    seen = []
+    for _ in range(90):
+        run.step()
+        seen.append(pygame.Vector2(trip.npc.position))
+    assert _turns(seen) <= 2
+    assert not trip.waypoints
+    assert min(line.along(point) for point in seen) >= line.along(seen[0]) - 1  # not round the player
+    furthest = max(line.along(seen[0]), line.along(queue.spot(0)) + line.spacing)
+    assert max(line.along(point) for point in seen) <= furthest + 1  # nor back two places
+    run.player = None
+    _until_at_its_place(run, queue, trip, 5.0)
+    assert math.dist(_here(trip), queue.spot(0)) < 1
+
+
 def test_up_the_line_one_after_another_and_slowly() -> None:
     # Two a place behind their places: the second sets off only once the
     # first has moved half a place on, both at half their pace.
@@ -679,6 +833,7 @@ def test_in_line_the_circle_glows_behind_the_player_and_where_to_move_up_to() ->
     # The one ahead goes in: the place they left glows until stood on.
     ahead = queue.members[0]
     queue.remove(ahead)
+    ahead.location = None  # gone (R1d-3c-2e.1: no circle on anyone)
     traffic.update_player(queue.spot(1))
     assert queue.spot(0) in traffic.player_spots()
     traffic.update_player(queue.spot(0))
@@ -890,6 +1045,80 @@ def test_the_one_squeezed_in_going_in_is_no_moving_up_for_the_player() -> None:
     traffic._elapsed_s += PLAYER_HOLD_S + 0.1
     traffic.update_player(back)
     assert PLAYER not in queue
+
+
+def _near(spots, point) -> bool:
+    return any(math.dist(spot, point) < 0.01 for spot in spots)
+
+
+def test_the_circle_waits_behind_someone_still_to_move_up() -> None:
+    # R1d-3c-2e.1 (the user's screenshot): the line moves up at once, the
+    # people in it a while later: the circle glowed on the one behind.
+    run, traffic = _lines_for_the_player()
+    queue = run.queue(1)
+    line = queue.line
+    traffic.update_player(queue.spot(1))
+    (behind,) = traffic.place_in_line(run.stall(1), 1)
+    run.step()
+    traffic.update_player((150.0, 450.0))  # out of the line
+    assert queue.members[1] is behind.npc and _here(behind) == line.place(2)
+    spots = traffic.player_spots()
+    assert _near(spots, line.place(3)) and not _near(spots, line.place(2))
+    traffic.update_player(line.place(3))
+    assert queue.position_of(PLAYER) == 2
+
+
+def test_with_the_one_ahead_still_to_move_up_the_players_place_is_behind_them() -> None:
+    run, traffic = _lines_for_the_player()
+    queue = run.queue(1)
+    line = queue.line
+    (second,) = traffic.place_in_line(run.stall(1), 1)
+    run.step()
+    traffic.update_player(line.place(2))
+    assert queue.position_of(PLAYER) == 2
+    queue.remove(queue.members[0])  # the head goes in; the second not up yet
+    traffic.update_player(line.place(2))
+    spots = traffic.player_spots()
+    assert not _near(spots, line.place(1))
+    # The next place is behind theirs, not under them.
+    assert _near(spots, line.place(3)) and not _near(spots, line.place(2))
+    traffic._elapsed_s += MOVE_UP_GRACE_S + PLAYER_HOLD_S
+    traffic.update_player(line.place(2))
+    assert queue.position_of(PLAYER) == 1
+
+
+def test_waiting_a_place_behind_the_one_ahead_an_npc_stands_in_line() -> None:
+    run, traffic = _lines_for_the_player()
+    queue = run.queue(1)
+    line = queue.line
+    (second,) = traffic.place_in_line(run.stall(1), 1)
+    run.step()
+    # The second held a place back by the player (not in the line) standing
+    # in its place; a third comes up behind it, never to stand at its own.
+    second.npc.place(ROOM, line.place(2))
+    run.player = pygame.Rect(0, 0, 25, 13)
+    run.player.center = line.place(1)
+    third = traffic._new_trip()
+    queue.join(third.npc)
+    third.queue = queue
+    third._phase = TripPhase.QUEUED
+    third.npc.place(ROOM, line.place(3))
+    for _ in range(30):
+        run.step()
+    assert _here(third) == line.place(3)
+    assert _near(traffic.player_spots(), line.place(4))
+
+
+def test_a_circle_is_not_drawn_on_someone_on_their_way_into_it() -> None:
+    run, traffic = _lines_for_the_player()
+    queue = run.queue(2)
+    trip = traffic._new_trip()
+    queue.join(trip.npc)
+    trip.queue = queue
+    trip._phase = TripPhase.QUEUED
+    line = queue.line
+    trip.npc.place(ROOM, line.point(line.along(queue.spot(0)) + 12, line.across(queue.spot(0))))
+    assert queue.spot(0) not in traffic.player_spots()
 
 
 def test_the_restroom_draws_the_players_circles_on_the_floor(monkeypatch) -> None:
