@@ -16,18 +16,36 @@ main.py --debug. ``--fixed``: every frame 1/60 s (as the debug tools' clock).
 from __future__ import annotations
 
 import argparse
+import math
 from pathlib import Path
+from statistics import mean
 from time import perf_counter
 
-from frontend3d.app import load_pygame
-from frontend3d.env import configure, driver_info, no_input_method, pointer_can_be_moved
-from frontend3d.env_check import frame_stats
+from frontend3d.env import configure, driver_info, load_pygame, no_input_method, pointer_can_be_moved
 from frontend3d.input3d import InputAdapter
 
 FRAME_S = 1 / 60
 MAX_DT_S = 0.1  # a longer frame (the window dragged) counts as this
 FRAME_RATE = 60  # as game.py's clock.tick(60)
 SHOTS = Path("frontend3d_shots")
+
+
+def frame_stats(times_ms: list[float]) -> dict[str, float]:
+    ordered = sorted(times_ms)
+
+    def percentile(p: float) -> float:
+        return ordered[min(len(ordered) - 1, math.ceil(p / 100 * len(ordered)) - 1)]
+
+    return {
+        "frames": len(ordered),
+        "mean_ms": round(mean(ordered), 2),
+        "p50_ms": round(percentile(50), 2),
+        "p95_ms": round(percentile(95), 2),
+        "p99_ms": round(percentile(99), 2),
+        "max_ms": round(ordered[-1], 2),
+        "over_16ms": sum(1 for t in ordered if t > 1000 / 60),  # a 60 Hz frame missed
+        "over_33ms": sum(1 for t in ordered if t > 33.3),
+    }
 
 
 def new_game(layout: str | None = "V5", seed: int | None = None, big_map: str | None = None):
@@ -304,8 +322,6 @@ def report(route: str = "stairs", shadows: bool = True, per_pixel: bool = True, 
     game each frame, fixed 1/60 s; T1-2b), then on the big map turning
     round at a few spots in the building (the camera only); T1-3 with the
     shadows and the per-pixel lighting on or off."""
-    import math
-
     notes = configure("T1 report", size=size)
     from direct.showbase.ShowBase import ShowBase
 

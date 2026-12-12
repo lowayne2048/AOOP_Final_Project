@@ -2,15 +2,13 @@
 
 The world stays the 2D map: every wall, fixture and stall door is seen as a
 set of vertical faces standing on its outline. A ``Segment`` is one such face
-seen from above. The renderer projects these segments; interaction and line
-of sight queries cast single rays against the same list (``cast_ray``), so
-what the player sees and what they can reach come from one source.
+seen from above; ``cast_ray`` looks along the map at them (line of sight).
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from math import hypot
 from typing import Literal
 
@@ -32,11 +30,6 @@ class Segment:
     kind: SegmentKind
     stall_id: str | None = None
     fixture: str | None = None
-    # M2b: how much higher than its kind's heights a face is (another
-    # floor's staircase), and the box (x, y, width, height) a fixture's
-    # face is a side of (its top and bottom are drawn from it).
-    lift: float = 0.0
-    box: RectData | None = None
 
     @property
     def length(self) -> float:
@@ -92,7 +85,7 @@ def static_segments(data: MapData) -> tuple[Segment, ...]:
     A map door (such as a restroom's exit) is a gap in the walls with
     nothing behind it, so the side of its rect on the edge of the walkable
     area becomes an "exit" face: the view through the gap ends there.
-    Faces shared by touching walls are kept; the depth buffer hides them.
+    Faces shared by touching walls are kept.
     """
     segments: list[Segment] = []
     for wall in data.walls:
@@ -102,25 +95,16 @@ def static_segments(data: MapData) -> tuple[Segment, ...]:
     for partition in data.partitions:
         segments.extend(rect_segments(partition, "partition"))
     for fixture in data.fixtures:
-        segments.extend(_box_segments(fixture.rect, fixture.kind))
+        segments.extend(rect_segments(fixture.rect, "fixture", fixture.kind))
     for fixture in data.scenery:  # M1b.1, M2a
-        segments.extend(_box_segments(fixture.rect, fixture.kind))
+        segments.extend(rect_segments(fixture.rect, "fixture", fixture.kind))
     for step in data.steps:  # M2a
-        segments.extend(_box_segments(step.rect, step.kind))
-    for box in data.lifted:  # M2b
-        segments.extend(_box_segments(box.rect, box.kind, box.lift))
+        segments.extend(rect_segments(step.rect, "fixture", step.kind))
     for door in data.doors:
         exit_face = _exit_face(door.rect, data.walkable_bounds)
         if exit_face is not None:
             segments.append(exit_face)
     return tuple(segments)
-
-
-def _box_segments(rect: RectData, kind: str, lift: float = 0.0) -> tuple[Segment, ...]:
-    """A fixture's four faces, each knowing its box (M2b)."""
-    return tuple(
-        replace(segment, lift=lift, box=rect) for segment in rect_segments(rect, "fixture", kind)
-    )
 
 
 def _exit_face(rect: RectData, bounds: RectData) -> Segment | None:

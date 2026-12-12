@@ -2,8 +2,7 @@
 
 Every rect with heights is a box: walls from the floor to the ceiling,
 partitions and stall doors at FP_PARTITION_HEIGHTS, fixtures, scenery and
-steps at FP_FIXTURE_HEIGHTS (another floor's, map_data.Lifted, raised by
-its lift); the floor and the ceiling are slabs over all of it. Static boxes
+steps at FP_FIXTURE_HEIGHTS; the floor and the ceiling are slabs over all of it. Static boxes
 are merged by color (one node each); each stall door is a node of its own
 (DoorView), placed from StallDoor.corners. Colors: colors3d.
 """
@@ -20,10 +19,8 @@ from frontend3d.geometry import box_node
 from frontend3d.world3d import PX_PER_M, box_corners, panel_placement
 from render_geometry import _exit_face
 
-# Drawing tricks of the old Pygame first person with no thing behind them.
-NOT_THINGS = frozenset({"stair_edge", "ceiling_edge"})
 # Not darkened by the light (daylight, the way out).
-UNLIT = frozenset({"window", "open_sky", "exit", "sky"})
+UNLIT = frozenset({"window", "exit", "sky"})
 SLAB = 2.0  # px: the floor's and the ceiling's thickness
 EXIT_DEPTH = 1.0  # px: the way out, a thin lit panel on the edge
 FLOOR_COLOR = (150, 156, 150)
@@ -80,12 +77,7 @@ def collect_boxes(data: MapData) -> list[Box]:
     boxes += [Box("partition", rect, *FP_PARTITION_HEIGHTS) for rect in data.partitions]
     boxes += [Box("sky", rect, 0.0, ceiling) for rect in data.sky]
     for thing in (*data.fixtures, *data.scenery, *data.steps):
-        if thing.kind not in NOT_THINGS:
-            boxes.append(Box(thing.kind, thing.rect, *fixture_heights(thing.kind)))
-    for lifted in data.lifted:
-        if lifted.kind not in NOT_THINGS:
-            low, high = fixture_heights(lifted.kind)
-            boxes.append(Box(lifted.kind, lifted.rect, low + lifted.lift, high + lifted.lift))
+        boxes.append(Box(thing.kind, thing.rect, *fixture_heights(thing.kind)))
     for door in data.doors:
         face = _exit_face(door.rect, data.walkable_bounds)
         if face is None:

@@ -38,6 +38,18 @@ def configure(
     return notes
 
 
+def load_pygame() -> None:
+    """Pygame as a library only (the game's maps and rects), no window."""
+    os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+    os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+    # SDL would turn Ctrl+C and SIGTERM into its own quit event, which
+    # nothing reads here (Panda3D runs the loop): the process would not stop.
+    os.environ.setdefault("SDL_NO_SIGNAL_HANDLERS", "1")
+    import pygame
+
+    pygame.init()
+
+
 def pointer_can_be_moved() -> bool:
     """Whether a program can really put the pointer somewhere (not in WSL:
     its windows are shown by Windows, which keeps its own pointer)."""
@@ -66,8 +78,3 @@ def driver_info(base) -> dict[str, str]:
         "renderer": gsg.getDriverRenderer(),
         "version": gsg.getDriverVersion(),
     }
-
-
-def is_software(info: dict[str, str]) -> bool:
-    renderer = info["renderer"].lower()
-    return any(name in renderer for name in ("llvmpipe", "softpipe", "swrast"))

@@ -11,8 +11,7 @@ BACKGROUND = (0, 0, 0)
 
 class TagCamera:
     def __init__(self) -> None:
-        from frontend3d.app import load_pygame
-        from frontend3d.env import configure
+        from frontend3d.env import configure, load_pygame
 
         load_pygame()
         configure("T1-1b tags", size=SIZE, offscreen=True)

@@ -44,19 +44,15 @@ FIXTURE_COLORS: dict[str, Color] = {
     **{f"stair_down_{step}": (196, 198, 202) if step % 2 else (174, 176, 180) for step in range(1, 12)},
     "landing_up": (190, 194, 198),
     "landing_down": (176, 180, 184),
-    "shaft_wall": (196, 204, 212),
-    "shaft_wall_top": (196, 204, 212),
     # M2b: the low walls round the well, the solid under the ground floor's
-    # last flight, a floor's slab, the roof's parapets, the sky.
+    # last flight, the roof's parapets.
     **{f"well_wall_{way}_{step}": (186, 192, 200) for way in ("up", "down") for step in range(1, 12)},
     "well_wall_front": (186, 192, 200),
     "well_wall_landing_up": (186, 192, 200),
     "well_wall_landing_down": (186, 192, 200),
     **{f"stair_under_{step}": (172, 178, 186) for step in range(1, 12)},
-    "front_slab": (170, 176, 184),
     "stair_parapet": (206, 210, 214),
     "roof_guard": (186, 192, 200),
-    "open_sky": (170, 206, 236),
     # M1b.1: a classroom window: the wall under and over it, the frame.
     "window_sill": (196, 204, 212),
     "window_lintel": (196, 204, 212),

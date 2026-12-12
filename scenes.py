@@ -1400,9 +1400,8 @@ class FloorScene(RestroomScene):
     the player as high as the step they stand on (``elevation``, px over
     the floor they are on), and on to the next floor up or down as they go
     past halfway: the floor's map, stalls and label change, nothing else.
-    The view is drawn from that floor's map alone (M2b: which holds the
-    other floors' stairs, map_data.Lifted); over the top floor is the roof
-    (floor_plan.ROOF), walked to up either staircase."""
+    Over the top floor is the roof (floor_plan.ROOF), walked to up either
+    staircase."""
 
     def __init__(
         self,

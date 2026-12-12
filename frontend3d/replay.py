@@ -23,9 +23,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 
-from frontend3d.sim_trace import state as sim_state
+from frontend3d.env import load_pygame
 
 FRAME_S = 1 / 60
 SEED = 7
@@ -117,34 +116,49 @@ def frame_count(script=SCRIPT) -> int:
     return sum(count for count, _, _ in script)
 
 
+def _people_and_stalls(manager) -> tuple:
+    player = manager.player
+    npcs = []
+    queues = []
+    for room_id in sorted(manager.traffic):
+        traffic = manager.traffic[room_id]
+        for trip in traffic.trips:
+            npcs.append((trip.npc.npc_id, tuple(trip.npc.rect), trip.phase.name))
+        for queue in traffic.queues:
+            queues.append(tuple(getattr(member, "npc_id", repr(member)) for member in queue.members))
+    stalls = []
+    for room_id in sorted(manager.stall_managers):
+        for stall_id, stall in sorted(manager.stall_managers[room_id].stalls.items()):
+            stalls.append((stall_id, stall.availability.name, stall.lock_state.name, round(stall.door.angle_deg, 9)))
+    return (
+        manager.state.name,
+        tuple(player.rect),
+        round(player.yaw_deg, 9),
+        round(player.pitch_deg, 9),
+        tuple(npcs),
+        tuple(queues),
+        tuple(stalls),
+    )
+
+
 def state(manager) -> tuple:
     scene = manager.current_scene
     message = getattr(scene, "interaction_message", None)
     # T1-2b: on the big map, how high the player and the eyes are.
-    heights = tuple(round(getattr(scene, name, 0.0), 9) for name in ("elevation", "eye_elevation"))
-    return (*sim_state(manager), message, manager.floor, heights)
+    heights = tuple(round(float(getattr(scene, name, 0.0)), 9) for name in ("elevation", "eye_elevation"))
+    return (*_people_and_stalls(manager), message, manager.floor, heights)
 
 
-def _environment() -> None:
-    os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
-    os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
-    os.environ.setdefault("SDL_NO_SIGNAL_HANDLERS", "1")
-
-
-def run_game_loop(route: str = "V5", surface=None, stage=None) -> dict:
-    """As game.py's loop would see the input (its own key table). T1-4:
-    drawn on ``surface`` if given, and ``stage("start" | "updated" |
-    "rendered", manager)`` called each frame, to time it; neither changes
-    the replay."""
-    _environment()
+def run_game_loop(route: str = "V5") -> dict:
+    """As game.py's loop would see the input (its own key table)."""
+    load_pygame()
     import pygame
 
     script = ROUTES[route]["script"]
     manager = start_route(route)
     from game import SCREEN_SIZE
 
-    surface = surface if surface is not None else pygame.Surface(SCREEN_SIZE)
-    stage = stage or (lambda name, manager: None)
+    surface = pygame.Surface(SCREEN_SIZE)
     keys = {
         "w": pygame.K_w, "a": pygame.K_a, "s": pygame.K_s, "d": pygame.K_d,
         "e": pygame.K_e, "f": pygame.K_f, "l": pygame.K_l, "r": pygame.K_r,
@@ -157,7 +171,6 @@ def run_game_loop(route: str = "V5", surface=None, stage=None) -> dict:
     last_pointer = POINTER_START
     trace = _Trace()
     for pressed, released, pointer in frames(script):
-        stage("start", manager)
         events = []
         for name in pressed:
             if name == "mouse1":
@@ -186,16 +199,14 @@ def run_game_loop(route: str = "V5", surface=None, stage=None) -> dict:
         pressed_keys = _Held(held)
         manager.turn_view(FRAME_S, pressed_keys)
         manager.update(FRAME_S, pressed_keys)
-        stage("updated", manager)
         manager.render(surface)
-        stage("rendered", manager)
         trace.add(manager)
     return trace.result()
 
 
 def run_panda(route: str = "V5", offscreen: bool = False) -> dict:
     """Through input3d and view3d, Panda3D drawing every frame."""
-    _environment()
+    load_pygame()
     from frontend3d.env import configure, driver_info
 
     configure("T1-2a replay", size=(640, 360), offscreen=offscreen)

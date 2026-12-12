@@ -4,9 +4,7 @@ whole building (building_boxes), on the ground.
 The left staircase (floor_plan's stairwells[0]) from the ground floor to
 the roof, with the hallway in front of it as far as the restroom's door
 (past it the restroom is not built): each floor built from its own MapData
-(floor_plan), raised by world3d.floor_height. One shaft through the
-building, so none of the Pygame renderer's stand-ins for the other floors
-(map_data.Lifted, MapData.lifted) and none of its drawing tricks are built.
+(floor_plan), raised by world3d.floor_height.
 
 Each storey is a slab and the walls on it: the slab (SLAB_PX, the floor
 above's underside to its floor; floor_plan.CEILING under it) everywhere but
@@ -25,10 +23,6 @@ from map_data import FP_FLOOR_HEIGHT, FP_PARTITION_HEIGHTS, RectData
 from frontend3d.scene3d import Box, box_color, fixture_heights, scene_from_boxes
 from frontend3d.world3d import floor_height
 
-# What the old Pygame first person drew in place of what it could not:
-# the floor's and the ceiling's edges, the other floors' slab fronts and
-# walls, the walls on up past the ceiling, the sky over the roof's parapets.
-PYGAME_ONLY = frozenset({"stair_edge", "ceiling_edge", "front_slab", "shaft_wall", "shaft_wall_top", "open_sky"})
 # Every floor but the ground floor has the landing halfway down (and the wall
 # across the well on it): it is the floor below's landing halfway up, built
 # with that floor.
@@ -160,7 +154,7 @@ def storey(plan: FloorPlan, region, openings) -> list[FloorBox]:
     for rect in data.partitions:
         add("partition", rect, *FP_PARTITION_HEIGHTS)
     for thing in (*data.fixtures, *data.scenery, *data.steps):
-        if thing.kind not in PYGAME_ONLY and thing.kind not in SHARED:
+        if thing.kind not in SHARED:
             add(thing.kind, thing.rect, *fixture_heights(thing.kind))
     return boxes
 
@@ -203,9 +197,3 @@ def build_building(plans=None, merge: bool = True, **options):
 
 def building_color(box) -> tuple[int, int, int]:
     return GROUND_COLOR if box.kind == "ground" else box_color(box)
-
-
-def build_stairs(floors=None, merge: bool = True, **options):
-    """The staircase's scene (scene3d.Scene3D), ``options`` as
-    scene3d.scene_from_boxes."""
-    return scene_from_boxes(stair_boxes(floors), merge, name="stairs", **options)

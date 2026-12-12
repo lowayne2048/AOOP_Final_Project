@@ -9,7 +9,7 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 from floor_plan import FLOORS, MAP_FLOORS, ROOF, floor_plan  # noqa: E402
 from map_data import FP_FIXTURE_HEIGHTS, FP_FLOOR_HEIGHT, FP_PARTITION_HEIGHTS, FP_RISER  # noqa: E402
 from frontend3d import building3d  # noqa: E402
-from frontend3d.building3d import PYGAME_ONLY, SHARED, cropped, left_staircase, stair_boxes  # noqa: E402
+from frontend3d.building3d import SHARED, cropped, left_staircase, stair_boxes  # noqa: E402
 from frontend3d.world3d import floor_height  # noqa: E402
 
 CEILING = floor_plan(2).map.ceiling_height
@@ -98,7 +98,6 @@ def test_walls_stand_from_the_slab_to_the_ceiling_a_whole_storey_up() -> None:
 
 def test_only_what_is_there_is_built() -> None:
     boxes = stair_boxes()
-    assert not {b.kind for b in boxes} & PYGAME_ONLY
     assert "sky" not in {b.kind for b in boxes}  # the view's background
     for floor in MAP_FLOORS:
         data = floor_plan(floor).map
@@ -111,7 +110,7 @@ def test_only_what_is_there_is_built() -> None:
         things = partitions + [
             (t.kind, p, base + FP_FIXTURE_HEIGHTS[t.kind][0], base + FP_FIXTURE_HEIGHTS[t.kind][1])
             for t in (*data.fixtures, *data.scenery, *data.steps)
-            if t.kind not in PYGAME_ONLY | SHARED
+            if t.kind not in SHARED
             for p in cropped(t.rect, STAIRS.region)
         ]
         built = [
@@ -220,7 +219,7 @@ def test_the_whole_building_has_every_floor_with_both_staircases_open() -> None:
         assert [b.rect for b in partitions] == list(data.partitions)
         assert {(b.low, b.high) for b in partitions} <= {(base + FP_PARTITION_HEIGHTS[0], base + FP_PARTITION_HEIGHTS[1])}
         fixtures = [b for b in boxes if b.floor == floor and b.kind not in ("floor", "ceiling", "wall", "partition")]
-        expected = [t for t in (*data.fixtures, *data.scenery, *data.steps) if t.kind not in PYGAME_ONLY | SHARED]
+        expected = [t for t in (*data.fixtures, *data.scenery, *data.steps) if t.kind not in SHARED]
         assert [(b.kind, b.rect) for b in fixtures] == [(t.kind, t.rect) for t in expected]
     (ground,) = [b for b in boxes if b.kind == "ground"]
     assert (ground.low, ground.high) == GROUND and ground.high < 0  # under the ground floor's floor

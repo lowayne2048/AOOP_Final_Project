@@ -351,18 +351,6 @@ def test_a_staircase_has_two_flights_and_a_well_between_low_walls() -> None:
     assert {rect[2] for rect in walls} == {WELL_WALL}
 
 
-@pytest.mark.parametrize("floor", FLOORS)
-def test_each_staircase_shows_the_other_floors_ones_over_and_under_it(floor) -> None:
-    # M2b: the floors' staircases stand one over the other, seen up and down
-    # the well: each floor's map has the others' (not walked on: lifted).
-    plan = floor_plan(floor)
-    lifts = {box.lift for box in plan.map.lifted if box.kind != "open_sky"}
-    assert lifts == {(other - floor) * 180 for other in (*FLOORS, ROOF) if other != floor}
-    for box in plan.map.lifted:
-        other = floor_plan(floor + round(box.lift / 180))
-        assert any(f.rect == box.rect and f.kind == box.kind for f in (*other.map.fixtures, *other.map.steps)) or box.kind in ("shaft_wall", "open_sky", "front_slab")
-
-
 def test_the_roof_has_only_the_stairs_and_the_sky() -> None:
     # M2b: 4F, the roof: the flights down at both ends, fenced, sky all
     # round; nothing else on it yet (the user).
@@ -478,5 +466,4 @@ def test_a_floor_moved_moves_its_sky_and_keeps_its_ceiling(plan) -> None:
     assert moved.sky == tuple((x + 30, y + 40, w, h) for x, y, w, h in plan.map.sky)
     assert moved.scenery == tuple(f.translated(30, 40) for f in plan.map.scenery) != ()
     assert moved.steps == tuple(s.translated(30, 40) for s in plan.map.steps) != ()
-    assert moved.lifted == tuple(b.translated(30, 40) for b in plan.map.lifted) != ()  # M2b
     assert moved.ceiling_height == plan.map.ceiling_height

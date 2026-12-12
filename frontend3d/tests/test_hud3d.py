@@ -133,7 +133,7 @@ def test_the_small_map_turns_and_moves_with_the_player_and_m_hides_it() -> None:
 
 def test_the_small_map_gives_no_one_and_no_open_door_away() -> None:
     """Nothing drawn on it changes with the people or the stall doors."""
-    from frontend3d import compare
+    from npc import MaleNormalStudent
 
     manager = replay.start_route("V5")
     view = MapView(NodePath("render2d"))
@@ -146,7 +146,9 @@ def test_the_small_map_gives_no_one_and_no_open_door_away() -> None:
         ]
 
     before = drawn()
-    standing = compare.people(manager, 10)
+    standing = [MaleNormalStudent(f"standing-{index}", f"standing-{index}") for index in range(3)]
+    for index, npc in enumerate(standing):
+        npc.place(manager.player_location(), (400, 250 + 50 * index))
     manager.visible_npcs = lambda location: list(standing)
     for stall in manager.current_scene.stall_manager.stalls.values():
         stall.door.snap_open()

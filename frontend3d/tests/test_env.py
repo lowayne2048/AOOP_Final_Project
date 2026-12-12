@@ -2,6 +2,7 @@
 
 import json
 import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -50,38 +51,41 @@ def test_box_faces_point_outward() -> None:
 @pytest.mark.skipif(not WSL_GPU.exists(), reason="WSL only")
 def test_under_wsl_the_gpu_draws_not_llvmpipe() -> None:
     # Mesa under WSLg picks llvmpipe unless told (frontend3d.env.configure).
-    report = _json([sys.executable, "-m", "frontend3d.env_check", "--report", "--offscreen", "--seconds", "0.3"])
+    report = _json([sys.executable, "-c", """
+import json
+from frontend3d.env import configure, driver_info
+notes = configure(offscreen=True)
+from direct.showbase.ShowBase import ShowBase
+print(json.dumps({"notes": notes, "driver": driver_info(ShowBase())["renderer"]}))
+"""])
     assert "WSL: GALLIUM_DRIVER=d3d12" in report["notes"]
-    assert not report["software"], report["driver"]
-    assert report["flattened"]["frames"] > 0
+    assert not any(name in report["driver"].lower() for name in ("llvmpipe", "softpipe", "swrast")), report["driver"]
 
 
-def test_the_simulation_is_the_same_with_panda3d_drawing() -> None:
-    # The game's own environment against Panda3D drawing every frame in the
-    # same process: every frame's state the same (fixed input and frames).
-    game = _json([sys.executable, "-m", "frontend3d.sim_trace"])
-    drawn = _json([sys.executable, "-m", "frontend3d.sim_trace", "--panda", "--offscreen"])
-    assert drawn["digest"] == game["digest"]
-    assert game["player_moved"] and game["npcs"] >= 10
-    assert {"TO_STALL", "USING", "TO_EXIT"} <= set(game["phases"])
-
-
-def test_a_running_prototype_stops_when_told_to() -> None:
+@pytest.mark.skipif(sys.platform == "win32", reason="signals")
+def test_the_game_stops_when_told_to() -> None:
     # pygame (SDL) would turn SIGTERM into a quit event of its own, which
     # nothing reads when Panda3D runs the loop: the process went on (T1-1).
-    import signal
-    import time
-
     process = subprocess.Popen(
-        [sys.executable, "-m", "frontend3d.sim_trace", "--panda", "--offscreen", "--frames", "100000000"],
-        cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        [sys.executable, "-c", """
+import time
+from frontend3d.env import load_pygame
+load_pygame()
+import pygame
+pygame.display.set_mode((64, 64))
+print("ready", flush=True)
+while True:
+    time.sleep(0.01)
+"""],
+        cwd=ROOT, stdout=subprocess.PIPE, text=True,
+        env={key: value for key, value in os.environ.items() if key != "SDL_NO_SIGNAL_HANDLERS"},
     )
     try:
-        time.sleep(4.0)  # well into the frames
-        assert process.poll() is None
+        assert any(line.strip() == "ready" for line in process.stdout)
         process.send_signal(signal.SIGTERM)
         assert process.wait(timeout=5) == -signal.SIGTERM
     finally:
         if process.poll() is None:
             process.kill()
             process.wait()
+        process.stdout.close()

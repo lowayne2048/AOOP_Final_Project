@@ -12,9 +12,8 @@ Taiwan and Japan, sitting facing the blackboard the windows are on the left
 and the doors on the right: the blackboard is on a classroom's right wall;
 windows are cut in its outer wall and in its hallway wall between the doors.
 
-M1b is a static map: no NPCs (M2a: the stairs are walked; M2b: each
-floor's map has the other floors' staircases in it, seen one over the other,
-and over the top floor is the roof, ROOF). Like the layout prototypes, its
+M1b is a static map: no NPCs (M2a: the stairs are walked; M2b: over the top
+floor is the roof, ROOF). Like the layout prototypes, its
 sizes live here, not in map_data.py, until the big map replaces the game's
 scenes. One px is 2 cm (PX_PER_M).
 """
@@ -27,10 +26,8 @@ from layout_prototypes import PX_PER_M, V5_HEIGHT, WALL_THICKNESS, v5_room
 from map_data import (
     FLOORS,
     FP_FIXTURE_HEIGHTS,
-    FP_FLOOR_HEIGHT,
     LEFT_RESTROOM,
     Fixture,
-    Lifted,
     MapData,
     Point,
     RectData,
@@ -150,12 +147,10 @@ def _roof() -> FloorPlan:
     below = _Floor(max(FLOORS)).build()
     steps: list[Step] = []
     fixtures: list[Fixture] = []
-    lifted: list[Lifted] = []
     for x, top, _, depth in below.stairwells:
         parts = _stair_parts(x, top, top + depth, ROOF)
         steps += parts.steps
         fixtures += parts.fixtures
-        lifted += _stacked(x, top, top + depth, ROOF)
     data = MapData(
         name="",
         background=(196, 196, 190),
@@ -165,7 +160,6 @@ def _roof() -> FloorPlan:
         doors=(),
         spawn=(0, 0),
         steps=tuple(steps),
-        lifted=tuple(lifted),
         open_sky=True,
         ceiling_height=CEILING,
     )
@@ -185,7 +179,6 @@ class _Floor:
         self.outer_openings: list[tuple[int, int]] = []
         self.scenery: list[Fixture] = []
         self.steps: list[Step] = []
-        self.lifted: list[Lifted] = []
         self.top = WALL
         self.bottom = WALL + ROOM_DEPTH  # the hallway wall's top
         self.hallway_top = self.bottom + WALL
@@ -241,7 +234,6 @@ class _Floor:
             sky=((0, bounds[3] + SKY_GAP, width, 4), (0, -4 - SKY_GAP, width, 4)),
             scenery=tuple(self.scenery),
             steps=tuple(self.steps),
-            lifted=tuple(self.lifted),
             ceiling_height=CEILING,
         )
         return FloorPlan(
@@ -364,29 +356,23 @@ class _Floor:
     def stairwell(self, x: int) -> RectData:
         """Against the hallway, open to it: a landing at the hallway, the
         flights either side of the well and the landing at the back
-        (_stair_parts); and the other floors' staircases, one over the
-        other with this one (_stacked)."""
+        (_stair_parts)."""
         top = self.bottom - STAIR_DEPTH
         self.walls.append((x, WALL, STAIR_WIDTH, top - WALL))
         self.openings.append((x, STAIR_WIDTH))
         parts = _stair_parts(x, top, self.bottom, self.floor)
         self.steps += parts.steps
         self.fixtures += parts.fixtures
-        # The walls round the staircase on up past the ceiling, to the floor
-        # above.
-        self.scenery += [Fixture("shaft_wall_top", rect) for rect in _shaft_lines(x, top, self.bottom)]
-        self.lifted += _stacked(x, top, self.bottom, self.floor)
         return (x, top, STAIR_WIDTH, STAIR_DEPTH)
 
 
 @dataclass
 class _StairParts:
-    """M2b: a staircase's part on one floor: the steps walked from it, the
-    fixtures in the way there, and what only the other floors see of it."""
+    """M2b: a staircase's part on one floor: the steps walked from it and
+    the fixtures in the way there."""
 
     steps: list[Step]
     fixtures: list[Fixture]
-    seen: list[Fixture]
 
 
 def _stair_parts(x: int, top: int, bottom: int, floor: int) -> _StairParts:
@@ -405,7 +391,7 @@ def _stair_parts(x: int, top: int, bottom: int, floor: int) -> _StairParts:
     down_x = x + FLIGHT + STAIR_WALL
     well_x = up_x + FLIGHT + WELL_WALL
     landing = (x, top, STAIR_WIDTH, flights_top - top)
-    parts = _StairParts([], [], [])
+    parts = _StairParts([], [])
 
     def treads(flight_x: int, width: int, kind: str) -> list[tuple[str, RectData]]:
         found = []
@@ -416,14 +402,6 @@ def _stair_parts(x: int, top: int, bottom: int, floor: int) -> _StairParts:
             found.append((f"{kind}_{step}", (flight_x, far, width, near - far)))
         return found
 
-    # The floor's edge (drawn as the floor), all along the flights' front:
-    # past it only what is above its line is seen; and the ceiling's
-    # (the old first person's; not built in 3D).
-    edge = (x, flights_bottom, STAIR_WIDTH, 1)
-    parts.steps.append(Step("stair_edge", edge))
-    if floor != ROOF:
-        parts.steps.append(Step("ceiling_edge", edge))
-    parts.seen.append(Fixture("front_slab", (x, flights_bottom - 1, STAIR_WIDTH, 1)))
     if floor != ROOF:
         parts.steps += [Step(kind, rect) for kind, rect in treads(up_x, FLIGHT, "stair_up")]
         parts.steps.append(Step("landing_up", landing))
@@ -464,54 +442,6 @@ def _stair_parts(x: int, top: int, bottom: int, floor: int) -> _StairParts:
         ):
             parts.fixtures.append(Fixture("stair_parapet", rect))
     return parts
-
-
-def _shaft_lines(x: int, top: int, bottom: int) -> list[RectData]:
-    """M2b: the walls round a staircase, open from floor to floor (as far as
-    the flights' front: over the landing at the hallway is the floor
-    above): each inside its wall, its face on the wall's."""
-    flights_bottom = bottom - LANDING
-    return [
-        (x, top - 1, STAIR_WIDTH, 1),
-        (x - 1, top, 1, flights_bottom - top),
-        (x + STAIR_WIDTH, top, 1, flights_bottom - top),
-    ]
-
-
-def _stacked(x: int, top: int, bottom: int, floor: int) -> list[Lifted]:
-    """M2b: what ``floor`` sees of the other floors in the staircase at
-    ``x``: their steps and walls round the well (each landing once: a
-    floor's landing up is the next one's landing down), slabs and the walls
-    round the staircase, each as high as that floor is over this one; and
-    the sky over the roof's parapets."""
-    lifted: list[Lifted] = []
-    for other in MAP_FLOORS:
-        if other == floor:
-            continue
-        lift = (other - floor) * FP_FLOOR_HEIGHT
-        parts = _stair_parts(x, top, bottom, other)
-        left_out = {"stair_edge", "ceiling_edge", "landing_down", "well_wall_landing_down"}
-        if other == floor - 1:
-            left_out |= {"landing_up", "well_wall_landing_up"}  # this floor's landing down
-        for thing in [*parts.steps, *parts.fixtures, *parts.seen]:
-            if thing.kind not in left_out:
-                lifted.append(Lifted(thing.kind, thing.rect, lift))
-        if other != ROOF:
-            lifted += [Lifted("shaft_wall", rect, lift) for rect in _shaft_lines(x, top, bottom)]
-    if floor != ROOF:
-        lift = (ROOF - floor) * FP_FLOOR_HEIGHT
-        flights_bottom = bottom - LANDING
-        outside = STAIR_WIDTH + 2 * WALL
-        for rect in (
-            (x - WALL, top - WALL - 2, outside, 1),
-            (x - WALL - 2, top - WALL, 1, flights_bottom - top + WALL),
-            (x + STAIR_WIDTH + WALL + 1, top - WALL, 1, flights_bottom - top + WALL),
-        ):
-            lifted.append(Lifted("open_sky", rect, lift))
-        # Along the front, over the roof's low wall there.
-        front = (x - WALL, flights_bottom - WELL_WALL - 2, outside, 1)
-        lifted.append(Lifted("open_sky", front, lift + FP_FIXTURE_HEIGHTS["roof_guard"][1]))
-    return lifted
 
 
 def _with_gaps(start: int, end: int, y: int, gaps: list[tuple[int, int]]) -> list[RectData]:
