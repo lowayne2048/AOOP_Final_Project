@@ -1,0 +1,219 @@
+"""A2b: what the player is told while playing in 3D, in Chinese: how urgent
+it is, the floor, the place in line, what is said and the keys, and a small
+map (M turns it off and on).
+
+``hud_of`` reads the game. Its English (the top-down game keeps it) is put
+into Chinese here (``MESSAGES``, ``KEYS``); what NPCs and doors say is
+Chinese already. The map has no people on it and the stall doors always
+shut: who is in which stall, and how long the lines are, is for the player
+to go and see.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from frontend3d.screen2d import EDGE_PX, Layer
+from map_data import RESTROOM_VIEW_SIZE, SCREEN_SIZE
+
+MESSAGES = {
+    "No response.": "沒有回應。",
+    "Unlocked.": "解鎖了。",
+    "Locked.": "上鎖了。",
+    "Close the door first.": "要先把門關上。",
+    "Unlock the door first (L).": "要先解鎖（L）。",
+    "Lock the door first (L).": "要先上鎖（L）。",
+    "It's locked.": "門鎖著。",
+    "Out of order.": "故障，暫停使用。",
+    "This stall can't be used now.": "這間現在不能用。",
+    "Someone is already in here!": "裡面已經有人了！",
+}
+KEYS = {
+    "E: Use Toilet": "E：使用馬桶",
+    "E: Knock": "E：敲門",
+    "L: Lock": "L：上鎖",
+    "L: Unlock": "L：解鎖",
+    "F: Open Door": "F：開門",
+}
+NO_VIEW = "這裡還沒有 3D 畫面（完整的校園請用 --map）"
+WARNING_AT = 80  # % (hud.UrgencyHUD)
+
+DARK = (20, 24, 30, 190)
+WHITE, PALE = (255, 255, 255), (220, 226, 234)
+BAR = (28, 24, 300, 24)  # hud.UrgencyHUD.BAR_RECT
+BASE, TEMPORARY, ALARM = (55, 125, 205), (235, 135, 45), (205, 50, 50)
+
+# The small map: as large as the Pygame view's and as much of the place.
+MAP = (SCREEN_SIZE[0] - 248, SCREEN_SIZE[1] - 188, 240, 180)
+MAP_SCALE = MAP[2] / RESTROOM_VIEW_SIZE[0]
+OUTSIDE, FLOOR, WALL = (30, 34, 41), (206, 212, 218), (62, 68, 79)
+PARTITION, FIXTURE, DOOR = (118, 126, 138), (164, 172, 182), (150, 98, 58)
+STEPS = ((150, 160, 172), (176, 185, 196))
+PLAYER = (230, 60, 60)
+
+
+@dataclass(frozen=True)
+class Hud:
+    base: int  # px of the bar
+    temporary: int
+    percent: int
+    alarm: bool
+    floor: str
+    lines: tuple[tuple[str, str], ...]  # (what it is, text), the lowest last
+
+
+def chinese(hint: str) -> str:
+    """The keys, each put into Chinese."""
+    return "　　".join(KEYS.get(part.strip(), part.strip()) for part in hint.split("|"))
+
+
+def floor_name(floor: int) -> str:
+    from floor_plan import ROOF
+
+    return "頂樓" if floor == ROOF else f"{floor} 樓"
+
+
+def hud_of(manager) -> Hud | None:
+    """What there is to tell (None: no one is being played)."""
+    from scenes import RestroomScene, StartScene
+
+    scene, urgency = manager.current_scene, manager.urgency
+    if urgency is None or isinstance(scene, StartScene):
+        return None
+    lines = []
+    if isinstance(scene, RestroomScene):
+        place = scene.queue_place()
+        if place is not None:
+            lines.append(("line", f"排隊第 {place} 位"))
+        if scene.interaction_message is not None:
+            lines.append(("said", MESSAGES.get(scene.interaction_message, scene.interaction_message)))
+        hint = scene.key_hint()
+        if hint is not None:
+            lines.append(("keys", chinese(hint)))
+    else:
+        lines.append(("said", NO_VIEW))
+    base = round(BAR[2] * min(urgency.base_urgency, 100.0) / 100)
+    temporary = round(BAR[2] * min(urgency.temporary_urgency, max(0.0, 100.0 - urgency.base_urgency)) / 100)
+    return Hud(
+        base, temporary, round(urgency.total_urgency), urgency.total_urgency >= WARNING_AT,
+        floor_name(manager.floor), tuple(lines),
+    )
+
+
+class HudView(Layer):
+    """Draws a Hud over the 3D view; built again only when it changes."""
+
+    # Middle y and size of each kind of line.
+    LINES = {"line": (590, 24), "said": (636, 30), "keys": (690, 24)}
+
+    def __init__(self, render2d, font=None) -> None:
+        super().__init__(render2d, "hud", 40, font)
+        self._shown: tuple | None = None
+
+    def show(self, hud: Hud | None, size: tuple[int, int]) -> None:
+        if (hud, size) == self._shown:
+            return
+        self._shown = (hud, size)
+        self.root.getChildren().detach()
+        if hud is None or min(size) <= 0:
+            return
+        self.fit(size)
+        x, y, width, height = BAR
+        self.framed((x - 2, y - 2, width + 4, height + 4), (45, 50, 58), PALE, EDGE_PX)
+        if hud.base:
+            self.card((x, y, hud.base, height), ALARM if hud.alarm else BASE)
+        if hud.temporary:
+            self.card((x + hud.base, y, hud.temporary, height), TEMPORARY)
+        self.text(f"便意 {hud.percent}%", x + width + 24, y + height / 2, 22, WHITE, "left", DARK)
+        if hud.alarm:
+            self.text("快忍不住了！", x + 10, y + height + 28, 26, (255, 120, 110), "left", DARK)
+        self.text(hud.floor, SCREEN_SIZE[0] - 40, y + height / 2, 24, WHITE, "right", DARK)
+        for kind, text in hud.lines:
+            middle, high = self.LINES[kind]
+            self.text(text, SCREEN_SIZE[0] / 2, middle, high, WHITE if kind == "said" else PALE, behind=DARK)
+
+
+class MapView(Layer):
+    """The place round the player from above, north up."""
+
+    def __init__(self, render2d, font=None) -> None:
+        super().__init__(render2d, "map", 41, font)
+        self.on = True
+        self._place = self.root.attachNewNode("place")  # moved under the player
+        self._drawn: dict[int, object] = {}  # a place's picture, by its map
+        self._size: tuple[int, int] | None = None
+        self.arrow = None
+
+    def toggle(self) -> None:
+        self.on = not self.on
+
+    def show(self, manager, size: tuple[int, int]) -> None:
+        from scenes import RestroomScene
+
+        scene, player = manager.current_scene, manager.player
+        if not self.on or player is None or not isinstance(scene, RestroomScene) or min(size) <= 0:
+            self.root.hide()
+            return
+        self.root.show()
+        if self.arrow is None:
+            self._frame()
+        if size != self._size:
+            self._size = size
+            self.fit(size)
+        data = scene.game_map.data
+        if id(data) not in self._drawn:
+            self._drawn[id(data)] = self._draw(data)
+        for key, node in self._drawn.items():
+            node.show() if key == id(data) else node.hide()
+        x, y = player.rect.center
+        self._place.setPos(MAP[0] + MAP[2] / 2 - x * MAP_SCALE, 0, -(MAP[1] + MAP[3] / 2) + y * MAP_SCALE)
+        self.arrow.setR(player.yaw_deg + 90)
+
+    def _frame(self) -> None:
+        from panda3d.core import Point3
+
+        x, y, width, height = MAP
+        back = self.root.attachNewNode("back")
+        self.card((x - EDGE_PX, y - EDGE_PX, width + 2 * EDGE_PX, height + 2 * EDGE_PX), PALE, back)
+        self.card(MAP, OUTSIDE, back)
+        self._place.reparentTo(self.root)  # over the back
+        self._place.setScale(MAP_SCALE)
+        self._place.setScissor(self.root, Point3(x, 0, -(y + height)), Point3(x + width, 0, -y))
+        self.arrow = self._arrow()
+        self.arrow.setPos(x + width / 2, 0, -(y + height / 2))
+
+    def _arrow(self):
+        from panda3d.core import Geom, GeomNode, GeomTriangles, GeomVertexData, GeomVertexFormat, GeomVertexWriter
+
+        data = GeomVertexData("arrow", GeomVertexFormat.getV3(), Geom.UHStatic)
+        writer = GeomVertexWriter(data, "vertex")
+        for x, z in ((0, 9), (-6, -7), (0, -3), (6, -7)):  # up: the way it points
+            writer.addData3(x, 0, z)
+        triangles = GeomTriangles(Geom.UHStatic)
+        triangles.addVertices(0, 1, 2)
+        triangles.addVertices(0, 2, 3)
+        geom = Geom(data)
+        geom.addPrimitive(triangles)
+        node = GeomNode("arrow")
+        node.addGeom(geom)
+        arrow = self.root.attachNewNode(node)
+        arrow.setColor(*(c / 255 for c in PLAYER), 1)
+        arrow.setTwoSided(True)
+        return arrow
+
+    def _draw(self, data):
+        """The whole place in its own px, once (one node)."""
+        node = self._place.attachNewNode("drawn")
+        self.card(data.walkable_bounds, FLOOR, node)
+        for index, step in enumerate(data.steps):
+            self.card(step.rect, STEPS[index % 2], node)
+        for fixture in data.fixtures:
+            self.card(fixture.rect, WALL if "wall" in fixture.kind else FIXTURE, node)
+        for rect in data.walls:
+            self.card(rect, WALL, node)
+        for rect in data.partitions:
+            self.card(rect, PARTITION, node)
+        for stall in data.stalls:
+            self.card(stall.door_rect, DOOR, node)
+        node.flattenStrong()
+        return node

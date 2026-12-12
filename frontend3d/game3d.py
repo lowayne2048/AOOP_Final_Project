@@ -98,30 +98,6 @@ class Frontend:
             self.lighting.follow(position.getX(), position.getY(), self.view.base_height(scene), ceiling)
 
 
-def hud_lines(manager) -> tuple[list[str], list[str], str]:
-    """(top left, bottom, the middle) of the screen, as the game shows them;
-    the menus are menu3d's."""
-    from map_data import floor_label
-    from scenes import GameState, RestroomScene, StartScene
-
-    top, bottom, middle = [], [], ""
-    scene = manager.current_scene
-    if manager.urgency is not None:
-        top.append(f"Urgency: {manager.urgency.total_urgency:.0f}%   Floor {floor_label(manager.floor)}")
-    if isinstance(scene, RestroomScene):
-        place = scene.queue_place()
-        if place is not None:
-            bottom.append(f"In line: {place}")
-        if scene.interaction_message is not None:
-            bottom.append(scene.interaction_message)
-        hint = scene.key_hint()
-        if hint is not None:
-            bottom.append(hint)
-    elif manager.state is GameState.PLAYING and not isinstance(scene, StartScene):
-        middle = "Out of the restroom: no 3D view of it (the big map: --map)"
-    return top, bottom, middle
-
-
 class Game3D:
     def __init__(self, layout: str = "V5", seed: int | None = None, fixed: bool = False, size=(1280, 720),
                  big_map: str | None = None, mouse_look: bool = False,
@@ -133,6 +109,7 @@ class Game3D:
 
         from frontend3d.camera3d import setup_lens
 
+        from frontend3d.hud3d import HudView, MapView
         from frontend3d.menu3d import MenuView
         from frontend3d.mouse_look import MouseLook
 
@@ -165,17 +142,14 @@ class Game3D:
         for alt in ("alt-enter", "lalt-enter", "ralt-enter"):
             base.accept(alt, self.toggle_fullscreen)
         self.menu_view = MenuView(base.render2d)
+        self.hud_view = HudView(base.render2d, self.menu_view.font)
+        self.map_view = MapView(base.render2d, self.menu_view.font)
+        base.accept("m", self.map_view.toggle)
         self.windowed: tuple | None = None  # its size and place, while full screen
         base.accept("window-event", self._resize)
 
-        def text(pos, align, scale=0.05):
-            return OnscreenText(text="", pos=pos, scale=scale, align=align, fg=(1, 1, 1, 1),
-                                bg=(0, 0, 0, 0.55), mayChange=True)
-
-        self.top = text((-1.7, 0.92), TextNode.ALeft)
-        self.bottom = text((0, -0.8), TextNode.ACenter, 0.055)
-        self.middle = text((0, 0.1), TextNode.ACenter, 0.08)
-        self.corner = text((1.7, 0.92), TextNode.ARight, 0.04)
+        self.corner = OnscreenText(text="", pos=(1.7, 0.8), scale=0.04, align=TextNode.ARight, fg=(1, 1, 1, 1),
+                                   bg=(0, 0, 0, 0.55), mayChange=True)
         self.frame_times: list[float] = []
         self.previous = perf_counter()
 
@@ -268,16 +242,15 @@ class Game3D:
         self.previous = now
         self.frame_times = (self.frame_times + [dt * 1000])[-120:]
         self._read_mouse()
+        from frontend3d.hud3d import hud_of
         from frontend3d.menu3d import on_screen
 
         pointer = on_screen(self._pointer(), self._window_size())
         self.frontend.pointer_on_screen = pointer
         self.frontend.step(FRAME_S if self.fixed else min(dt, MAX_DT_S))
         self.menu_view.show(self.menu(), pointer, self._window_size())
-        top, bottom, middle = hud_lines(self.frontend.manager)
-        self.top.setText("\n".join(top))
-        self.bottom.setText("\n".join(bottom))
-        self.middle.setText(middle)
+        self.hud_view.show(hud_of(self.frontend.manager), self._window_size())
+        self.map_view.show(self.frontend.manager, self._window_size())
         stats = frame_stats(self.frame_times)
         light = f"shadows {'on' if self.lighting.shadows else 'off'} (1), per-pixel {'on' if self.lighting.per_pixel else 'off'} (2)"
         mouse = f"\n{self.mouse_look.hint()}" if self.mouse_look is not None else ""

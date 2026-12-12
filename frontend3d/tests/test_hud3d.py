@@ -1,0 +1,153 @@
+"""A2b: what the 3D view tells the player (frontend3d/hud3d.py)."""
+
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("panda3d")
+
+from panda3d.core import NodePath  # noqa: E402
+
+from frontend3d import hud3d, replay  # noqa: E402
+from frontend3d.hud3d import KEYS, MAP, MAP_SCALE, MESSAGES, HudView, MapView, chinese, hud_of  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+SIZE = (1280, 720)
+
+
+def _has_chinese(text: str) -> bool:
+    return any("一" <= letter <= "鿿" for letter in text)
+
+
+def _calls(tree, name):
+    return [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "attr", None) == name]
+
+
+def _strings(node) -> set[str]:
+    return {n.value for n in ast.walk(node) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+
+
+def test_every_message_and_key_of_the_game_has_its_chinese() -> None:
+    """Read from the game's source, so one added later is missed here."""
+    tree = ast.parse((ROOT / "scenes.py").read_text(encoding="utf-8"))
+    room = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "RestroomScene")
+    said = {text for call in _calls(room, "_show_message") for text in _strings(call)}
+    said |= {text for text in room_failures(room)}
+    assert len(said) >= 10 and said == set(MESSAGES)
+    hint = next(n for n in room.body if isinstance(n, ast.FunctionDef) and n.name == "key_hint")
+    keys = {text for text in _strings(hint) if ": " in text and "\n" not in text}
+    assert len(keys) >= 5 and keys == set(KEYS)
+    assert all(_has_chinese(text) for text in (*MESSAGES.values(), *KEYS.values()))
+    # What the doors answer is Chinese already.
+    stall = ast.parse((ROOT / "stall.py").read_text(encoding="utf-8"))
+    for call in _calls(stall, "_result"):
+        assert all(_has_chinese(text) for arg in call.args[1:2] for text in _strings(arg))
+
+
+def room_failures(room) -> set[str]:
+    table = next(n for n in room.body if isinstance(n, ast.Assign) and n.targets[0].id == "USE_FAILURE_MESSAGES")
+    return {value.value for value in table.value.values}
+
+
+def test_the_keys_are_put_into_chinese_one_by_one() -> None:
+    assert chinese("E: Use Toilet  |  L: Unlock  |  F: Open Door") == "E：使用馬桶　　L：解鎖　　F：開門"
+
+
+def test_the_bar_is_as_long_as_the_urgency_and_red_from_80() -> None:
+    manager = replay.start_route("V5")
+    urgency = manager.urgency
+    urgency.base_urgency, urgency.temporary_urgency = 50.0, 20.0
+    hud = hud_of(manager)
+    assert (hud.base, hud.temporary, hud.percent, hud.alarm, hud.floor) == (150, 60, 70, False, "2 樓")
+    urgency.base_urgency, urgency.temporary_urgency = 79.0, 1.0
+    assert hud_of(manager).alarm
+    urgency.base_urgency, urgency.temporary_urgency = 95.0, 20.0
+    hud = hud_of(manager)
+    assert hud.base + hud.temporary == 300  # not past its end
+    manager.change_character()
+    assert hud_of(manager) is None
+
+
+def test_what_is_said_stands_in_the_font_and_goes_away() -> None:
+    manager = replay.start_route("V5")
+    scene = manager.current_scene
+    view = HudView(NodePath("render2d"))
+
+    def texts():
+        view.show(hud_of(manager), SIZE)
+        return sorted(node.node().getText() for node in view.root.findAllMatches("**/+TextNode"))
+
+    assert texts() == ["2 樓", "便意 30%"]
+    scene._show_message("撞屁啊！")
+    assert "撞屁啊！" in texts()
+    scene._show_message("It's locked.")
+    assert "門鎖著。" in texts() and "It's locked." not in texts()
+    scene.interaction_message = None
+    assert texts() == ["2 樓", "便意 30%"]
+    from npc import FemaleNormalStudent, MaleDelinquentStudent, MaleLonerStudent, MaleNormalStudent
+
+    for kind in (MaleNormalStudent, FemaleNormalStudent, MaleDelinquentStudent, MaleLonerStudent):
+        for line in (kind.EXCUSE_LINE, kind.BUMP_LINE, kind.MOVE_UP_LINE):
+            assert all(view.font.getGlyph(ord(letter)) is not None for letter in line)
+    assert texts() and view.root.getNumChildren() > 0
+    view.show(None, SIZE)
+    assert view.root.getNumChildren() == 0
+
+
+def test_the_small_map_turns_and_moves_with_the_player_and_m_hides_it() -> None:
+    from frontend3d.game3d import new_game
+
+    manager = new_game(None, 7, "male")
+    player = manager.player
+    view = MapView(NodePath("render2d"))
+    view.show(manager, SIZE)
+
+    def shown_at(x, y):
+        """Where a place of the map is, from the middle of the small map."""
+        place = view._place
+        return (place.getX() + x * MAP_SCALE - MAP[0] - MAP[2] / 2, -place.getZ() + y * MAP_SCALE - MAP[1] - MAP[3] / 2)
+
+    for yaw, where in ((-90.0, (900, 553)), (0.0, (51, 300)), (135.0, (2000, 250))):
+        player.position.update(where[0] - player.width / 2, where[1] - player.height / 2)
+        player.yaw_deg = yaw
+        view.show(manager, SIZE)
+        x, y = player.rect.center
+        assert shown_at(x, y) == pytest.approx((0, 0), abs=1e-3)
+        assert shown_at(x + 100, y + 50) == pytest.approx((30, 15), abs=1e-3)  # east right, south down
+        assert (view.arrow.getR() - (yaw + 90)) % 360 == pytest.approx(0, abs=1e-3)  # up is north
+    first = [node for node in view._drawn.values() if not node.isHidden()]
+    manager.current_scene._change_floor(1)
+    view.show(manager, SIZE)
+    then = [node for node in view._drawn.values() if not node.isHidden()]
+    assert len(first) == len(then) == 1 and first[0] != then[0]  # each floor its own
+    view.toggle()
+    view.show(manager, SIZE)
+    assert view.root.isHidden()
+    view.toggle()
+    view.show(manager, SIZE)
+    assert not view.root.isHidden()
+
+
+def test_the_small_map_gives_no_one_and_no_open_door_away() -> None:
+    """Nothing drawn on it changes with the people or the stall doors."""
+    from frontend3d import compare
+
+    manager = replay.start_route("V5")
+    view = MapView(NodePath("render2d"))
+
+    def drawn():
+        view.show(manager, SIZE)
+        return [
+            (str(node), tuple(node.getTightBounds() or ()), node.node().getNumGeoms())
+            for node in view.root.findAllMatches("**/+GeomNode")
+        ]
+
+    before = drawn()
+    standing = compare.people(manager, 10)
+    manager.visible_npcs = lambda location: list(standing)
+    for stall in manager.current_scene.stall_manager.stalls.values():
+        stall.door.snap_open()
+    assert drawn() == before

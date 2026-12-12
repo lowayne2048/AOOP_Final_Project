@@ -14,7 +14,8 @@ import pygame  # noqa: E402
 from panda3d.core import NodePath  # noqa: E402
 
 from frontend3d import replay  # noqa: E402
-from frontend3d.game3d import Frontend, hud_lines, new_game  # noqa: E402
+from frontend3d.game3d import Frontend, new_game  # noqa: E402
+from frontend3d.hud3d import hud_of  # noqa: E402
 from frontend3d.menu3d import menu_of  # noqa: E402
 from frontend3d.input3d import InputAdapter  # noqa: E402
 from frontend3d.world3d import heading, panel_placement, to_world  # noqa: E402
@@ -168,10 +169,10 @@ def test_each_npc_in_sight_is_a_person_on_its_body() -> None:
 def test_the_hud_says_what_the_game_says() -> None:
     frontend = _frontend()
     _play(frontend, _frame_of(18) + 5)  # locked, by the toilet
-    top, bottom, middle = hud_lines(frontend.manager)
-    assert top[0].startswith("Urgency: ") and "Floor 2F" in top[0]
-    assert "Locked." in bottom and "E: Use Toilet  |  L: Unlock  |  F: Open Door" in bottom
-    assert middle == ""
+    hud = hud_of(frontend.manager)
+    assert hud.percent == round(frontend.manager.urgency.total_urgency) and hud.floor == "2 樓"
+    assert ("said", "上鎖了。") in hud.lines and ("keys", "E：使用馬桶　　L：解鎖　　F：開門") in hud.lines
+    assert menu_of(frontend.manager) is None
     _play(frontend, replay.frame_count())  # on: through to the toilet
     assert menu_of(frontend.manager).texts[0][0] == "成功！"  # A2a: the menu's
 
@@ -275,9 +276,9 @@ def test_every_floors_stall_doors_stand_on_that_floor_and_swing() -> None:
 def test_the_hud_tells_the_floor() -> None:
     frontend = _map_frontend()
     _play_route(frontend, _segment_end(replay.STAIRS_SCRIPT, 4))  # up on 3F
-    assert "Floor 3F" in hud_lines(frontend.manager)[0][0]
+    assert hud_of(frontend.manager).floor == "3 樓"
     _play_route(frontend, replay.frame_count(replay.STAIRS_SCRIPT))
-    assert "Floor 1F" in hud_lines(frontend.manager)[0][0]
+    assert hud_of(frontend.manager).floor == "1 樓"
 
 
 def _segment_end(script, segment: int) -> int:

@@ -11,20 +11,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum, auto
-from pathlib import Path
 
 import pygame
 
+from frontend3d.screen2d import EDGE_PX, Layer, fitted, on_screen  # noqa: F401 (of the menu's users)
 from map_data import SCREEN_SIZE
 
-FONT = Path(__file__).resolve().parent.parent / "assets" / "fonts" / "NotoSansTC-VF.ttf"
 WHITE = (255, 255, 255)
 PALE = (220, 226, 234)
 BLUE, RED, GREY, GREEN = (69, 125, 174), (151, 77, 77), (86, 96, 110), (60, 140, 96)
 PANEL_EDGE = (215, 220, 228)
 HOVER = 1.25  # how much brighter the button under the pointer is
-EDGE_PX = 2
-THICKER = 0.12  # of a letter's strokes (TextFont's outline width)
 
 
 class WindowAction(Enum):
@@ -145,39 +142,11 @@ def menu_of(manager, fullscreen: bool = False) -> Menu | None:
     return None
 
 
-def fitted(size: tuple[int, int]) -> tuple[float, float, float]:
-    """How the game's screen lies in a window of ``size``: its scale, and
-    the window px left of it and over it (as Game._present_scaled)."""
-    scale = min(size[0] / SCREEN_SIZE[0], size[1] / SCREEN_SIZE[1])
-    return scale, (size[0] - SCREEN_SIZE[0] * scale) / 2, (size[1] - SCREEN_SIZE[1] * scale) / 2
-
-
-def on_screen(position, size: tuple[int, int]) -> tuple[int, int] | None:
-    """The place on the game's screen of a place in the window (px)."""
-    if position is None or min(size) <= 0:
-        return None
-    scale, left, top = fitted(size)
-    return round((position[0] - left) / scale), round((position[1] - top) / scale)
-
-
-class MenuView:
+class MenuView(Layer):
     """Draws a Menu over the 3D view; built again only when it changes."""
 
-    def __init__(self, render2d) -> None:
-        from panda3d.core import DynamicTextFont, Filename, SamplerState
-
-        self.root = render2d.attachNewNode("menu")
-        self.root.setDepthTest(False)
-        self.root.setDepthWrite(False)
-        self.root.setBin("fixed", 50)
-        self.root.setTransparency(True)
-        self.font = DynamicTextFont(Filename.fromOsSpecific(str(FONT)))
-        self.font.setPixelsPerUnit(120)
-        self.font.setPageSize(1024, 1024)
-        # The file opens at its thinnest weight: an edge of the letters' own
-        # colour makes them as heavy as a medium one.
-        self.font.setOutline((1, 1, 1, 1), THICKER, 0.0)
-        self.font.setMinfilter(SamplerState.FT_linear_mipmap_linear)
+    def __init__(self, render2d, font=None) -> None:
+        super().__init__(render2d, "menu", 50, font)
         self._shown: tuple | None = None
 
     def show(self, menu: Menu | None, pointer, size: tuple[int, int]) -> None:
@@ -189,48 +158,19 @@ class MenuView:
         self.root.getChildren().detach()
         if menu is None or min(size) <= 0:
             return
-        scale, left, top = fitted(size)
-        self.root.setScale(2 * scale / size[0], 1, 2 * scale / size[1])
-        self.root.setPos(2 * left / size[0] - 1, 0, 1 - 2 * top / size[1])
+        scale, left, top = self.fit(size)
         wide = (-left / scale - 1, -top / scale - 1, size[0] / scale + 2, size[1] / scale + 2)
-        self._card(wide, menu.shade)
+        self.card(wide, menu.shade)
         if menu.panel is not None:
-            self._framed(menu.panel, menu.panel_color, PANEL_EDGE, EDGE_PX)
+            self.framed(menu.panel, menu.panel_color, PANEL_EDGE, EDGE_PX)
         for text, y, height, color in menu.texts:
-            self._text(text, SCREEN_SIZE[0] / 2, y, height, color)
+            self.text(text, SCREEN_SIZE[0] / 2, y, height, color)
         for button in menu.buttons:
             color = tuple(min(255, c * HOVER) for c in button.color) if button == under else button.color
-            self._framed(button.rect, color, (245, 205, 110) if button.chosen else PANEL_EDGE, 5 if button.chosen else EDGE_PX)
+            self.framed(button.rect, color, (245, 205, 110) if button.chosen else PANEL_EDGE, 5 if button.chosen else EDGE_PX)
             x, y, width, height = button.rect
-            self._text(button.label, x + width / 2, y + height / 2, 30, WHITE)
+            self.text(button.label, x + width / 2, y + height / 2, 30, WHITE)
         if menu.bar is not None:
             (x, y, width, height), full = menu.bar
-            self._card((x, y, width, height), (65, 77, 92))
-            self._card((x, y, width * full, height), (160, 194, 222))
-
-    def _card(self, rect, color) -> None:
-        from panda3d.core import CardMaker
-
-        x, y, width, height = rect
-        card = CardMaker("card")
-        card.setFrame(x, x + width, -(y + height), -y)
-        node = self.root.attachNewNode(card.generate())
-        node.setColor(*(c / 255 for c in (*color, 255)[:4]))
-
-    def _framed(self, rect, color, edge, thick) -> None:
-        x, y, width, height = rect
-        self._card(rect, edge)
-        self._card((x + thick, y + thick, width - 2 * thick, height - 2 * thick), color)
-
-    def _text(self, text, x, y, height, color) -> None:
-        from panda3d.core import TextNode
-
-        node = TextNode(text)
-        node.setFont(self.font)
-        node.setText(text)
-        node.setAlign(TextNode.ACenter)
-        node.setTextColor(*(c / 255 for c in color), 1)
-        placed = self.root.attachNewNode(node)
-        placed.setScale(height)
-        # The middle of a Chinese character, not of the line with its gaps.
-        placed.setPos(x, 0, -y - 0.36 * height)
+            self.card((x, y, width, height), (65, 77, 92))
+            self.card((x, y, width * full, height), (160, 194, 222))
