@@ -208,6 +208,7 @@ python main.py --layout V5          # 站在 2F 男廁布局 V5 的入口，Pand
 python main.py --map               # 大地圖（開發中），Panda3D 第一人稱：1F～3F 與 4F 頂樓，男生從 2F 第 4 班座位出發，走到男廁鎖門過關；兩端樓梯間可走上下樓（便意凍結、還沒有 NPC）
 python main.py --map female        # 同上，女生從第 3 班座位出發、走到女廁
 python main.py --map --pygame      # 用舊的 Pygame 第一人稱，含開發工具數字鍵（--layout V5 也可以）
+python main.py --map --mouse-speed 1.5   # 3D 版滑鼠轉視角的速度（1 是預設，越大越快）
 python main.py --map --no-mouse-look   # 3D 版改用按住左鍵拖曳轉視角
 python main.py --help               # 列出所有選項
 ```

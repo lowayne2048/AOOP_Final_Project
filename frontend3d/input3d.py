@@ -10,6 +10,8 @@ engine-free input interface is weighed in T2).
 
 from __future__ import annotations
 
+import math
+
 import pygame
 
 # Panda3D button names (ButtonThrower) with no single-character pygame name.
@@ -34,6 +36,9 @@ for _number in range(1, 13):
     NAMED[f"f{_number}"] = getattr(pygame, f"K_F{_number}")
 MOUSE_LEFT = "mouse1"
 LOOK_PIECE_PX = 100  # under scenes.FP_DRAG_MAX_REL_PX
+# A2a.1: moving the mouse turns less than dragging as far (0.25 deg a px):
+# 0.07 deg a px, the middle of what the user found best by hand.
+LOOK_SHARE = 0.28
 
 
 def pygame_key(name: str) -> int | None:
@@ -64,6 +69,7 @@ class InputAdapter:
     the game held keys and the frame's pygame events."""
 
     def __init__(self) -> None:
+        self.look_speed = 1.0  # --mouse-speed
         self._held: set[str] = set()
         self._events: list[pygame.event.Event] = []
         self._pointer: tuple[float, float] | None = None
@@ -97,13 +103,11 @@ class InputAdapter:
     def look(self, dx: float, dy: float) -> None:
         """A0: the mouse moved this far with the pointer hidden: the game
         turns as for a drag, in pieces it does not take for a glitch."""
-        dx, dy = round(dx), round(dy)
-        pieces = -(-max(abs(dx), abs(dy)) // LOOK_PIECE_PX)
-        done = (0, 0)
-        for piece in range(1, pieces + 1):
-            upto = (round(dx * piece / pieces), round(dy * piece / pieces))
-            rel = (upto[0] - done[0], upto[1] - done[1])
-            done = upto
+        share = LOOK_SHARE * self.look_speed
+        pieces = math.ceil(max(abs(dx), abs(dy)) * share / LOOK_PIECE_PX)
+        for _ in range(pieces):
+            # Parts of a px too: rounded, a slow turn would go in jerks.
+            rel = (dx * share / pieces, dy * share / pieces)
             self._events.append(pygame.event.Event(pygame.MOUSEMOTION, pos=(0, 0), rel=rel, buttons=(1, 0, 0)))
 
     def click(self, position: tuple[int, int]) -> None:

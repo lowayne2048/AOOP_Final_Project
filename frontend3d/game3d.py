@@ -124,7 +124,8 @@ def hud_lines(manager) -> tuple[list[str], list[str], str]:
 
 class Game3D:
     def __init__(self, layout: str = "V5", seed: int | None = None, fixed: bool = False, size=(1280, 720),
-                 big_map: str | None = None, mouse_look: bool = False) -> None:
+                 big_map: str | None = None, mouse_look: bool = False,
+                 mouse_speed: float = 1.0) -> None:
         self.notes = configure("Toilet Waiting Simulator", size=size)
         from direct.gui.OnscreenText import OnscreenText
         from direct.showbase.ShowBase import ShowBase
@@ -151,6 +152,7 @@ class Game3D:
         clock.setMode(ClockObject.MLimited)
         clock.setFrameRate(FRAME_RATE)
         self.frontend = Frontend(manager, base.render, base.camera, self.lighting)
+        self.frontend.input.look_speed = mouse_speed
         thrower = base.buttonThrowers[0].node()
         thrower.setButtonDownEvent("t1-down")
         thrower.setButtonUpEvent("t1-up")

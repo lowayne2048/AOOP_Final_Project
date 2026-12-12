@@ -23,8 +23,9 @@ def opened(monkeypatch):
         seen.append(("pygame", settings))
         return Window()
 
-    def game3d(layout, seed, big_map, mouse_look):
-        seen.append(("3d", dict(layout=layout, seed=seed, big_map=big_map, mouse_look=mouse_look)))
+    def game3d(layout, seed, big_map, mouse_look, mouse_speed):
+        seen.append(("3d", dict(layout=layout, seed=seed, big_map=big_map, mouse_look=mouse_look,
+                                speed=mouse_speed)))
         return Window()
 
     old, new = ModuleType("game"), ModuleType("frontend3d.game3d")
@@ -39,9 +40,10 @@ def opened(monkeypatch):
 @pytest.mark.parametrize(
     "options, settings",
     [
-        (["--map"], dict(layout=None, seed=None, big_map="male", mouse_look=True)),
-        (["--map", "female", "--seed", "3"], dict(layout=None, seed=3, big_map="female", mouse_look=True)),
-        (["--layout", "V5", "--no-mouse-look"], dict(layout="V5", seed=None, big_map=None, mouse_look=False)),
+        (["--map"], dict(layout=None, seed=None, big_map="male", mouse_look=True, speed=1.0)),
+        (["--map", "female", "--seed", "3", "--mouse-speed", "0.5"],
+         dict(layout=None, seed=3, big_map="female", mouse_look=True, speed=0.5)),
+        (["--layout", "V5", "--no-mouse-look"], dict(layout="V5", seed=None, big_map=None, mouse_look=False, speed=1.0)),
     ],
 )
 def test_the_big_map_and_v5_open_in_3d(opened, options, settings) -> None:

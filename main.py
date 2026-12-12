@@ -77,7 +77,17 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="A1: in Panda3D, look round by dragging with the left button "
         "instead of just moving the mouse",
     )
+    parser.add_argument(
+        "--mouse-speed",
+        type=float,
+        default=1.0,
+        metavar="X",
+        help="A2a.1: how fast the mouse turns the view in Panda3D (1 is "
+        "usual, 0.5 half as fast, 2 twice)",
+    )
     args = parser.parse_args(argv)
+    if not 0.1 <= args.mouse_speed <= 10:
+        parser.error("--mouse-speed: from 0.1 to 10")
     starts = [name for name in ("layout", "scenario", "map") if getattr(args, name) is not None]
     if len(starts) > 1:
         parser.error(f"--{starts[0]} and --{starts[1]} cannot be used together")
@@ -115,7 +125,8 @@ def play_in_3d(args: argparse.Namespace) -> None:
         ) from None
     from frontend3d.game3d import Game3D
 
-    Game3D(args.layout, args.seed, big_map=args.map, mouse_look=args.mouse_look).run()
+    Game3D(args.layout, args.seed, big_map=args.map, mouse_look=args.mouse_look,
+           mouse_speed=args.mouse_speed).run()
 
 
 def main(argv: Sequence[str] | None = None) -> None:

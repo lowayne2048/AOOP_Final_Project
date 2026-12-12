@@ -95,17 +95,22 @@ def test_in_wsl_the_pointer_is_left_alone_and_dragging_turns_the_view(monkeypatc
     assert window.at == [100, 90] and not window.hidden and look.hint() == "drag to look round, Esc: menu"
 
 
-@pytest.mark.parametrize("dx, dy", [(8, -3), (-640, 41)])
-def test_the_game_turns_by_the_whole_move(dx, dy) -> None:
+@pytest.mark.parametrize("speed", [1.0, 2.0])
+@pytest.mark.parametrize("dx, dy", [(8, -3), (1, 0), (-640, 41)])
+def test_the_game_turns_by_the_whole_move_at_the_mouse_s_speed(dx, dy, speed) -> None:
     from frontend3d import replay
+    from frontend3d.input3d import LOOK_SHARE
     from scenes import FP_DRAG_DEG_PER_PX
 
+    per_px = FP_DRAG_DEG_PER_PX * LOOK_SHARE
+    assert per_px == pytest.approx(0.07)  # the user's choice
     manager = replay.start_route("V5")
     yaw, pitch = manager.player.yaw_deg, manager.player.pitch_deg
     adapter = InputAdapter()
+    adapter.look_speed = speed
     adapter.look(dx, dy)
     for event in adapter.take_events():
         manager.handle_event(event)
-    turned = (manager.player.yaw_deg - yaw - dx * FP_DRAG_DEG_PER_PX) % 360
+    turned = (manager.player.yaw_deg - yaw - dx * per_px * speed) % 360
     assert min(turned, 360 - turned) < 1e-6
-    assert manager.player.pitch_deg == pytest.approx(pitch - dy * FP_DRAG_DEG_PER_PX)
+    assert manager.player.pitch_deg == pytest.approx(pitch - dy * per_px * speed)
