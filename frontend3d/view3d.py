@@ -11,6 +11,8 @@ every floor's doors (T1-2b).
 
 from __future__ import annotations
 
+from panda3d.core import OmniBoundingVolume
+
 from frontend3d.building3d import build_building
 from frontend3d.camera3d import place_camera
 from frontend3d.geometry import disc_node
@@ -22,6 +24,7 @@ SPOT_COLOR = (1.0, 1.0, 1.0, 0.55)  # map_renderer.draw_player_spot: glowing whi
 SPOT_GLOW = (1.0, 1.0, 1.0, 0.2)
 SPOT_GLOW_PX = 5
 SPOT_LIFT_PX = 0.4  # over the floor's top
+SHOW_ALL_FRAMES = 3
 
 
 class View3D:
@@ -31,6 +34,7 @@ class View3D:
         self.manager = manager
         self.scene = None  # scene3d.Scene3D of the restroom on screen
         self.built_for = None  # the game scene it was built for
+        self._all_shown = 0  # frames more that everything is drawn (_rebuild)
         self.npcs: dict[str, object] = {}  # npc_id -> NodePath (a person)
         self.facings: dict[str, Facing] = {}
         self.npc_root = render.attachNewNode("npcs")
@@ -60,6 +64,11 @@ class View3D:
             self._rebuild(scene)
         if scene is None:
             return
+        if self._all_shown > 0:
+            self._all_shown -= 1
+            if self._all_shown == 0:
+                self.scene.root.node().setFinal(False)
+                self.scene.root.node().clearBounds()
         for door in self.scene.doors.values():
             door.sync()
         self._sync_npcs(scene, dt)
@@ -76,6 +85,7 @@ class View3D:
             self.scene.root.removeNode()
             self.scene = None
         self.built_for = scene
+        self._all_shown = 0
         if scene is None:
             return
         if isinstance(scene, FloorScene):
@@ -89,6 +99,13 @@ class View3D:
         else:
             self.scene = build_scene(scene.game_map.data, scene.game_map.stall_manager)
         self.scene.root.reparentTo(self.render)
+        # M1c-2: all of it drawn at once for a few frames, whichever way the
+        # player looks: what a card does for a thing the first time it is
+        # seen held the game up later, at a turn of the head.
+        root = self.scene.root.node()
+        root.setBounds(OmniBoundingVolume())
+        root.setFinal(True)
+        self._all_shown = SHOW_ALL_FRAMES
 
     def shown_npcs(self, scene) -> list:
         """Who the restroom shows (as RestroomScene.render: those in plain

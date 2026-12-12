@@ -9,11 +9,10 @@ them go in one node.
 
 from __future__ import annotations
 
-from math import cos, pi, sin, sqrt
+from math import cos, pi, sin
 from random import Random
 
-from panda3d.core import Geom, GeomNode, GeomTriangles, GeomVertexData, GeomVertexFormat, GeomVertexWriter
-
+from frontend3d.geometry import Mesh, Rgb
 from frontend3d.world3d import to_world
 from map_data import FP_FIXTURE_HEIGHTS, Fixture
 
@@ -28,7 +27,6 @@ GRASS_PER_M2, FLOWERS_PER_M2 = 42, 13
 GRASS_HEIGHT = (0.16, 0.32)
 BLADE = 0.04  # half a blade's width at its foot
 
-Rgb = tuple[int, int, int]
 LEAVES: tuple[Rgb, ...] = ((96, 150, 84), (108, 164, 92), (84, 138, 78))
 SHRUB: Rgb = (92, 152, 78)
 BUSH: Rgb = (86, 140, 82)
@@ -37,127 +35,6 @@ FLOWERS: tuple[Rgb, ...] = ((244, 214, 72), (248, 226, 104), (246, 244, 236))
 BARK: Rgb = (136, 112, 90)
 BOARD, BOARD_FRAME, BOARD_FOOT = (238, 238, 234), (150, 156, 164), (150, 156, 164)
 PAPERS: tuple[Rgb, ...] = ((250, 250, 246), (246, 226, 150), (190, 216, 236), (240, 190, 180))
-
-
-class Mesh:
-    """Triangles with a normal and a color at each corner, as one node."""
-
-    def __init__(self, name: str) -> None:
-        self.name = name
-        self.rows: list[tuple] = []
-        self.triangles: list[tuple[int, int, int]] = []
-
-    def corner(self, at, normal, color: Rgb) -> int:
-        self.rows.append((at, normal, color))
-        return len(self.rows) - 1
-
-    def flat(self, corners, color: Rgb, normal=None) -> None:
-        """A flat convex face, counter-clockwise seen from outside."""
-        if normal is None:
-            normal = _across(corners)
-        first = [self.corner(at, normal, color) for at in corners]
-        self.triangles += [(first[0], a, b) for a, b in zip(first[1:], first[2:])]
-
-    def box(self, low, high, color: Rgb) -> None:
-        (x0, y0, z0), (x1, y1, z1) = low, high
-        for face in (
-            ((x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)),
-            ((x0, y1, z0), (x1, y1, z0), (x1, y0, z0), (x0, y0, z0)),
-            ((x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1)),
-            ((x1, y1, z0), (x0, y1, z0), (x0, y1, z1), (x1, y1, z1)),
-            ((x0, y1, z0), (x0, y0, z0), (x0, y0, z1), (x0, y1, z1)),
-            ((x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1)),
-        ):
-            self.flat(face, color)
-
-    def lathe(self, centre, rings, color: Rgb, sides: int, rough: float = 0.0, random: Random | None = None) -> None:
-        """Round an upright line: ``rings`` (height over the centre, radius)
-        from the bottom up; ``rough``: how uneven (a share of the radius)."""
-        x, y, z = centre
-        points = []
-        for height, radius in rings:
-            row = []
-            for side in range(sides):
-                angle = 2 * pi * side / sides
-                reach = radius * (1 + (random.uniform(-rough, rough) if rough else 0.0))
-                row.append((x + reach * cos(angle), y + reach * sin(angle), z + height))
-            points.append(row)
-        corners = []
-        for level, row in enumerate(points):
-            low, high = rings[max(0, level - 1)], rings[min(len(rings) - 1, level + 1)]
-            lean = low[1] - high[1]  # inwards as it goes up
-            rise = high[0] - low[0]
-            shade = level / max(1, len(points) - 1)
-            here = _mixed(color, shade)
-            line = []
-            for side, at in enumerate(row):
-                angle = 2 * pi * side / sides
-                normal = _unit((cos(angle) * rise, sin(angle) * rise, lean))
-                line.append(self.corner(at, normal, here))
-            corners.append(line)
-        for below, above in zip(corners, corners[1:]):
-            for side in range(sides):
-                after = (side + 1) % sides
-                self.triangles.append((below[side], below[after], above[after]))
-                self.triangles.append((below[side], above[after], above[side]))
-
-    def limb(self, start, end, radius: float, color: Rgb) -> None:
-        """A four-sided bough from ``start`` to ``end``, thinner there."""
-        along = _unit(tuple(b - a for a, b in zip(start, end)))
-        side = _unit((along[1], -along[0], 0.0))
-        over = (
-            side[1] * along[2] - side[2] * along[1],
-            side[2] * along[0] - side[0] * along[2],
-            side[0] * along[1] - side[1] * along[0],
-        )
-        ways = (side, over, tuple(-c for c in side), tuple(-c for c in over))
-        rows = [
-            [self.corner(tuple(c + w * r for c, w in zip(at, way)), way, color) for way in ways]
-            for at, r in ((start, radius), (end, radius * 0.6))
-        ]
-        for a, b in ((0, 1), (1, 2), (2, 3), (3, 0)):
-            self.triangles.append((rows[0][a], rows[1][b], rows[0][b]))
-            self.triangles.append((rows[0][a], rows[1][a], rows[1][b]))
-
-    def ball(self, centre, radii, color: Rgb, random: Random, sides: int = 9, rough: float = 0.10) -> None:
-        """An uneven ball of leaves (darker underneath)."""
-        across, up = radii
-        rings = [(up * -cos(pi * level / 6), across * sin(pi * level / 6)) for level in range(7)]
-        self.lathe(centre, rings, color, sides, rough, random)
-
-    def node(self) -> GeomNode:
-        data = GeomVertexData(self.name, GeomVertexFormat.getV3n3c4(), Geom.UHStatic)
-        data.setNumRows(len(self.rows))
-        vertex, normal, tint = (GeomVertexWriter(data, name) for name in ("vertex", "normal", "color"))
-        for at, facing, color in self.rows:
-            vertex.addData3(*at)
-            normal.addData3(*facing)
-            tint.addData4(color[0] / 255, color[1] / 255, color[2] / 255, 1)
-        triangles = GeomTriangles(Geom.UHStatic)
-        for corners in self.triangles:
-            triangles.addVertices(*corners)
-        geom = Geom(data)
-        geom.addPrimitive(triangles)
-        node = GeomNode(self.name)
-        node.addGeom(geom)
-        return node
-
-
-def _unit(v):
-    length = sqrt(sum(c * c for c in v)) or 1.0
-    return tuple(c / length for c in v)
-
-
-def _across(corners):
-    (ax, ay, az), (bx, by, bz), (cx, cy, cz) = corners[:3]
-    ux, uy, uz, vx, vy, vz = bx - ax, by - ay, bz - az, cx - ax, cy - ay, cz - az
-    return _unit((uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx))
-
-
-def _mixed(color: Rgb, share: float) -> Rgb:
-    """``color`` from three quarters as bright (0) to all of it (1)."""
-    bright = 0.74 + 0.26 * share
-    return tuple(round(c * bright) for c in color)
 
 
 def garden_mesh(things) -> Mesh:

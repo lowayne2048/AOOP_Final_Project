@@ -37,6 +37,7 @@ FIXTURE_COLORS: dict[str, Color] = {
     "teacher_desk": (170, 130, 90),
     "blackboard": (52, 84, 66),
     "cabinet": (184, 176, 160),
+    "classroom_door": (150, 182, 198),
     "parapet": (206, 210, 214),
     # M2a: a staircase's steps.
     # Every other step a little darker, so the steps are told apart.

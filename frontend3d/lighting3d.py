@@ -22,9 +22,14 @@ UNDER_CEILING_M = 0.02
 BELOW_FLOOR_M = 0.05
 
 
+# M1c-2: the shadows' camera sees only what has this bit (everything, but
+# what is hidden from it: classroom3d's lamps).
+SHADOW_CAMERA_BIT = 20
+
+
 class Lighting:
     def __init__(self, render, shadows: bool = True, per_pixel: bool = True) -> None:
-        from panda3d.core import AmbientLight, DirectionalLight
+        from panda3d.core import AmbientLight, BitMask32, DirectionalLight
 
         self.render = render
         ambient = render.attachNewNode(AmbientLight("ambient"))
@@ -35,6 +40,7 @@ class Lighting:
         key = render.attachNewNode(DirectionalLight("ceiling"))
         key.node().setColor(KEY)
         key.setHpr(0, -90, 0)  # straight down
+        key.node().setCameraMask(BitMask32.bit(SHADOW_CAMERA_BIT))
         self.key = key
         for light in (ambient, fill, key):
             render.setLight(light)

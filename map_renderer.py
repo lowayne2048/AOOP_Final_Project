@@ -51,6 +51,7 @@ FIXTURE_COLORS = {
     "teacher_desk": (170, 130, 90),
     "blackboard": (52, 84, 66),
     "cabinet": (184, 176, 160),
+    "classroom_door": (150, 178, 190),
     "parapet": (150, 156, 164),
     # M2a: a staircase's steps (map_data.Step), lighter the higher.
     **{f"stair_up_{step}": (150 + 5 * step, 152 + 5 * step, 154 + 5 * step) for step in range(1, 12)},

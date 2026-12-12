@@ -12,7 +12,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 
 ## 工作流程（必須遵守）
 
-1. 每個階段：先提出具體計畫 → 使用者確認 → 實作 → 跑完整 pytest → 回報。
+1. 每個階段：先提出具體計畫 → 使用者確認 → 實作 → 跑完整 pytest → 回報。例外（2026-12-13 使用者同意）：M1c 的美術階段只跑相關測試（`frontend3d/tests`、`tests/test_floor_plan.py`）與兩條 `replay` 路線，完整 pytest 留到 M1c-5 跑一次；期間若改到遊戲邏輯（NPC、便意、隔間、玩家移動等）仍要跑完整。
 2. 回報內容：改動檔案、測試結果、手動驗證步驟、`git status`、未解決問題。
 3. 使用者手動測試，回覆沒問題後，由 Claude 選擇性 `git add`（只加該階段的檔案，不用 `git add .`）、commit、push origin main，不必再問。
 4. 使用者確認前不 commit、不 push。先看 `git status`／`git log`，使用者可能已自行提交。
@@ -41,7 +41,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 |---|---|
 | `main.py`、`game.py` | 進入點（`parse_args`）、視窗、主迴圈；開發工具模式下固定 1/60 秒一幀 |
 | `debug_tools.py` | `DebugClock`（暫停、逐幀、快轉）、`DebugTools`（數字鍵、除錯顯示；只讀狀態） |
-| `frontend3d/` | A1（原 `proto3d/`）：Panda3D 第一人稱，`main.py --map`、`--layout V5` 使用。只讀遊戲狀態，不寫回、不呼叫 `render()`；遊戲程式只有 `main.py` 匯入它。`game3d`（視窗與主迴圈）、`input3d`（按鍵轉成 pygame 事件）、`menu3d`（A2a：中文選單；按鈕位置讀 `hud.py`、`StartScene`，點擊轉成遊戲認得的滑鼠事件，規則仍在 `scenes.py`；只有「全螢幕」「離開遊戲」是 3D 版自己的）、`hud3d`（A2b：便意條、樓層、中文字幕與按鍵、小地圖；`scenes.py` 新增英文訊息或按鍵提示時，要在 `MESSAGES`、`KEYS` 補中文，測試會檢查；小地圖不顯示 NPC 與門的開關，只有除錯顯示開著時放大並畫上 NPC）、`debug3d`（A2c：`DebugTools3D` 數字鍵與 `DebugClock`，`DebugView` 面板、NPC 頭上標籤、地圖上的路線；時間由 `Frontend.step(dt, frames)` 控制；只讀狀態，除了暫停與凍結便意）、`screen2d`（畫文字與色塊）、`mouse_look`（滑鼠鎖定；WSL 會假裝指標有移動，所以停用）、`view3d`（每幀同步門、人、白圈、鏡頭）、`building3d`／`scene3d`（由地圖資料建方塊）、`garden3d`（M1c-1：1F 外的植物與公告欄）、`people3d`、`lighting3d`；`replay` 兩邊逐幀比對（兩條路線 `V5`、`stairs`；改動不該影響遊戲時 digest 要不變：`3b86eb06`、`7b29060d`）；`env`（Panda3D 設定、`load_pygame`）；量每幀時間用 `game3d --report`。試驗工具已在 A3b 移除 |
+| `frontend3d/` | A1（原 `proto3d/`）：Panda3D 第一人稱，`main.py --map`、`--layout V5` 使用。只讀遊戲狀態，不寫回、不呼叫 `render()`；遊戲程式只有 `main.py` 匯入它。`game3d`（視窗與主迴圈）、`input3d`（按鍵轉成 pygame 事件）、`menu3d`（A2a：中文選單；按鈕位置讀 `hud.py`、`StartScene`，點擊轉成遊戲認得的滑鼠事件，規則仍在 `scenes.py`；只有「全螢幕」「離開遊戲」是 3D 版自己的）、`hud3d`（A2b：便意條、樓層、中文字幕與按鍵、小地圖；`scenes.py` 新增英文訊息或按鍵提示時，要在 `MESSAGES`、`KEYS` 補中文，測試會檢查；小地圖不顯示 NPC 與門的開關，只有除錯顯示開著時放大並畫上 NPC）、`debug3d`（A2c：`DebugTools3D` 數字鍵與 `DebugClock`，`DebugView` 面板、NPC 頭上標籤、地圖上的路線；時間由 `Frontend.step(dt, frames)` 控制；只讀狀態，除了暫停與凍結便意）、`screen2d`（畫文字與色塊）、`mouse_look`（滑鼠鎖定；WSL 會假裝指標有移動，所以停用）、`view3d`（每幀同步門、人、白圈、鏡頭）、`building3d`／`scene3d`（由地圖資料建方塊）、`garden3d`（M1c-1：1F 外的植物與公告欄）、`classroom3d`（M1c-2：教室的造型，位置仍讀 `floor_plan` 的設施；每間的書、書包、布告欄由各自的種子決定，不用遊戲的亂數；門的角度在 `floor_plan.DoorLeaf`，擋路的是沿門板的 5 小塊 `classroom_door`）、`people3d`、`lighting3d`；`replay` 兩邊逐幀比對（兩條路線 `V5`、`stairs`；改動不該影響遊戲時 digest 要不變：`3b86eb06`、`7b29060d`）；`env`（Panda3D 設定、`load_pygame`）；量每幀時間用 `game3d --report`。試驗工具已在 A3b 移除 |
 | `scenarios.py` | 固定情境（07T-2b）：`Scenario`、預放 NPC（`InStall`、`InLine`、`Leaving`、`Arriving`、`Returning`）、`ScenarioRun`（擺設）、`run_scenario`（無視窗檢查）；`main.py --scenario`、`--list-scenarios`；`tests/test_scenarios.py` 逐一跑，已知問題 xfail(strict) |
 | `scenes.py` | `SceneManager`（場景、過場、樓層、每局狀態、NPC 更新、`bodies()`）、`HallwayScene`（每層一個）、`RestroomScene` |
 | `transition.py` | `Transition` 基底（中點呼叫 `on_switch`）、`FadeTransition`（0.5 秒）、`StairTransition`（2 秒，期間便意用 STAIRS）。過場中玩家輸入被擋，其餘照常運作 |

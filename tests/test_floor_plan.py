@@ -321,6 +321,39 @@ def test_a_classroom_has_its_blackboard_desks_and_two_doors(plan) -> None:
 
 
 @pytest.mark.parametrize("floor", FLOORS)
+def test_a_classrooms_doors_stand_open_beside_their_doorways(floor) -> None:
+    # M1c-2 (the user): open, some as far as the side wall, some less, 75
+    # degrees at least; the way through them straight, the cabinets clear.
+    plan = floor_plan(floor)
+    doorways = sorted(f.rect for f in plan.map.scenery if f.kind == "door_header")
+    assert len(plan.door_leaves) == len(doorways) == 12
+    blocks = [f.rect for f in _fixtures(plan, "classroom_door")]
+    game_map = GameMap(plan.map)
+    for index, (leaf, way) in enumerate(zip(plan.door_leaves, doorways)):
+        room = plan.classrooms[index // 2]
+        assert 75 <= leaf.angle <= 116
+        assert leaf.hinge == (way[0] if leaf.swing > 0 else way[0] + way[2], way[1])
+        assert (leaf.swing > 0) == (index % 2 == 0)  # by the corner
+        for block in leaf.blocks():
+            assert block in blocks and _inside(room, block)
+        (cabinet,) = _fixtures(plan, "cabinet", room)
+        assert cabinet.rect[1] + cabinet.rect[3] < min(b[1] for b in leaf.blocks())
+        # Straight through, a little to the latch's side.
+        player = pygame.Rect(0, 0, 24, 24)
+        player.midbottom = (way[0] + way[2] // 2 + 6 * leaf.swing, way[1] - 60)
+        for _ in range(60):
+            player.y += 2
+            assert not any(player.colliderect(wall) for wall in game_map.walls)
+            assert not any(player.colliderect(f.rect) for f in plan.map.fixtures), (leaf, player)
+
+
+def test_the_doors_are_not_all_open_as_far() -> None:
+    angles = [leaf.angle for floor in FLOORS for leaf in floor_plan(floor).door_leaves]
+    assert angles == [leaf.angle for floor in FLOORS for leaf in floor_plan(floor).door_leaves]
+    assert 10 <= angles.count(116) <= 26 and len(set(angles)) >= 8
+
+
+@pytest.mark.parametrize("floor", FLOORS)
 def test_the_stairs_go_up_on_the_left_and_down_on_the_right(floor) -> None:
     # M2a: walked steps (map_data.Step), no longer fixtures in the way.
     plan = floor_plan(floor)

@@ -21,6 +21,8 @@ scenes. One px is 2 cm (PX_PER_M).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from math import ceil, cos, floor as round_down, radians, sin
+from random import Random
 
 from layout_prototypes import PX_PER_M, V5_HEIGHT, WALL_THICKNESS, v5_room
 from map_data import (
@@ -52,6 +54,12 @@ CEILING = round(3.2 * PX_PER_M)
 CLASSROOM_WIDTH = 10 * PX_PER_M
 CLASSROOM_DOOR = PX_PER_M
 CLASSROOM_DOOR_INSET = PX_PER_M // 2
+# M1c-2 (the user): the doors stand open, half of them as far as the room's
+# side wall lets them (the handle touching it), the others at any angle from
+# 75 degrees; each the same every time.
+DOOR_LEAF = 2  # px: how thick
+DOOR_ANGLES = (75, 116)  # degrees from shut
+DOOR_PIECES = 5  # what is in the way: a leaf at an angle, as short blocks
 # Desks face the blackboard: six rows from the front, six columns across.
 FRONT_ZONE = 2 * PX_PER_M  # the teacher's desk and the blackboard
 DESK = (22, 30)  # 0.45 m front to back, 0.6 m across
@@ -61,8 +69,10 @@ ROW_PITCH = 55  # 1.1 m from desk to desk
 ROWS = COLUMNS = 6
 TEACHER_DESK = (30, 50)  # 0.6 m deep, 1.0 m wide
 BLACKBOARD = (3, 200)  # on the right wall, 4 m long
-CABINET_DEPTH = 22  # along the back wall, clear of the back door
-CABINET_CLEAR = 80
+# Along the back wall, clear of the back door and (M1c-2, the user) of the
+# curtains in the corner: from 0.72 m from the windows' wall, 6.36 m long.
+CABINET_DEPTH = 22
+CABINET_START, CABINET_LENGTH = 36, 318
 # M1b: the player's seat (row from the front, column from the top wall:
 # the windows), the same in every classroom; its chair is pulled out (not
 # there).
@@ -120,6 +130,35 @@ MAP_FLOORS = (*FLOORS, ROOF)
 
 
 @dataclass(frozen=True)
+class DoorLeaf:
+    """M1c-2: a classroom's door, open into the room."""
+
+    hinge: Point  # at the doorway's side by the room's corner, on the wall
+    swing: int  # the way it points when shut: 1 right on the map, -1 left
+    angle: float  # degrees from shut
+
+    def at(self, along: float, off: float = 0.0) -> Point:
+        """The point ``along`` the leaf from its hinge, ``off`` from the
+        side that faces the doorway when it stands at 90 degrees."""
+        turned = radians(self.angle)
+        x = along * cos(turned) - off * sin(turned)
+        return (self.hinge[0] + self.swing * x, self.hinge[1] - along * sin(turned) - off * cos(turned))
+
+    def blocks(self) -> tuple[RectData, ...]:
+        """What is in the way."""
+        pieces = []
+        for piece in range(DOOR_PIECES):
+            ends = [CLASSROOM_DOOR * (piece + more) / DOOR_PIECES for more in (0, 1)]
+            corners = [self.at(along, off) for along in ends for off in (0, DOOR_LEAF)]
+            xs, ys = [round(c[0], 6) for c in corners], [round(c[1], 6) for c in corners]
+            left, top = round_down(min(xs)), round_down(min(ys))
+            # (No further than the wall's face at its hinge.)
+            bottom = min(ceil(max(ys)), round(self.hinge[1]))
+            pieces.append((left, top, ceil(max(xs)) - left, bottom - top))
+        return tuple(pieces)
+
+
+@dataclass(frozen=True)
 class FloorPlan:
     """One floor: its map and where things are on it."""
 
@@ -135,6 +174,8 @@ class FloorPlan:
     # M1c-1: what grows and stands in the planters outside (only seen:
     # frontend3d.garden3d gives each kind its shape).
     garden: tuple[Fixture, ...] = ()
+    # M1c-2: the classrooms' doors, two a room from the left.
+    door_leaves: tuple[DoorLeaf, ...] = ()
 
     @property
     def location_id(self) -> str:
@@ -193,6 +234,7 @@ class _Floor:
         self.floor = floor
         self.walls: list[RectData] = []
         self.fixtures: list[Fixture] = []
+        self.door_leaves: list[DoorLeaf] = []
         self.partitions: list[RectData] = []
         self.stalls: list = []
         # Gaps in the hallway wall (x, width).
@@ -269,7 +311,8 @@ class _Floor:
             ceiling_height=CEILING,
         )
         return FloorPlan(
-            self.floor, data, tuple(classrooms), tuple(seats), tuple(restrooms), tuple(stairwells), garden
+            self.floor, data, tuple(classrooms), tuple(seats), tuple(restrooms), tuple(stairwells), garden,
+            tuple(self.door_leaves),
         )
 
     def outside(self, width: int, starts: tuple[int, int]) -> tuple[Fixture, ...]:
@@ -349,6 +392,15 @@ class _Floor:
         doors = (x + CLASSROOM_DOOR_INSET, right - CLASSROOM_DOOR_INSET - CLASSROOM_DOOR)
         for door_x in doors:
             self.door(door_x)
+        # M1c-2: each door stands open, on the side of the doorway by the
+        # corner. (Random numbers of its own, not the game's.)
+        for hinge_x, swing in ((doors[0], 1), (doors[1] + CLASSROOM_DOOR, -1)):
+            chance = Random(f"door {self.floor} {len(self.door_leaves)}")
+            narrow, wide = DOOR_ANGLES
+            angle = wide if chance.random() < 0.5 else chance.randint(narrow, wide - 4)
+            leaf = DoorLeaf((hinge_x, self.bottom), swing, angle)
+            self.door_leaves.append(leaf)
+            self.fixtures += [Fixture("classroom_door", rect) for rect in leaf.blocks()]
         between = (doors[0] + CLASSROOM_DOOR, doors[1])
         for gap_x in _spread(*between, HALLWAY_WINDOWS):
             self.window(gap_x, self.bottom, self.openings)
@@ -373,7 +425,7 @@ class _Floor:
             )
         )
         self.fixtures.append(
-            Fixture("cabinet", (x, top, CABINET_DEPTH, ROOM_DEPTH - CABINET_CLEAR), "Cabinets")
+            Fixture("cabinet", (x, top + CABINET_START, CABINET_DEPTH, CABINET_LENGTH), "Cabinets")
         )
         aisle = (ROOM_DEPTH - COLUMNS * DESK[1]) / (COLUMNS + 1)
         seats = []

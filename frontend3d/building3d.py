@@ -31,6 +31,7 @@ from floor_plan import (
     floor_plan,
 )
 from map_data import FP_FLOOR_HEIGHT, FP_PARTITION_HEIGHTS, RectData
+from frontend3d.classroom3d import build_classrooms, drawn_here
 from frontend3d.garden3d import garden_mesh
 from frontend3d.scene3d import Box, box_color, fixture_heights, fixture_rises, scene_from_boxes
 from frontend3d.world3d import floor_height
@@ -228,8 +229,14 @@ def build_building(plans=None, merge: bool = True, **options):
     """T1-2b: the building's static scene (no stall doors: view3d)."""
     options.setdefault("color", building_color)
     plans = plans or {floor: floor_plan(floor) for floor in MAP_FLOORS}
-    scene = scene_from_boxes(building_boxes(plans), merge, name="building", **options)
+    boxes = [
+        box for box in building_boxes(plans)
+        if box.floor not in plans or not drawn_here(plans[box.floor], box.kind, box.rect)
+    ]
+    scene = scene_from_boxes(boxes, merge, name="building", **options)
     for plan in plans.values():
+        for classroom in build_classrooms(plan):  # M1c-2
+            classroom.reparentTo(scene.root)
         if plan.garden:  # M1c-1
             scene.root.attachNewNode(garden_mesh(plan.garden).node())
     return scene

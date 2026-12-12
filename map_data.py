@@ -256,6 +256,7 @@ FP_FIXTURE_HEIGHTS = {
     # frame over it, then a vent as the window's (the wall over it is a
     # window_lintel).
     "door_header": (120, 125),
+    "classroom_door": (0.5, 119),  # M1c-2
     "door_mullion": (125, 145),
     # M2a, M2b: a staircase (floor_plan), 15 cm risers. Each tread is a box
     # a riser deep; under them (M2b-2) the flight's slab, sloping as it
