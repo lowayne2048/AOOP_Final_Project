@@ -34,6 +34,8 @@ from map_data import FP_FLOOR_HEIGHT, FP_PARTITION_HEIGHTS, RectData
 from frontend3d.classroom3d import build_classrooms, drawn_here
 from frontend3d.hallway3d import Hallway
 from frontend3d.garden3d import garden_mesh
+from frontend3d.restroom3d import build_restrooms
+from frontend3d.restroom3d import drawn_here as drawn_in_restroom
 from frontend3d.scene3d import Box, box_color, fixture_heights, fixture_rises, scene_from_boxes
 from frontend3d.world3d import floor_height
 
@@ -232,12 +234,15 @@ def build_building(plans=None, merge: bool = True, **options):
     plans = plans or {floor: floor_plan(floor) for floor in MAP_FLOORS}
     boxes = [
         box for box in building_boxes(plans)
-        if box.floor not in plans or not drawn_here(plans[box.floor], box.kind, box.rect)
+        if box.floor not in plans
+        or not (drawn_here(plans[box.floor], box.kind, box.rect) or drawn_in_restroom(plans[box.floor], box.kind, box.rect))
     ]
     scene = scene_from_boxes(boxes, merge, name="building", **options)
     for plan in plans.values():
         for classroom in build_classrooms(plan):  # M1c-2
             classroom.reparentTo(scene.root)
+        for restroom in build_restrooms(plan):  # M1c-4
+            restroom.reparentTo(scene.root)
         if plan.hallway:  # M1c-3
             Hallway(plan).node.reparentTo(scene.root)
         if plan.garden:  # M1c-1

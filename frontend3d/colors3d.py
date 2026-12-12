@@ -75,6 +75,8 @@ FIXTURE_COLORS: dict[str, Color] = {
     "planter_earth": (92, 72, 54),
     # M1b.1: a classroom window: the wall under and over it, the frame.
     "window_sill": (196, 204, 212),
+    "vent_sill": (196, 204, 212),
+    "vent_lintel": (196, 204, 212),
     "window_lintel": (196, 204, 212),
     "window_mullion": (168, 174, 182),
     "window_transom": (168, 174, 182),

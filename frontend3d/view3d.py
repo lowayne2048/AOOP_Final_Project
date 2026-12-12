@@ -17,7 +17,8 @@ from frontend3d.building3d import build_building
 from frontend3d.camera3d import place_camera
 from frontend3d.geometry import disc_node
 from frontend3d.people3d import Facing, build_person, person_heading
-from frontend3d.scene3d import DoorView, build_scene
+from frontend3d.restroom3d import StallDoorView, build_restroom_scene, kind_of
+from frontend3d.scene3d import build_scene
 from frontend3d.world3d import PX_PER_M, floor_height, to_world
 
 SPOT_COLOR = (1.0, 1.0, 1.0, 0.55)  # map_renderer.draw_player_spot: glowing white
@@ -95,7 +96,13 @@ class View3D:
             doors = self.scene.root.attachNewNode("doors")
             for floor, game_map in sorted(scene.maps.items()):
                 for stall_id, stall in game_map.stall_manager.stalls.items():
-                    self.scene.doors[f"{floor}:{stall_id}"] = DoorView(doors, stall.door, floor_height(floor))
+                    self.scene.doors[f"{floor}:{stall_id}"] = StallDoorView(
+                        doors, stall, floor_height(floor), kind_of(stall_id)
+                    )
+        elif self._is_v5(scene):  # M1c-4
+            self.scene = build_restroom_scene(
+                scene.game_map.data, scene.game_map.stall_manager, self.manager.layout.room
+            )
         else:
             self.scene = build_scene(scene.game_map.data, scene.game_map.stall_manager)
         self.scene.root.reparentTo(self.render)
@@ -106,6 +113,11 @@ class View3D:
         root.setBounds(OmniBoundingVolume())
         root.setFinal(True)
         self._all_shown = SHOW_ALL_FRAMES
+
+    def _is_v5(self, scene) -> bool:
+        """The layout that is kept (V1 to V4 stay boxes)."""
+        layout = self.manager.layout
+        return layout is not None and layout.name == "V5" and scene.game_map.data is layout.map
 
     def shown_npcs(self, scene) -> list:
         """Who the restroom shows (as RestroomScene.render: those in plain

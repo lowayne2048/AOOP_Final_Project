@@ -257,6 +257,9 @@ FP_FIXTURE_HEIGHTS = {
     # window_lintel).
     "door_header": (120, 125),
     "classroom_door": (0.5, 119),  # M1c-2
+    # M1c-4: a restroom's window, 2.3 to 2.8 m up.
+    "vent_sill": (0, 116),
+    "vent_lintel": (140, 160),
     "door_mullion": (125, 145),
     # M2a, M2b: a staircase (floor_plan), 15 cm risers. Each tread is a box
     # a riser deep; under them (M2b-2) the flight's slab, sloping as it

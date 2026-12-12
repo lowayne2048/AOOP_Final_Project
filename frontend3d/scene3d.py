@@ -23,7 +23,7 @@ from map_data import (
 )
 from frontend3d.colors3d import FIXTURE_COLOR, FIXTURE_COLORS, WALL_COLORS
 from frontend3d.geometry import box_node
-from frontend3d.world3d import PX_PER_M, box_corners, panel_placement
+from frontend3d.world3d import PX_PER_M, box_corners, panel_placement, to_world
 from render_geometry import _exit_face
 
 # Not darkened by the light (daylight, the way out).
@@ -158,6 +158,21 @@ def lay_tiles(group: NodePath) -> None:
     group.setTexScale(stage, 1 / TILE_M, 1 / TILE_M)
 
 
+WALL_TILE_M = 0.25  # M1c-4: a restroom's walls
+
+
+def lay_wall_tiles(group: NodePath) -> None:
+    """M1c-4: the tiles over upright faces under ``group``: along the wall
+    (x or y, whichever way it runs) and up."""
+    from panda3d.core import LMatrix4, TexGenAttrib, TextureStage, TransformState
+
+    stage = TextureStage.getDefault()
+    group.setTexture(stage, tile_texture())
+    group.setTexGen(stage, TexGenAttrib.MWorldPosition)
+    each = 1 / WALL_TILE_M
+    group.setTexTransform(stage, TransformState.makeMat(LMatrix4(each, 0, 0, 0, each, 0, 0, 0, 0, each, 0, 0, 0, 0, 0, 1)))
+
+
 _bricks = None
 
 
@@ -240,6 +255,23 @@ def build_scene(data: MapData, stall_manager=None, merge: bool = True) -> Scene3
     return scene
 
 
+def panel_side(door) -> tuple[int, int]:
+    """M1c-4: on a door's panel (panel_placement's own x and y): which way
+    along it (+1, -1) its free end is, and which way across it the inside
+    of the stall."""
+    from math import cos, radians, sin
+
+    middle, heading, _, _ = panel_placement(door.corners_at(0.0))
+    turned = radians(heading)
+    along, across = (cos(turned), sin(turned)), (-sin(turned), cos(turned))
+    hinge = to_world(*door.hinge, 0)
+    free = 1 if (middle[0] - hinge[0]) * along[0] + (middle[1] - hinge[1]) * along[1] > 0 else -1
+    # Open, its middle has swung into the stall.
+    swung = panel_placement(door.corners_at(45.0))[0]
+    inside = 1 if (swung[0] - middle[0]) * across[0] + (swung[1] - middle[1]) * across[1] > 0 else -1
+    return free, inside
+
+
 class DoorView:
     """A stall door's panel, where StallDoor says it is (``sync`` each frame),
     on a floor ``base`` px over the ground floor's (T1-2b)."""
@@ -247,9 +279,13 @@ class DoorView:
     def __init__(self, parent: NodePath, door, base: float = 0.0) -> None:
         self.door = door
         self.base = base
-        low, high = (h / PX_PER_M for h in FP_PARTITION_HEIGHTS)
         self.node = parent.attachNewNode("door")
         _, _, length, thickness = panel_placement(door.corners)
+        self._panel(length, thickness)
+        self.sync()
+
+    def _panel(self, length: float, thickness: float) -> None:
+        low, high = (h / PX_PER_M for h in FP_PARTITION_HEIGHTS)
         panel = box_node(
             "door_panel",
             (-length / 2, -thickness / 2, low),
@@ -257,7 +293,6 @@ class DoorView:
             _rgba(WALL_COLORS["door"]),
         )
         self.node.attachNewNode(panel)
-        self.sync()
 
     def sync(self) -> None:
         middle, heading, _, _ = panel_placement(self.door.corners)

@@ -21,7 +21,7 @@ from panda3d.core import NodePath
 
 from floor_plan import CEILING, CLASSROOM_DOOR, DOOR_LEAF, WALL, WINDOW_WIDTH, DoorLeaf, FloorPlan, class_name
 from frontend3d.geometry import Rgb
-from frontend3d.shapes3d import EAST, NO_SHADOW, WEST, Shapes, pale, plain, write
+from frontend3d.shapes3d import ALUMINIUM, EAST, NO_SHADOW, WEST, Glazed, Shapes, pale, plain, write
 from frontend3d.world3d import PX_PER_M, floor_height
 from map_data import FP_FIXTURE_HEIGHTS, Fixture, RectData
 
@@ -37,7 +37,6 @@ WOOD, WOOD_EDGE = (206, 164, 106), (160, 118, 70)
 STEEL, STEEL_DARK = (158, 168, 182), (122, 132, 148)
 RUBBER: Rgb = (62, 64, 70)
 BOARD: Rgb = (44, 88, 70)
-ALUMINIUM: Rgb = (196, 202, 208)
 CHALKS: tuple[Rgb, ...] = ((246, 246, 242), (246, 246, 242), (240, 214, 110), (236, 160, 160))
 PODIUM, PODIUM_DARK = (190, 148, 98), (150, 112, 72)
 LOCKER, LOCKER_DOOR, LOCKER_GAP = (172, 182, 192), (188, 198, 208), (112, 120, 132)
@@ -89,7 +88,7 @@ def build_classrooms(plan: FloorPlan) -> list[NodePath]:
     return [Classroom(plan, number).node for number in range(1, len(plan.classrooms) + 1)]
 
 
-class Classroom:
+class Classroom(Glazed):
     """One classroom's look as a node (``node``): solid things, the lamps'
     tubes (unlit), the window panes (seen through) and the writing."""
 
@@ -379,13 +378,6 @@ class Classroom:
         outside = y < self.room[1]
         self._curtains(x, self.room[1] if outside else self.room[1] + self.room[3], 1 if outside else -1)
 
-    def _vent(self, x: float, middle: float, width: float, low: float, high: float, opened: bool = False) -> None:
-        """Two panes in two tracks, one over the other where they meet; or
-        one slid partly behind the other."""
-        half = width / 2
-        self._sash(x, middle - 1.8, half + 1, low, high)
-        self._sash(x + half - 1 - (half * 0.4 if opened else 0), middle + 0.4, half + 1, low, high)
-
     def _doorway(self, mullion: RectData) -> None:
         """The steel frame round a doorway, standing out from both faces of
         the wall, and over the bar the vent, as the windows'."""
@@ -399,29 +391,6 @@ class Classroom:
         for bottom, top in ((low - 6, low + 0.5), (high - 1.5, high + 3)):
             block(x + 1.5, wall_y, CLASSROOM_DOOR - 3, deep, bottom, top, DOOR_FRAME)
         self._vent(x + 1.5, middle, CLASSROOM_DOOR - 3, low + 0.5, high - 1.5)
-
-    def _sash(self, x: float, y: float, width: float, low: float, high: float) -> None:
-        block, thick = self.solid.block, 1.4
-        for at in (x, x + width - 1.8):
-            block(at, y, 1.8, thick, low, high, ALUMINIUM)
-        for at in (low, high - 1.8):
-            block(x, y, width, thick, at, at + 1.8, ALUMINIUM)
-        pane_y = y + thick / 2
-        left, right, bottom, top = x + 1.8, x + width - 1.8, low + 1.8, high - 1.8
-        self._pane(lambda run, off, height: (run, pane_y + off, height), left, right, bottom, top)
-
-    def _pane(self, at, left: float, right: float, bottom: float, top: float) -> None:
-        """Glass from ``left`` to ``right``, with two streaks of light
-        across it. ``at``: the map's point for a distance along it, one off
-        its face and a height."""
-        sheet = self.glass.sheet
-        sheet([at(left, 0, bottom), at(right, 0, bottom), at(right, 0, top), at(left, 0, top)], (214, 234, 246))
-        lean = min(right - left, (top - bottom) * 0.5) * 0.45
-        for start, wide in ((0.18, 0.16), (0.42, 0.07)):
-            foot = left + (right - left - lean) * start
-            across = (right - left - lean) * wide
-            sheet([at(foot, 0.1, bottom), at(foot + across, 0.1, bottom),
-                   at(foot + across + lean, 0.1, top), at(foot + lean, 0.1, top)], (255, 255, 255))
 
     def _curtains(self, x: float, wall_y: float, into: int) -> None:
         """Gathered at both sides of the window at ``x``, tied at the waist,

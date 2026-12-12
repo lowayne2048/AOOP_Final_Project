@@ -251,7 +251,28 @@ def test_a_classroom_has_windows_cut_through_both_long_walls(plan) -> None:
         mine = [g for g in inner if x <= g[0] < x + width]
         assert len(mine) == 2
         assert all(front[0] + front[1] < g[0] and g[0] + g[1] < back[0] for g in mine)
-    assert len(outer) == len(_wall_gaps(plan, 0)) == 18  # the only gaps there
+    # The only gaps there but the restrooms' windows (M1c-4).
+    others = [g for g in _wall_gaps(plan, 0) if g not in outer]
+    assert len(outer) == 18 and len(others) == 11
+    assert all(any(r[0] <= g[0] and g[0] + g[1] <= r[0] + r[2] for r in plan.restrooms) for g in others)
+
+
+@pytest.mark.parametrize("floor", FLOORS)
+def test_a_restroom_has_a_window_up_high_over_each_stall(floor) -> None:
+    # M1c-4: real openings in the outer wall, over the stalls' boards.
+    plan = floor_plan(floor)
+    assert not _fixtures(plan, "window")
+    gaps = _wall_gaps(plan, 0)
+    for room in plan.restrooms:
+        sills = [f.rect for f in _fixtures(plan, "vent_sill") if room[0] <= f.rect[0] < room[0] + room[2]]
+        assert all((x, width) in gaps and (y, depth) == (0, 14) for x, y, width, depth in sills)
+        stalls = [s for s in plan.map.stalls if _inside(room, s.door_rect)]
+        assert len(sills) >= len(stalls) >= 3
+        for stall in stalls:
+            x, _, width, _ = stall.door_rect
+            assert any(abs(sill[0] + sill[2] / 2 - x - width / 2) < 3 for sill in sills)
+    low, high = FP_FIXTURE_HEIGHTS["vent_sill"][1], FP_FIXTURE_HEIGHTS["vent_lintel"][0]
+    assert 110 < low and high - low >= 20
     assert FP_FIXTURE_HEIGHTS["window_sill"] == (0, 1.0 * PX_PER_M)
     assert FP_FIXTURE_HEIGHTS["window_lintel"] == (2.9 * PX_PER_M, CEILING)
     top, bottom = FP_FIXTURE_HEIGHTS["window_transom"]

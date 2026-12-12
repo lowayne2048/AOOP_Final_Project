@@ -76,6 +76,7 @@ FIXTURE_COLORS = {
     "planter": (104, 140, 92),  # M1c-1
     # M1b.1: a classroom window, seen from above as a pane in the wall.
     "window_sill": (205, 232, 245),
+    "vent_sill": (205, 232, 245),
 }
 
 
@@ -230,13 +231,13 @@ class MapRenderer:
         rect: pygame.Rect,
     ) -> None:
         colors = FIXTURE_COLORS
-        if fixture.kind in ("window_lintel", "window_mullion", "window_transom"):
+        if fixture.kind in ("window_lintel", "window_mullion", "window_transom", "vent_lintel"):
             return  # M1b.1: inside the window (window_sill draws it)
         if fixture.kind in ("partition_foot", "toilet_tank"):
             # Under a partition (R1d-1.2), part of the toilet (R1d-1.4):
             # not drawn from above.
             return
-        if min(rect.size) <= 4 or fixture.kind in ("screen_wall", "window_sill"):
+        if min(rect.size) <= 4 or fixture.kind in ("screen_wall", "window_sill", "vent_sill"):
             # Thin things on a wall (R1d-1): no outline, it would hide them.
             pygame.draw.rect(surface, colors[fixture.kind], rect)
             return

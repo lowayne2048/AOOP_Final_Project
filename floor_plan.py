@@ -124,6 +124,9 @@ WALKWAY_WIDTH = 3 * PX_PER_M
 PLANTER = round(1.5 * PX_PER_M)
 PLANTER_EDGE = 5
 TREE_EVERY = 11 * PX_PER_M
+# M1c-4: the restrooms' windows, high in the outer wall, over the stalls'
+# partitions: one where V5 has each of its own (heights: map_data).
+VENT_WIDTH = 42  # 0.84 m
 # M1c-3: what hangs in the hallway, off the wall by a few px or over
 # everyone's head (frontend3d.hallway3d gives each its height and shape).
 SIGN = (3, 29)  # a class's: how thick, how far out from the wall
@@ -427,7 +430,13 @@ class _Floor:
         if top > WALL:
             self.walls.append((x, WALL, room.width, top - WALL))
         self.walls += room.walls
-        self.fixtures += room.fixtures
+        for thing in room.fixtures:
+            if thing.kind != "window":
+                self.fixtures.append(thing)
+                continue
+            rect = (thing.rect[0] + (thing.rect[2] - VENT_WIDTH) // 2, 0, VENT_WIDTH, WALL)
+            self.outer_openings.append((rect[0], VENT_WIDTH))
+            self.fixtures += [Fixture("vent_sill", rect, "Window"), Fixture("vent_lintel", rect)]
         self.partitions += room.partitions
         self.stalls += room.stalls
         gap = room.entrance_rect()
