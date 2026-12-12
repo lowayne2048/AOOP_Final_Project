@@ -329,8 +329,9 @@ def test_a_classrooms_doors_stand_open_beside_their_doorways(floor) -> None:
     assert len(plan.door_leaves) == len(doorways) == 12
     blocks = [f.rect for f in _fixtures(plan, "classroom_door")]
     game_map = GameMap(plan.map)
-    for index, (leaf, way) in enumerate(zip(plan.door_leaves, doorways)):
+    for index, leaf in enumerate(plan.door_leaves):
         room = plan.classrooms[index // 2]
+        way = [w for w in doorways if room[0] <= w[0] < room[0] + room[2]][index % 2]
         assert 75 <= leaf.angle <= 116
         assert leaf.hinge == (way[0] if leaf.swing > 0 else way[0] + way[2], way[1])
         assert (leaf.swing > 0) == (index % 2 == 0)  # by the corner
@@ -347,10 +348,63 @@ def test_a_classrooms_doors_stand_open_beside_their_doorways(floor) -> None:
             assert not any(player.colliderect(f.rect) for f in plan.map.fixtures), (leaf, player)
 
 
+def test_class_1_is_at_the_east_end_and_class_6_at_the_west(plan) -> None:
+    # M1c-3 (the user). The map's right is the east.
+    lefts = [room[0] for room in plan.classrooms]
+    assert lefts == sorted(lefts, reverse=True) and len(lefts) == 6
+    for number, room in enumerate(plan.classrooms, 1):
+        assert all(_inside(room, (round(x), round(y), 0, 0)) for x, y in plan.seats[number - 1])
+        assert _inside(room, (*map(round, plan.player_seat(number)), 0, 0))
+
+
+@pytest.mark.parametrize("floor", FLOORS)
+def test_a_classs_sign_is_by_its_front_door(floor) -> None:
+    # The user: on the wall between the front door and the window.
+    plan = floor_plan(floor)
+    signs = [thing for thing in plan.hallway if thing.kind == "class_sign"]
+    assert [sign.label for sign in signs] == [f"{floor}-{number}" for number in range(1, 7)]
+    wall_y = plan.classrooms[0][1] + plan.classrooms[0][3]
+    windows = [f.rect for f in _fixtures(plan, "window_sill") if f.rect[1] == wall_y]
+    for sign, room in zip(signs, plan.classrooms):
+        x, y, width, reach = sign.rect
+        door = room[0] + room[2] - 75
+        window = max(x + width for x, _, width, _ in windows if x < door)
+        assert window + 3 < x and x + width < door - 3  # clear of the door's frame
+        assert y == room[1] + room[3] + 14 and 20 < reach < 40  # out from the hallway's wall
+
+
+@pytest.mark.parametrize("floor", FLOORS)
+def test_what_hangs_in_the_hallway_is_beside_the_openings_and_not_in_the_way(floor) -> None:
+    plan = floor_plan(floor)
+    hanging = [thing for thing in plan.hallway if thing.kind != "hallway_lamp"]
+    assert sorted(thing.kind for thing in hanging) == sorted(
+        ["class_sign"] * 6 + ["mens_sign", "womens_sign"] + ["hose_box", "hallway_notices"] * 2
+    )
+    wall_y = plan.classrooms[0][1] + plan.classrooms[0][3]
+    walls = [w for w in plan.map.walls if w[1] == wall_y and w[3] == 14]
+    for thing in hanging:
+        x, y, width, depth = thing.rect
+        assert y == wall_y + 14
+        assert any(w[0] <= x and x + width <= w[0] + w[2] for w in walls), thing  # all of it on the wall
+        assert "sign" in thing.kind or depth <= 4  # 8 cm
+    # None over another (the doors' frames stand 3 px out from the doorways).
+    ends = sorted((thing.rect[0], thing.rect[0] + thing.rect[2]) for thing in hanging)
+    assert all(a[1] + 3 <= b[0] for a, b in zip(ends, ends[1:]))
+    # Each restroom's sign at its own entrance.
+    for kind, room in zip((LEFT_RESTROOM[floor], "womens" if LEFT_RESTROOM[floor] == "mens" else "mens"), plan.restrooms):
+        (sign,) = [thing for thing in hanging if thing.kind == f"{kind}_sign"]
+        gaps = [g for g in _hallway_wall_gaps(plan) if room[0] <= g[0] < room[0] + room[2]]
+        assert min(abs(sign.rect[0] - edge) for x, width in gaps for edge in (x, x + width)) < 14
+    lamps = [thing.rect for thing in plan.hallway if thing.kind == "hallway_lamp"]
+    assert len(lamps) == 16
+    assert all(b[0] - a[0] < 7 * PX_PER_M for a, b in zip(lamps, lamps[1:]))
+    assert {y + depth / 2 for _, y, _, depth in lamps} == {wall_y + 14 + 75}  # down the middle
+
+
 def test_the_doors_are_not_all_open_as_far() -> None:
     angles = [leaf.angle for floor in FLOORS for leaf in floor_plan(floor).door_leaves]
     assert angles == [leaf.angle for floor in FLOORS for leaf in floor_plan(floor).door_leaves]
-    assert 10 <= angles.count(116) <= 26 and len(set(angles)) >= 8
+    assert 20 <= angles.count(116) <= 28 and len(set(angles)) >= 8  # two in three at the wall (the user)
 
 
 @pytest.mark.parametrize("floor", FLOORS)

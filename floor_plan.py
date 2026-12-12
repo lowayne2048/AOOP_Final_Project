@@ -54,11 +54,12 @@ CEILING = round(3.2 * PX_PER_M)
 CLASSROOM_WIDTH = 10 * PX_PER_M
 CLASSROOM_DOOR = PX_PER_M
 CLASSROOM_DOOR_INSET = PX_PER_M // 2
-# M1c-2 (the user): the doors stand open, half of them as far as the room's
+# M1c-2 (the user): the doors stand open, two in three of them as far as the room's
 # side wall lets them (the handle touching it), the others at any angle from
 # 75 degrees; each the same every time.
 DOOR_LEAF = 2  # px: how thick
 DOOR_ANGLES = (75, 116)  # degrees from shut
+DOORS_WIDE = 2 / 3  # how many as far as they go
 DOOR_PIECES = 5  # what is in the way: a leaf at an angle, as short blocks
 # Desks face the blackboard: six rows from the front, six columns across.
 FRONT_ZONE = 2 * PX_PER_M  # the teacher's desk and the blackboard
@@ -123,6 +124,17 @@ WALKWAY_WIDTH = 3 * PX_PER_M
 PLANTER = round(1.5 * PX_PER_M)
 PLANTER_EDGE = 5
 TREE_EVERY = 11 * PX_PER_M
+# M1c-3: what hangs in the hallway, off the wall by a few px or over
+# everyone's head (frontend3d.hallway3d gives each its height and shape).
+SIGN = (3, 29)  # a class's: how thick, how far out from the wall
+RESTROOM_SIGN = (3, 33)
+SIGN_INSET = 15  # from the front door back to the middle of the class's sign
+# Beside each restroom's entrance, on the classrooms' side, from its edge:
+# the restroom's sign, the fire-hose box, the notice board.
+RESTROOM_SIGN_AT = 10
+HOSE_BOX = (24, 36, 4)  # (from the edge, how long, how thick)
+NOTICE_BOARD = (80, 168, 2)
+HALLWAY_LAMP = (62, 10)  # a 1.2 m tube along the hallway
 # M2b: over the top floor the roof, a floor of its own (nothing on it yet:
 # the user; its edge stops the player unseen, walkable_bounds).
 ROOF = max(FLOORS) + 1
@@ -164,7 +176,8 @@ class FloorPlan:
 
     floor: int
     map: MapData
-    # The inside of each classroom, class 1 (left) to 6.
+    # The inside of each classroom, class 1 to 6: from the right (the east)
+    # to the left (M1c-3, the user).
     classrooms: tuple[RectData, ...]
     # Seat centres per classroom, row by row from the front.
     seats: tuple[tuple[Point, ...], ...]
@@ -174,8 +187,10 @@ class FloorPlan:
     # M1c-1: what grows and stands in the planters outside (only seen:
     # frontend3d.garden3d gives each kind its shape).
     garden: tuple[Fixture, ...] = ()
-    # M1c-2: the classrooms' doors, two a room from the left.
+    # M1c-2: the classrooms' doors, two a class: the back one, the front one.
     door_leaves: tuple[DoorLeaf, ...] = ()
+    # M1c-3: what hangs in the hallway (only seen: frontend3d.hallway3d).
+    hallway: tuple[Fixture, ...] = ()
 
     @property
     def location_id(self) -> str:
@@ -185,6 +200,11 @@ class FloorPlan:
         """Where the player starts in classroom ``class_number``."""
         row, column = PLAYER_SEAT
         return self.seats[class_number - 1][row * COLUMNS + column]
+
+
+def class_name(floor: int, class_number: int) -> str:
+    """M1c-3: what a class is called on its notice board."""
+    return f"{'一二三'[floor - 1]}年{'一二三四五六'[class_number - 1]}班"
 
 
 def floor_location(floor: int) -> str:
@@ -229,12 +249,18 @@ def _roof() -> FloorPlan:
     return FloorPlan(ROOF, data, (), (), (), below.stairwells)
 
 
+def _round(middle: float, y: int, width: int, depth: int) -> RectData:
+    """``width`` px round ``middle``, from ``y`` down."""
+    return (round(middle - width / 2), y, width, depth)
+
+
 class _Floor:
     def __init__(self, floor: int) -> None:
         self.floor = floor
         self.walls: list[RectData] = []
         self.fixtures: list[Fixture] = []
         self.door_leaves: list[DoorLeaf] = []
+        self.restroom_gaps: list[tuple[int, int]] = []  # in the hallway wall (x, width)
         self.partitions: list[RectData] = []
         self.stalls: list = []
         # Gaps in the hallway wall (x, width).
@@ -262,6 +288,10 @@ class _Floor:
             classrooms.append(room)
             seats.append(room_seats)
             x += CLASSROOM_WIDTH + WALL
+        # M1c-3: class 1 at the right end.
+        classrooms.reverse()
+        seats.reverse()
+        leaves = [leaf for room in range(5, -1, -1) for leaf in self.door_leaves[2 * room : 2 * room + 2]]
         restrooms.append(self.restroom(x, right_kind, mirrored=True))
         x += restrooms[1][2] + WALL
         stairwells.append(self.stairwell(x, outer=1))
@@ -312,8 +342,36 @@ class _Floor:
         )
         return FloorPlan(
             self.floor, data, tuple(classrooms), tuple(seats), tuple(restrooms), tuple(stairwells), garden,
-            tuple(self.door_leaves),
+            tuple(leaves),
+            self.hallway(classrooms, (left_kind, right_kind), (*stairwells, *restrooms)),
         )
+
+    def hallway(self, classrooms, kinds: tuple[str, str], ends: tuple[RectData, ...]) -> tuple[Fixture, ...]:
+        """M1c-3: the classes' signs on the wall between the front door and
+        the window beside it (the user); the restrooms' signs, a fire-hose box and
+        a notice board beside their entrances; the lamps down the middle of
+        the ceiling, two a classroom and one before each of ``ends``."""
+        wall_y = self.hallway_top
+        things = []
+        for number, (x, _, width, _) in enumerate(classrooms, 1):
+            middle = x + width - CLASSROOM_DOOR_INSET - CLASSROOM_DOOR - SIGN_INSET
+            things.append(Fixture("class_sign", _round(middle, wall_y, *SIGN), f"{self.floor}-{number}"))
+        for kind, (gap_x, gap_width), way in zip(kinds, self.restroom_gaps, (1, -1)):
+            edge = gap_x + gap_width if way > 0 else gap_x
+
+            def beside(start: int, length: int, depth: int) -> RectData:
+                return (edge + start if way > 0 else edge - start - length, wall_y, length, depth)
+
+            things += [
+                Fixture(f"{kind}_sign", _round(edge + way * RESTROOM_SIGN_AT, wall_y, *RESTROOM_SIGN)),
+                Fixture("hose_box", beside(*HOSE_BOX), "消防栓"),
+                Fixture("hallway_notices", beside(*NOTICE_BOARD), "公佈欄"),
+            ]
+        middles = [x + width * share / 4 for x, _, width, _ in classrooms for share in (1, 3)]
+        middles += [x + width / 2 for x, _, width, _ in ends]
+        lamp_y = wall_y + (HALLWAY_WIDTH - HALLWAY_LAMP[1]) // 2
+        things += [Fixture("hallway_lamp", _round(middle, lamp_y, *HALLWAY_LAMP)) for middle in sorted(middles)]
+        return tuple(things)
 
     def outside(self, width: int, starts: tuple[int, int]) -> tuple[Fixture, ...]:
         """M1c-1: past the ground floor's hallway: the walkway and the
@@ -374,6 +432,7 @@ class _Floor:
         self.stalls += room.stalls
         gap = room.entrance_rect()
         self.openings.append((gap[0], gap[2]))
+        self.restroom_gaps.append((gap[0], gap[2]))
         return (x, top, room.width, room.height)
 
     def classroom(self, x: int) -> tuple[RectData, tuple[Point, ...]]:
@@ -397,7 +456,7 @@ class _Floor:
         for hinge_x, swing in ((doors[0], 1), (doors[1] + CLASSROOM_DOOR, -1)):
             chance = Random(f"door {self.floor} {len(self.door_leaves)}")
             narrow, wide = DOOR_ANGLES
-            angle = wide if chance.random() < 0.5 else chance.randint(narrow, wide - 4)
+            angle = wide if chance.random() < DOORS_WIDE else chance.randint(narrow, wide - 4)
             leaf = DoorLeaf((hinge_x, self.bottom), swing, angle)
             self.door_leaves.append(leaf)
             self.fixtures += [Fixture("classroom_door", rect) for rect in leaf.blocks()]

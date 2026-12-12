@@ -17,12 +17,12 @@ from __future__ import annotations
 from math import cos, pi, sin
 from random import Random
 
-from panda3d.core import BitMask32, NodePath, TextNode
+from panda3d.core import NodePath
 
-from floor_plan import CEILING, CLASSROOM_DOOR, DOOR_LEAF, WALL, WINDOW_WIDTH, DoorLeaf, FloorPlan
-from frontend3d.geometry import Mesh, Rgb
-from frontend3d.lighting3d import SHADOW_CAMERA_BIT
-from frontend3d.world3d import PX_PER_M, floor_height, to_world
+from floor_plan import CEILING, CLASSROOM_DOOR, DOOR_LEAF, WALL, WINDOW_WIDTH, DoorLeaf, FloorPlan, class_name
+from frontend3d.geometry import Rgb
+from frontend3d.shapes3d import EAST, NO_SHADOW, WEST, Shapes, pale, plain, write
+from frontend3d.world3d import PX_PER_M, floor_height
 from map_data import FP_FIXTURE_HEIGHTS, Fixture, RectData
 
 # The fixtures this draws itself.
@@ -32,8 +32,6 @@ REPLACED = frozenset(
         "window_mullion", "window_transom", "door_mullion",
     }
 )
-# Not seen by the ceiling's light, or the lamps would cast shadows under them.
-NO_SHADOW = BitMask32.bit(SHADOW_CAMERA_BIT)
 
 WOOD, WOOD_EDGE = (206, 164, 106), (160, 118, 70)
 STEEL, STEEL_DARK = (158, 168, 182), (122, 132, 148)
@@ -73,7 +71,7 @@ CLASS_LAMPS = (22, 108)  # the px kept clear at the lockers', at the front
 
 
 def classroom_of(plan: FloorPlan, rect: RectData) -> int | None:
-    """Which classroom (1 to 6) a fixture is in, its own windows' too."""
+    """Which class's (1 to 6) room a fixture is in, its own windows' too."""
     x, y, width, depth = rect
     for number, (left, top, room_width, room_depth) in enumerate(plan.classrooms, 1):
         if left <= x and x + width <= left + room_width:
@@ -91,34 +89,6 @@ def build_classrooms(plan: FloorPlan) -> list[NodePath]:
     return [Classroom(plan, number).node for number in range(1, len(plan.classrooms) + 1)]
 
 
-class _Shapes(Mesh):
-    """A Mesh in the map's px, on a floor ``base`` px up."""
-
-    def __init__(self, name: str, base: float) -> None:
-        super().__init__(name)
-        self.base = base
-
-    def at(self, x: float, y: float, height: float):
-        return to_world(x, y, self.base + height)
-
-    def block(self, x: float, y: float, width: float, depth: float, low: float, high: float, color: Rgb) -> None:
-        self.box(self.at(x, y + depth, low), self.at(x + width, y, high), color)
-
-    def ink(self, x: float, y: float, width: float, depth: float, height: float, color: Rgb) -> None:
-        """A flat face up, with no sides to flicker dark from afar."""
-        self.flat(
-            [self.at(x, y + depth, height), self.at(x + width, y + depth, height),
-             self.at(x + width, y, height), self.at(x, y, height)],
-            color,
-        )
-
-    def sheet(self, corners, color: Rgb) -> None:
-        """A flat face seen from both its sides."""
-        points = [self.at(*corner) for corner in corners]
-        self.flat(points, color)
-        self.flat(points[::-1], color)
-
-
 class Classroom:
     """One classroom's look as a node (``node``): solid things, the lamps'
     tubes (unlit), the window panes (seen through) and the writing."""
@@ -130,10 +100,10 @@ class Classroom:
         base = floor_height(plan.floor)
         self.base = base
         self.random = Random(f"classroom {plan.floor} {number}")
-        self.solid = _Shapes("furniture", base)
-        self.overhead = _Shapes("lamps", base)
-        self.glow = _Shapes("tubes", base)
-        self.glass = _Shapes("panes", base)
+        self.solid = Shapes("furniture", base)
+        self.overhead = Shapes("lamps", base)
+        self.glow = Shapes("tubes", base)
+        self.glass = Shapes("panes", base)
         self.node = NodePath(f"classroom {plan.floor}-{number}")
         self.writing = self.node.attachNewNode("writing")
         windows = []
@@ -158,15 +128,15 @@ class Classroom:
         self.node.attachNewNode(self.solid.node())
         lamps = self.node.attachNewNode("overhead")
         lamps.attachNewNode(self.overhead.node())
-        _plain(lamps.attachNewNode(self.glow.node()))
+        plain(lamps.attachNewNode(self.glow.node()))
         lamps.hide(NO_SHADOW)
         panes = self.node.attachNewNode(self.glass.node())
-        _plain(panes)
+        plain(panes)
         panes.setTransparency(1)
         panes.setAlphaScale(0.16)
         panes.setDepthWrite(False)
         panes.hide(NO_SHADOW)
-        _plain(self.writing)
+        plain(self.writing)
         self.writing.flattenStrong()
 
     # --- what is in the way (floor_plan's fixtures) ---------------------------
@@ -260,7 +230,7 @@ class Classroom:
             picture = random.random() < 0.6
             if picture:
                 low = x + (1 if random.random() < 0.5 else 6.6)
-                ink(low, page + 1, 4.8, wide - 2, face, _pale(random.choice(INKS), 0.45))
+                ink(low, page + 1, 4.8, wide - 2, face, pale(random.choice(INKS), 0.45))
             for line in range(8):
                 at = x + 1.1 + 1.35 * line
                 if not (picture and low - 0.6 < at < low + 5):
@@ -494,7 +464,7 @@ class Classroom:
         # Seen from the room (looking left on the map) the board's left end
         # is at the larger y.
         left = start + NOTICE_LENGTH
-        title = f"{'一二三'[self.plan.floor - 1]}年{'一二三四五六'[self.number - 1]}班　學習園地"
+        title = f"{class_name(self.plan.floor, self.number)}　學習園地"
         self._write(title, x + 1.3, start + NOTICE_LENGTH / 2, high - 12, 9, (252, 248, 226), east=False)
 
         def paper(across: float, bottom: float, wide: float, tall: float, color: Rgb = PAPER) -> None:
@@ -527,7 +497,7 @@ class Classroom:
             for lesson in range(7):
                 cell = (wide - 8) / 5
                 block(x + 1.25, y + 2 + cell * day, 0.1, cell - 0.7, bottom + 2 + 4.3 * lesson,
-                      bottom + 5.6 + 4.3 * lesson, _pale(random.choice(INKS)))
+                      bottom + 5.6 + 4.3 * lesson, pale(random.choice(INKS)))
         block(x + 1.25, y + 2, 0.1, wide - 4, bottom + tall - 5, bottom + tall - 2.6, INKS[1])
         for column in range(5):
             for row in range(2):
@@ -538,8 +508,8 @@ class Classroom:
     def _picture(self, x: float, y: float, low: float, wide: float, tall: float) -> None:
         """A child's drawing: sky, a hill, a sun, a house."""
         block, random = self.solid.block, self.random
-        block(x, y, 0.1, wide, low, low + tall, _pale(INKS[1]))
-        block(x + 0.1, y, 0.05, wide, low, low + tall * random.uniform(0.25, 0.4), _pale(INKS[3], 0.3))
+        block(x, y, 0.1, wide, low, low + tall, pale(INKS[1]))
+        block(x + 0.1, y, 0.05, wide, low, low + tall * random.uniform(0.25, 0.4), pale(INKS[3], 0.3))
         sun = random.uniform(1, wide - 5)
         block(x + 0.1, y + sun, 0.05, 3.4, low + tall - 5, low + tall - 1.6, INKS[2])
         house, color = random.uniform(2, wide - 9), random.choice(INKS)
@@ -621,38 +591,7 @@ class Classroom:
     def _write(self, text: str, x: float, y: float, height: float, size: float, color: Rgb, east: bool) -> None:
         """``text`` centred at ``y``, its foot at ``height``, ``size`` px
         high, for whoever looks east (the map's right) or west."""
-        node = TextNode(text)
-        node.setFont(_font())
-        node.setAlign(TextNode.ACenter)
-        node.setText(text)
-        node.setTextColor(*(c / 255 for c in color), 1)
-        written = self.writing.attachNewNode(node.generate())
-        written.setPos(*to_world(x, y, self.base + height))
-        written.setScale(size / PX_PER_M)
-        written.setH(-90 if east else 90)
-
-
-def _plain(node: NodePath) -> None:
-    """Its own color, no light on it; no shader either: one made when it is
-    first seen held the game up for a tenth of a second."""
-    node.setLightOff(1)
-    node.setShaderOff(1)
-
-
-_loaded = None
-
-
-def _font():
-    global _loaded
-    if _loaded is None:
-        from frontend3d.screen2d import load_font
-
-        _loaded = load_font()
-    return _loaded
-
-
-def _pale(color: Rgb, share: float = 0.55) -> Rgb:
-    return tuple(round(c + (255 - c) * share) for c in color)
+        write(self.writing, text, self.solid.at(x, y, height), size, color, EAST if east else WEST)
 
 
 _FIXTURES = {

@@ -32,6 +32,7 @@ from floor_plan import (
 )
 from map_data import FP_FLOOR_HEIGHT, FP_PARTITION_HEIGHTS, RectData
 from frontend3d.classroom3d import build_classrooms, drawn_here
+from frontend3d.hallway3d import Hallway
 from frontend3d.garden3d import garden_mesh
 from frontend3d.scene3d import Box, box_color, fixture_heights, fixture_rises, scene_from_boxes
 from frontend3d.world3d import floor_height
@@ -237,6 +238,8 @@ def build_building(plans=None, merge: bool = True, **options):
     for plan in plans.values():
         for classroom in build_classrooms(plan):  # M1c-2
             classroom.reparentTo(scene.root)
+        if plan.hallway:  # M1c-3
+            Hallway(plan).node.reparentTo(scene.root)
         if plan.garden:  # M1c-1
             scene.root.attachNewNode(garden_mesh(plan.garden).node())
     return scene

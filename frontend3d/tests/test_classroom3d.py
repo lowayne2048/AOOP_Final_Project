@@ -114,6 +114,11 @@ def test_the_writing_is_what_it_should_be(monkeypatch) -> None:
     Classroom(PLAN, NUMBER)
     assert ("二年四班　學習園地", False) in written  # read looking back, at the left wall
     assert [t for t, east in written if east] == list("月日值日生")  # on the blackboard
+    written.clear()
+    for number in range(1, 7):  # M1c-3: class 1 in the room at the right end
+        room = Classroom(PLAN, number)
+        assert room.room[0] == max(r[0] for r in PLAN.classrooms) - 514 * (number - 1)
+    assert [t[:4] for t, _ in written if "學習園地" in t] == [f"二年{n}班" for n in "一二三四五六"]
 
 
 def _colored(mesh, *colors) -> list:
