@@ -8,6 +8,7 @@ through Direct3D 12 (``GALLIUM_DRIVER=d3d12``; found 2026-12-12: D3D12
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 # The GPU device WSL2 gives Linux (only there).
@@ -35,6 +36,20 @@ def configure(
         settings.append("window-type offscreen")
     loadPrcFileData("t1-env", "\n".join(settings))
     return notes
+
+
+def no_input_method(window) -> bool:
+    """Windows: take the input method (e.g. Bopomofo) off this window only,
+    so letters come as keys whatever language is on. True if it was done."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+
+    associate = ctypes.windll.imm32.ImmAssociateContext
+    associate.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    associate.restype = ctypes.c_void_p
+    associate(window.getWindowHandle().getIntHandle(), None)
+    return True
 
 
 def driver_info(base) -> dict[str, str]:

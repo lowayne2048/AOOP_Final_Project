@@ -20,7 +20,7 @@ from pathlib import Path
 from time import perf_counter
 
 from proto3d.app import load_pygame
-from proto3d.env import configure, driver_info
+from proto3d.env import configure, driver_info, no_input_method
 from proto3d.env_check import frame_stats
 from proto3d.input3d import InputAdapter
 
@@ -127,13 +127,15 @@ def hud_lines(manager) -> tuple[list[str], list[str], str]:
 
 class Game3D:
     def __init__(self, layout: str = "V5", seed: int | None = None, fixed: bool = False, size=(1280, 720),
-                 big_map: str | None = None) -> None:
+                 big_map: str | None = None, mouse_look: bool = False) -> None:
         self.notes = configure("Toilet Waiting Simulator 3D (T1-2)", size=size)
         from direct.gui.OnscreenText import OnscreenText
         from direct.showbase.ShowBase import ShowBase
         from panda3d.core import ClockObject, TextNode
 
         from proto3d.camera3d import setup_lens
+
+        from proto3d.mouse_look import MouseLook
 
         self.fixed = fixed
         manager = new_game(layout, seed, big_map)
@@ -145,6 +147,11 @@ class Game3D:
 
         self.lighting = Lighting(base.render)
         self.info = driver_info(base)
+        no_input_method(base.win)
+        self.mouse_look = MouseLook(base.win) if mouse_look else None
+        if self.mouse_look is not None:
+            base.accept("tab", self.mouse_look.toggle)
+            base.accept("mouse1", self.mouse_look.take)
         clock = ClockObject.getGlobalClock()
         clock.setMode(ClockObject.MLimited)
         clock.setFrameRate(FRAME_RATE)
@@ -187,12 +194,24 @@ class Game3D:
         pointer = window.getPointer(0)
         return (pointer.getX(), pointer.getY()) if pointer.getInWindow() else None
 
+    def _read_mouse(self) -> None:
+        from scenes import GameState
+
+        moved = None
+        if self.mouse_look is not None:
+            moved = self.mouse_look.move(self.frontend.manager.state is GameState.PLAYING)
+        if moved is None:
+            self.frontend.input.pointer(self._pointer())
+        else:
+            self.frontend.input.look(*moved)
+            self.frontend.input.pointer(None)
+
     def _frame(self, task):
         now = perf_counter()
         dt = now - self.previous
         self.previous = now
         self.frame_times = (self.frame_times + [dt * 1000])[-120:]
-        self.frontend.input.pointer(self._pointer())
+        self._read_mouse()
         self.frontend.step(FRAME_S if self.fixed else min(dt, MAX_DT_S))
         top, bottom, middle = hud_lines(self.frontend.manager)
         self.top.setText("\n".join(top))
@@ -200,7 +219,8 @@ class Game3D:
         self.middle.setText(middle)
         stats = frame_stats(self.frame_times)
         light = f"shadows {'on' if self.lighting.shadows else 'off'} (1), per-pixel {'on' if self.lighting.per_pixel else 'off'} (2)"
-        self.corner.setText(f"{self.info['renderer']}\nframe {stats['mean_ms']} ms (p95 {stats['p95_ms']})\n{light}")
+        mouse = f"\n{self.mouse_look.hint()}" if self.mouse_look is not None else ""
+        self.corner.setText(f"{self.info['renderer']}\nframe {stats['mean_ms']} ms (p95 {stats['p95_ms']})\n{light}{mouse}")
         return task.cont
 
     def run(self) -> None:
@@ -290,6 +310,8 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=None)
     parser.add_argument("--fixed", action="store_true", help="every frame 1/60 s")
     parser.add_argument("--map", choices=("male", "female"), help="T1-2b: the big map, at the desk on 2F")
+    parser.add_argument("--mouse-look", action="store_true",
+                        help="A0: moving the mouse turns the view, no button held (Tab frees the pointer, Esc pauses)")
     parser.add_argument("--report", choices=("stairs", "V5"), nargs="?", const="stairs",
                         help="T1-2b: frame times on a replay route (the big map's stairs by default), JSON")
     parser.add_argument("--no-shadows", action="store_true", help="T1-3: the key light casts none")
@@ -300,7 +322,7 @@ def main() -> None:
 
         print(json.dumps(report(args.report, not args.no_shadows, not args.no_per_pixel)))
         return
-    Game3D(args.layout, args.seed, args.fixed, big_map=args.map).run()
+    Game3D(args.layout, args.seed, args.fixed, big_map=args.map, mouse_look=args.mouse_look).run()
 
 
 if __name__ == "__main__":

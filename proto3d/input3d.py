@@ -33,6 +33,7 @@ NAMED = {
 for _number in range(1, 13):
     NAMED[f"f{_number}"] = getattr(pygame, f"K_F{_number}")
 MOUSE_LEFT = "mouse1"
+LOOK_PIECE_PX = 100  # under scenes.FP_DRAG_MAX_REL_PX
 
 
 def pygame_key(name: str) -> int | None:
@@ -92,6 +93,18 @@ class InputAdapter:
                 pos = (round(position[0]), round(position[1]))
                 self._events.append(pygame.event.Event(pygame.MOUSEMOTION, pos=pos, rel=rel, buttons=buttons))
         self._pointer = position
+
+    def look(self, dx: float, dy: float) -> None:
+        """A0: the mouse moved this far with the pointer hidden: the game
+        turns as for a drag, in pieces it does not take for a glitch."""
+        dx, dy = round(dx), round(dy)
+        pieces = -(-max(abs(dx), abs(dy)) // LOOK_PIECE_PX)
+        done = (0, 0)
+        for piece in range(1, pieces + 1):
+            upto = (round(dx * piece / pieces), round(dy * piece / pieces))
+            rel = (upto[0] - done[0], upto[1] - done[1])
+            done = upto
+            self._events.append(pygame.event.Event(pygame.MOUSEMOTION, pos=(0, 0), rel=rel, buttons=(1, 0, 0)))
 
     def held(self) -> HeldKeys:
         keys = {pygame_key(name) for name in self._held}
