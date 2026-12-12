@@ -8,9 +8,9 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
 from floor_plan import FLOORS, MAP_FLOORS, ROOF, floor_plan  # noqa: E402
 from map_data import FP_FIXTURE_HEIGHTS, FP_FLOOR_HEIGHT, FP_PARTITION_HEIGHTS, FP_RISER  # noqa: E402
-from proto3d import building3d  # noqa: E402
-from proto3d.building3d import PYGAME_ONLY, SHARED, cropped, left_staircase, stair_boxes  # noqa: E402
-from proto3d.world3d import floor_height  # noqa: E402
+from frontend3d import building3d  # noqa: E402
+from frontend3d.building3d import PYGAME_ONLY, SHARED, cropped, left_staircase, stair_boxes  # noqa: E402
+from frontend3d.world3d import floor_height  # noqa: E402
 
 CEILING = floor_plan(2).map.ceiling_height
 SLAB = FP_FLOOR_HEIGHT - CEILING
@@ -130,7 +130,7 @@ def test_only_what_is_there_is_built() -> None:
 
 @pytest.fixture(scope="module")
 def camera():
-    from proto3d.tests.tagshot import TagCamera
+    from frontend3d.tests.tagshot import TagCamera
 
     tag_camera = TagCamera()
     yield tag_camera
@@ -194,7 +194,7 @@ def test_the_floor_below_is_seen_down_through_the_opening(camera) -> None:
 
 
 def test_the_whole_building_has_every_floor_with_both_staircases_open() -> None:
-    from proto3d.building3d import GROUND, building_boxes, stairwell_openings
+    from frontend3d.building3d import GROUND, building_boxes, stairwell_openings
 
     boxes = building_boxes()
     plan = floor_plan(min(FLOORS))

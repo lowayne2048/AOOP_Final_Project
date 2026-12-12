@@ -11,7 +11,7 @@ on, to compare.
 
 from __future__ import annotations
 
-from proto3d.world3d import PX_PER_M
+from frontend3d.world3d import PX_PER_M
 
 AMBIENT = (0.42, 0.42, 0.44, 1)
 FILL = (0.32, 0.32, 0.30, 1)

@@ -1,7 +1,7 @@
 """T1-4: the same frames drawn by the game's Pygame first person and by
 Panda3D, timed (docs/T1_PANDA3D_PLAN.md, docs/T1_RESULTS.md).
 
-    .venv3d/bin/python -m proto3d.compare OUT.json [--repeats 3]   # everything, in windows
+    .venv/bin/python -m frontend3d.compare OUT.json [--repeats 3]   # everything, in windows
     ... --one pygame320 --scene people                             # one run, as JSON
     ... --shots OUT_DIR                                            # the same view of 30 people
 
@@ -26,11 +26,11 @@ import sys
 from pathlib import Path
 from time import perf_counter
 
-from proto3d import replay
-from proto3d.env_check import frame_stats
+from frontend3d import replay
+from frontend3d.env_check import frame_stats
 
 ROOT = Path(__file__).resolve().parent.parent
-PYTHONS = {"pygame": ROOT / ".venv/bin/python", "panda": ROOT / ".venv3d/bin/python"}
+PYTHONS = {"pygame": ROOT / ".venv/bin/python", "panda": ROOT / ".venv/bin/python"}
 SETUPS = ("pygame320", "pygame640", "panda", "panda-plain")
 SCENES = ("V5", "stairs", "people")
 SIZE = (1280, 720)
@@ -149,7 +149,7 @@ def run_pygame(setup: str, scene: str) -> dict:
 
 def run_panda(setup: str, scene: str) -> dict:
     lit = setup == "panda"
-    from proto3d.game3d import report
+    from frontend3d.game3d import report
 
     if scene != "people":
         return report(scene, shadows=lit, per_pixel=lit, size=SIZE, seconds_per_spot=0.0)
@@ -167,14 +167,14 @@ def run_panda(setup: str, scene: str) -> dict:
 
 
 def _panda_people(lit: bool, offscreen: bool = False):
-    from proto3d.env import configure, driver_info
+    from frontend3d.env import configure, driver_info
 
     configure("T1-4 people", size=SIZE, offscreen=offscreen)
     from direct.showbase.ShowBase import ShowBase
 
-    from proto3d.camera3d import setup_lens
-    from proto3d.game3d import Frontend, use_sky
-    from proto3d.lighting3d import Lighting
+    from frontend3d.camera3d import setup_lens
+    from frontend3d.game3d import Frontend, use_sky
+    from frontend3d.lighting3d import Lighting
 
     manager = replay.start_route("V5")
     base = ShowBase()
@@ -217,7 +217,7 @@ def run_all(out: Path, repeats: int) -> None:
             for setup in SETUPS:  # in turn, so a busy moment does not hit one setup only
                 python = PYTHONS[setup.rstrip("0123456789").split("-")[0]]
                 done = subprocess.run(
-                    [str(python), "-m", "proto3d.compare", "--one", setup, "--scene", scene],
+                    [str(python), "-m", "frontend3d.compare", "--one", setup, "--scene", scene],
                     cwd=ROOT, capture_output=True, text=True, timeout=180,
                 )
                 if done.returncode != 0:

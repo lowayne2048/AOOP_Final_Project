@@ -21,5 +21,5 @@ cat > "$staging/DO_NOT_EDIT_HERE.txt" <<NOTE
 再執行 tools/sync_windows.sh 覆蓋過來；這裡的改動會全部消失。
 版本：$(git rev-parse --short HEAD)$(git diff --quiet HEAD && [ -z "$(git ls-files -o --exclude-standard)" ] || echo "，含未提交的改動")
 NOTE
-rsync -rt --delete --exclude=__pycache__ --exclude=proto3d_shots "$staging/" "$target/"
+rsync -rt --delete --exclude=__pycache__ --exclude=frontend3d_shots "$staging/" "$target/"
 echo "synced $(git rev-parse --short HEAD) to C:\\AOOP3D\\code"

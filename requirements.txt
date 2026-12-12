@@ -1,0 +1,5 @@
+# The game (pygame as a library, Panda3D for the first person) and its tests.
+panda3d==1.10.16
+pygame==2.6.1
+pytest==9.2.0
+pytest-xdist==3.8.0

@@ -7,8 +7,8 @@ import pytest
 from panda3d.core import NodePath, PerspectiveLens, Point2, Point3, Vec3
 
 from map_data import FP_FLOOR_HEIGHT
-from proto3d import world3d
-from proto3d.camera3d import place_camera, setup_lens
+from frontend3d import world3d
+from frontend3d.camera3d import place_camera, setup_lens
 
 
 def _close(a, b, tolerance=1e-4) -> bool:

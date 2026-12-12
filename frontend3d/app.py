@@ -1,12 +1,12 @@
 """T1-1: a map in 3D with a free camera (no game yet: T1-2).
 
-    .venv3d/bin/python -m proto3d.app --layout V5
-    .venv3d/bin/python -m proto3d.app --layout V5 --report   # frame times, JSON
-    .venv3d/bin/python -m proto3d.app --stairs            # T1-1b: the staircase, 1F to the roof
-    .venv3d/bin/python -m proto3d.app --stairs --report
+    .venv/bin/python -m frontend3d.app --layout V5
+    .venv/bin/python -m frontend3d.app --layout V5 --report   # frame times, JSON
+    .venv/bin/python -m frontend3d.app --stairs            # T1-1b: the staircase, 1F to the roof
+    .venv/bin/python -m frontend3d.app --stairs --report
 
 WASD move, Shift faster, Space / Ctrl up and down, left-drag or arrows to
-look, F12 a screenshot (proto3d_shots/), Esc quits.
+look, F12 a screenshot (frontend3d_shots/), Esc quits.
 """
 
 from __future__ import annotations
@@ -18,15 +18,15 @@ import os
 from pathlib import Path
 from time import perf_counter
 
-from proto3d.env import configure, driver_info
-from proto3d.env_check import frame_stats
+from frontend3d.env import configure, driver_info
+from frontend3d.env_check import frame_stats
 
 WALK_PX_S = 140.0  # the prototype's walk (layout_prototypes)
 FAST = 3.0
 CLIMB_PX_S = 100.0
 TURN_DEG_S = 90.0
 DRAG_DEG_PX = 0.25
-SHOTS = Path("proto3d_shots")
+SHOTS = Path("frontend3d_shots")
 SPOT_S = 2.0  # --report: seconds at each spot
 SWEEP_DEG = 15.0  # --stairs --report: turning either way at each view
 
@@ -36,7 +36,7 @@ def stair_views() -> dict[str, tuple[float, float, float, float, float]]:
     floor, yaw, pitch; its timing script), from the left staircase's
     measures; the last one, along the hallway, as far as is built."""
     from floor_plan import WALL
-    from proto3d.building3d import left_staircase
+    from frontend3d.building3d import left_staircase
 
     s = left_staircase()
     _, flights_bottom = s.flights
@@ -99,21 +99,21 @@ class FreeView:
         from direct.showbase.ShowBase import ShowBase
 
         from map_data import FP_EYE_HEIGHT
-        from proto3d.camera3d import place_camera, setup_lens
+        from frontend3d.camera3d import place_camera, setup_lens
 
         self.place_camera = place_camera
         self.stairs = layout_name is None
         if self.stairs:
             load_pygame()
-            from proto3d.building3d import SKY_COLOR, build_stairs
-            from proto3d.world3d import floor_height
+            from frontend3d.building3d import SKY_COLOR, build_stairs
+            from frontend3d.world3d import floor_height
 
             self.scene = build_stairs()
             x, y, eye, yaw, _ = stair_views()["hall"]
             self.x, self.y, self.eye = x, y, floor_height(2) + eye
             self.yaw, self.pitch = yaw, 0.0
         else:
-            from proto3d.scene3d import build_scene
+            from frontend3d.scene3d import build_scene
 
             self.manager = manager = load_game(layout_name)
             scene = manager.current_scene
@@ -147,7 +147,7 @@ class FreeView:
         self.place()
 
     def _resize(self, window) -> None:
-        from proto3d.camera3d import setup_lens
+        from frontend3d.camera3d import setup_lens
 
         props = window.getProperties()
         if props.getYSize() > 0:
@@ -220,7 +220,7 @@ class FreeView:
             t = previous - start
             if self.stairs:
                 x, y, eye, yaw, pitch = views[int(t / SPOT_S) % len(views)]
-                from proto3d.world3d import floor_height
+                from frontend3d.world3d import floor_height
 
                 self.x, self.y, self.eye = x, y, floor_height(2) + eye
                 self.yaw = yaw + SWEEP_DEG * math.sin(t * 2)

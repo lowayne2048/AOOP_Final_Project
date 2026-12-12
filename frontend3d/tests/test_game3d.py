@@ -13,13 +13,12 @@ os.environ.setdefault("SDL_NO_SIGNAL_HANDLERS", "1")
 import pygame  # noqa: E402
 from panda3d.core import NodePath  # noqa: E402
 
-from proto3d import replay  # noqa: E402
-from proto3d.game3d import Frontend, hud_lines, new_game  # noqa: E402
-from proto3d.input3d import InputAdapter  # noqa: E402
-from proto3d.world3d import heading, panel_placement, to_world  # noqa: E402
+from frontend3d import replay  # noqa: E402
+from frontend3d.game3d import Frontend, hud_lines, new_game  # noqa: E402
+from frontend3d.input3d import InputAdapter  # noqa: E402
+from frontend3d.world3d import heading, panel_placement, to_world  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-GAME_PYTHON = ROOT / ".venv" / "bin" / "python"
 
 
 def _close(a, b, tolerance=1e-4) -> bool:
@@ -134,7 +133,7 @@ def test_each_npc_in_sight_is_a_person_on_its_body() -> None:
     """T1-3 (was a column, T1-2a): a person on the middle of the NPC's body,
     its shoulders along the body's shoulders (the way it lies in the game),
     as tall as people3d says; the rest hidden."""
-    from proto3d.people3d import HEIGHT_M
+    from frontend3d.people3d import HEIGHT_M
 
     frontend = _frontend()
     seen, settled = set(), 0
@@ -188,10 +187,9 @@ def _json(command: list[str]) -> dict:
     return json.loads(done.stdout.strip().splitlines()[-1])
 
 
-@pytest.mark.skipif(not GAME_PYTHON.exists(), reason="needs the game's .venv")
 def test_the_replay_is_the_same_in_the_game_loop_and_in_3d() -> None:
-    game = _json([str(GAME_PYTHON), "-m", "proto3d.replay"])
-    drawn = _json([sys.executable, "-m", "proto3d.replay", "--panda", "--offscreen"])
+    game = _json([sys.executable, "-m", "frontend3d.replay"])
+    drawn = _json([sys.executable, "-m", "frontend3d.replay", "--panda", "--offscreen"])
     assert drawn["digest"] == game["digest"]
     assert game["frames"] == replay.frame_count()
     # And it did what it was for.
@@ -230,7 +228,7 @@ def _play_route(frontend, until_frame: int, each=None) -> None:
 
 def test_on_the_big_map_the_camera_climbs_the_stairs_through_the_floors() -> None:
     from map_data import FP_EYE_HEIGHT
-    from proto3d.world3d import floor_height
+    from frontend3d.world3d import floor_height
 
     frontend = _map_frontend()
     built = frontend.view.scene
@@ -256,7 +254,7 @@ def test_on_the_big_map_the_camera_climbs_the_stairs_through_the_floors() -> Non
 
 
 def test_every_floors_stall_doors_stand_on_that_floor_and_swing() -> None:
-    from proto3d.world3d import floor_height
+    from frontend3d.world3d import floor_height
 
     frontend = _map_frontend()
     doors = frontend.view.scene.doors
@@ -285,9 +283,8 @@ def _segment_end(script, segment: int) -> int:
     return sum(count for count, _, _ in script[: segment + 1])
 
 
-@pytest.mark.skipif(not GAME_PYTHON.exists(), reason="needs the game's .venv")
 def test_the_stairs_replay_is_the_same_in_the_game_loop_and_in_3d() -> None:
-    game = _json([str(GAME_PYTHON), "-m", "proto3d.replay", "--route", "stairs"])
-    drawn = _json([sys.executable, "-m", "proto3d.replay", "--route", "stairs", "--panda", "--offscreen"])
+    game = _json([sys.executable, "-m", "frontend3d.replay", "--route", "stairs"])
+    drawn = _json([sys.executable, "-m", "frontend3d.replay", "--route", "stairs", "--panda", "--offscreen"])
     assert drawn["digest"] == game["digest"]
     assert game["floors"] == [1, 2, 3] and game["heights"] == [0.0, 360] and game["last_floor"] == 1

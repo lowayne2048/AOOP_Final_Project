@@ -11,12 +11,12 @@ every floor's doors (T1-2b).
 
 from __future__ import annotations
 
-from proto3d.building3d import build_building
-from proto3d.camera3d import place_camera
-from proto3d.geometry import disc_node
-from proto3d.people3d import Facing, build_person, person_heading
-from proto3d.scene3d import DoorView, build_scene
-from proto3d.world3d import PX_PER_M, floor_height, to_world
+from frontend3d.building3d import build_building
+from frontend3d.camera3d import place_camera
+from frontend3d.geometry import disc_node
+from frontend3d.people3d import Facing, build_person, person_heading
+from frontend3d.scene3d import DoorView, build_scene
+from frontend3d.world3d import PX_PER_M, floor_height, to_world
 
 SPOT_COLOR = (1.0, 1.0, 1.0, 0.55)  # map_renderer.draw_player_spot: glowing white
 SPOT_GLOW = (1.0, 1.0, 1.0, 0.2)

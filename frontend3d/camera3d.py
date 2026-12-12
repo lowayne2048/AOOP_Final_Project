@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from fp_camera import DEFAULT_FOV_DEG, DEFAULT_HORIZON
-from proto3d.world3d import heading, pitch, to_world
+from frontend3d.world3d import heading, pitch, to_world
 
 NEAR_M = 0.05
 FAR_M = 300.0

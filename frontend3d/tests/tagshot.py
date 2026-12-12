@@ -11,8 +11,8 @@ BACKGROUND = (0, 0, 0)
 
 class TagCamera:
     def __init__(self) -> None:
-        from proto3d.app import load_pygame
-        from proto3d.env import configure
+        from frontend3d.app import load_pygame
+        from frontend3d.env import configure
 
         load_pygame()
         configure("T1-1b tags", size=SIZE, offscreen=True)
@@ -27,7 +27,7 @@ class TagCamera:
             WindowProperties,
         )
 
-        from proto3d.camera3d import setup_lens
+        from frontend3d.camera3d import setup_lens
 
         self.engine = GraphicsEngine.getGlobalPtr()
         pipe = GraphicsPipeSelection.getGlobalPtr().makeDefaultPipe()
@@ -47,7 +47,7 @@ class TagCamera:
 
     def show(self, boxes, tag_of, colors: dict[str, tuple[int, int, int]]) -> None:
         """Every box colored by its tag (``tag_of(box)``; None: gray)."""
-        from proto3d.scene3d import scene_from_boxes
+        from frontend3d.scene3d import scene_from_boxes
 
         if self.scene is not None:
             self.scene.root.removeNode()
@@ -71,7 +71,7 @@ class TagCamera:
         ground floor's floor."""
         from panda3d.core import PNMImage
 
-        from proto3d.camera3d import place_camera
+        from frontend3d.camera3d import place_camera
 
         place_camera(self.camera, x, y, eye, yaw, pitch)
         self.engine.renderFrame()

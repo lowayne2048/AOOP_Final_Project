@@ -1,8 +1,8 @@
 """T1-1: the same views drawn by the Pygame first-person renderer (left)
 and by Panda3D (right), side by side, to check the 3D scene against it.
 
-    .venv3d/bin/python -m proto3d.compare_shots OUT_DIR [--layout V5]
-    .venv3d/bin/python -m proto3d.compare_shots OUT_DIR --stairs   # T1-1b, 2F's map
+    .venv/bin/python -m frontend3d.compare_shots OUT_DIR [--layout V5]
+    .venv/bin/python -m frontend3d.compare_shots OUT_DIR --stairs   # T1-1b, 2F's map
 
 Looking up or down, Pygame moves the horizon (the walls stay upright)
 where Panda3D tilts the camera: those views differ in shape.
@@ -35,8 +35,8 @@ def main() -> None:
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
-    from proto3d.app import add_lights, load_game, load_pygame, stair_views
-    from proto3d.env import configure
+    from frontend3d.app import add_lights, load_game, load_pygame, stair_views
+    from frontend3d.env import configure
 
     if args.stairs:
         load_pygame()
@@ -59,14 +59,14 @@ def main() -> None:
     from fp_camera import FirstPersonCamera
     from fp_renderer import FirstPersonRenderer
     from map_data import FP_EYE_HEIGHT
-    from proto3d.camera3d import place_camera, setup_lens
-    from proto3d.scene3d import build_scene
-    from proto3d.world3d import floor_height
+    from frontend3d.camera3d import place_camera, setup_lens
+    from frontend3d.scene3d import build_scene
+    from frontend3d.world3d import floor_height
 
     base = ShowBase()
     setup_lens(base.camLens, SIZE[0] / SIZE[1])
     if args.stairs:
-        from proto3d.building3d import SKY_COLOR, build_stairs
+        from frontend3d.building3d import SKY_COLOR, build_stairs
 
         build_stairs().root.reparentTo(base.render)
         base.setBackgroundColor(*(c / 255 for c in SKY_COLOR), 1)

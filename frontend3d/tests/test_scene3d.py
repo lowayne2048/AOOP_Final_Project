@@ -8,9 +8,9 @@ from panda3d.core import NodePath, Point3
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
 from map_data import FP_CEILING_HEIGHT, FP_FIXTURE_HEIGHTS, FP_PARTITION_HEIGHTS  # noqa: E402
-from proto3d.app import load_game  # noqa: E402
-from proto3d.scene3d import UNLIT, build_scene  # noqa: E402
-from proto3d.world3d import box_corners, to_world  # noqa: E402
+from frontend3d.app import load_game  # noqa: E402
+from frontend3d.scene3d import UNLIT, build_scene  # noqa: E402
+from frontend3d.world3d import box_corners, to_world  # noqa: E402
 
 
 @pytest.fixture(scope="module")

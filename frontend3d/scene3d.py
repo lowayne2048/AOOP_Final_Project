@@ -17,8 +17,8 @@ from panda3d.core import NodePath
 
 import fp_renderer
 from map_data import FP_CEILING_HEIGHT, FP_FIXTURE_HEIGHTS, FP_PARTITION_HEIGHTS, MapData, RectData
-from proto3d.geometry import box_node
-from proto3d.world3d import PX_PER_M, box_corners, panel_placement
+from frontend3d.geometry import box_node
+from frontend3d.world3d import PX_PER_M, box_corners, panel_placement
 from render_geometry import _exit_face
 
 # Drawing tricks of the Pygame renderer with no thing behind them.

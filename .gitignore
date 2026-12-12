@@ -3,4 +3,4 @@ __pycache__/
 *.pyc
 .vscode/
 .venv3d/
-proto3d_shots/
+frontend3d_shots/

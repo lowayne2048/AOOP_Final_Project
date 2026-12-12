@@ -1,8 +1,8 @@
 """T1-0: does Panda3D work here? The OpenGL driver (hardware or software),
 frame times over 1000 boxes, and the keyboard, mouse and window events.
 
-    .venv3d/bin/python -m proto3d.env_check            # window; Esc closes it
-    .venv3d/bin/python -m proto3d.env_check --report   # measure, print JSON, quit
+    .venv/bin/python -m frontend3d.env_check            # window; Esc closes it
+    .venv/bin/python -m frontend3d.env_check --report   # measure, print JSON, quit
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import math
 from statistics import mean
 from time import perf_counter
 
-from proto3d.env import configure, driver_info, is_software
+from frontend3d.env import configure, driver_info, is_software
 
 GRID = 10  # 10 x 10 x 10 boxes
 SPACING = 3.0
@@ -42,7 +42,7 @@ def frame_stats(times_ms: list[float]) -> dict[str, float]:
 def build_scene(base, flatten: bool):
     from panda3d.core import AmbientLight, DirectionalLight, NodePath
 
-    from proto3d.geometry import box_node
+    from frontend3d.geometry import box_node
 
     root = base.render.attachNewNode("boxes")
     for i in range(GRID):

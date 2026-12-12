@@ -22,8 +22,8 @@ from dataclasses import dataclass
 
 from floor_plan import FLIGHT, FLOORS, LANDING, MAP_FLOORS, STAIR_WALL, WALL, FloorPlan, floor_plan
 from map_data import FP_FLOOR_HEIGHT, FP_PARTITION_HEIGHTS, RectData
-from proto3d.scene3d import Box, box_color, fixture_heights, scene_from_boxes
-from proto3d.world3d import floor_height
+from frontend3d.scene3d import Box, box_color, fixture_heights, scene_from_boxes
+from frontend3d.world3d import floor_height
 
 # What the Pygame renderer draws in place of what it cannot (fp_renderer):
 # the floor's and the ceiling's edges, the other floors' slab fronts and

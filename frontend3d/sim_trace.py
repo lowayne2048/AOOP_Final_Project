@@ -3,8 +3,8 @@ process as without it. V5 with NPCs (seed 7), a fixed input script, fixed
 1/60 s frames; every frame's state (player, NPCs and their trip phases,
 stalls, doors, lines) goes into a digest.
 
-    .venv/bin/python -m proto3d.sim_trace            # the game's own environment
-    .venv3d/bin/python -m proto3d.sim_trace --panda  # with a Panda3D window drawing each frame
+    .venv/bin/python -m frontend3d.sim_trace            # the game's own environment
+    .venv/bin/python -m frontend3d.sim_trace --panda  # with a Panda3D window drawing each frame
 """
 
 from __future__ import annotations
@@ -76,7 +76,7 @@ def run(frames: int = FRAMES, panda: bool = False, offscreen: bool = False) -> d
     pygame.init()
     base = None
     if panda:
-        from proto3d.env import configure, driver_info
+        from frontend3d.env import configure, driver_info
 
         configure("T1-0 sim trace", size=(640, 360), offscreen=offscreen)
         from direct.showbase.ShowBase import ShowBase

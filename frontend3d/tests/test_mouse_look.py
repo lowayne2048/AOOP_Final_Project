@@ -1,4 +1,4 @@
-"""A0: turning the view by moving the mouse (proto3d/mouse_look.py)."""
+"""A0: turning the view by moving the mouse (frontend3d/mouse_look.py)."""
 
 from __future__ import annotations
 
@@ -6,8 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from proto3d.input3d import InputAdapter
-from proto3d.mouse_look import PATIENCE, MouseLook
+from frontend3d.input3d import InputAdapter
+from frontend3d.mouse_look import PATIENCE, MouseLook
 
 
 class Window:
@@ -73,7 +73,7 @@ def test_tab_frees_the_pointer_while_playing_and_a_click_takes_it_back() -> None
 def test_the_input_method_is_taken_off_the_window_on_windows_only(monkeypatch) -> None:
     import ctypes
 
-    from proto3d import env
+    from frontend3d import env
 
     calls = []
 
@@ -100,7 +100,7 @@ def test_where_the_pointer_cannot_be_moved_dragging_is_left(start) -> None:
 
 @pytest.mark.parametrize("dx, dy", [(8, -3), (-640, 41)])
 def test_the_game_turns_by_the_whole_move(dx, dy) -> None:
-    from proto3d import replay
+    from frontend3d import replay
     from scenes import FP_DRAG_DEG_PER_PX
 
     manager = replay.start_route("V5")

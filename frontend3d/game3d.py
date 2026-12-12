@@ -1,9 +1,9 @@
 """T1-2a: the game in Panda3D: its own simulation (SceneManager), drawn in 3D.
 
-    .venv3d/bin/python -m proto3d.game3d                 # V5, as main.py --layout V5
-    .venv3d/bin/python -m proto3d.game3d --seed 7 --fixed
-    .venv3d/bin/python -m proto3d.game3d --map male      # T1-2b: the big map, as main.py --map
-    .venv3d/bin/python -m proto3d.game3d --report [V5] [--no-shadows] [--no-per-pixel]  # frame times, JSON
+    .venv/bin/python -m frontend3d.game3d                 # V5, as main.py --layout V5
+    .venv/bin/python -m frontend3d.game3d --seed 7 --fixed
+    .venv/bin/python -m frontend3d.game3d --map male      # T1-2b: the big map, as main.py --map
+    .venv/bin/python -m frontend3d.game3d --report [V5] [--no-shadows] [--no-per-pixel]  # frame times, JSON
 
 Each frame as game.py's: the frame's events to SceneManager.handle_event,
 then turn_view and update with the held keys; render() is never called, the
@@ -19,15 +19,15 @@ import argparse
 from pathlib import Path
 from time import perf_counter
 
-from proto3d.app import load_pygame
-from proto3d.env import configure, driver_info, no_input_method
-from proto3d.env_check import frame_stats
-from proto3d.input3d import InputAdapter
+from frontend3d.app import load_pygame
+from frontend3d.env import configure, driver_info, no_input_method
+from frontend3d.env_check import frame_stats
+from frontend3d.input3d import InputAdapter
 
 FRAME_S = 1 / 60
 MAX_DT_S = 0.1  # a longer frame (the window dragged) counts as this
 FRAME_RATE = 60  # as game.py's clock.tick(60)
-SHOTS = Path("proto3d_shots")
+SHOTS = Path("frontend3d_shots")
 
 
 def new_game(layout: str | None = "V5", seed: int | None = None, big_map: str | None = None):
@@ -56,7 +56,7 @@ def new_game(layout: str | None = "V5", seed: int | None = None, big_map: str | 
 
 def use_sky(base) -> None:
     """The sky as the view's background (out of the windows, over the roof)."""
-    from proto3d.building3d import SKY_COLOR
+    from frontend3d.building3d import SKY_COLOR
 
     base.setBackgroundColor(*(c / 255 for c in SKY_COLOR), 1)
 
@@ -67,7 +67,7 @@ class Frontend:
     def __init__(self, manager, render, camera, lighting=None) -> None:
         """``lighting``: a lighting3d.Lighting to keep over the player (None:
         no lights, as in tests with no window)."""
-        from proto3d.view3d import View3D
+        from frontend3d.view3d import View3D
 
         self.manager = manager
         self.input = InputAdapter()
@@ -133,9 +133,9 @@ class Game3D:
         from direct.showbase.ShowBase import ShowBase
         from panda3d.core import ClockObject, TextNode
 
-        from proto3d.camera3d import setup_lens
+        from frontend3d.camera3d import setup_lens
 
-        from proto3d.mouse_look import MouseLook
+        from frontend3d.mouse_look import MouseLook
 
         self.fixed = fixed
         manager = new_game(layout, seed, big_map)
@@ -143,7 +143,7 @@ class Game3D:
         base.disableMouse()
         use_sky(base)
         setup_lens(base.camLens, size[0] / size[1])
-        from proto3d.lighting3d import Lighting
+        from frontend3d.lighting3d import Lighting
 
         self.lighting = Lighting(base.render)
         self.info = driver_info(base)
@@ -179,7 +179,7 @@ class Game3D:
         self.previous = perf_counter()
 
     def _resize(self, window) -> None:
-        from proto3d.camera3d import setup_lens
+        from frontend3d.camera3d import setup_lens
 
         props = window.getProperties()
         if props.getYSize() > 0:
@@ -245,10 +245,10 @@ def report(route: str = "stairs", shadows: bool = True, per_pixel: bool = True, 
     from direct.showbase.ShowBase import ShowBase
 
     from map_data import FP_EYE_HEIGHT
-    from proto3d import replay
-    from proto3d.camera3d import place_camera, setup_lens
-    from proto3d.lighting3d import Lighting
-    from proto3d.world3d import floor_height
+    from frontend3d import replay
+    from frontend3d.camera3d import place_camera, setup_lens
+    from frontend3d.lighting3d import Lighting
+    from frontend3d.world3d import floor_height
 
     manager = replay.start_route(route)
     base = ShowBase()

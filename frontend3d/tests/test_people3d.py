@@ -11,9 +11,9 @@ os.environ.setdefault("SDL_NO_SIGNAL_HANDLERS", "1")
 
 from pygame import Vector2  # noqa: E402
 
-from proto3d import people3d  # noqa: E402
-from proto3d.people3d import HEIGHT_M, TURN_DEG_S, Facing, build_person, person_heading, snap_to_body  # noqa: E402
-from proto3d.world3d import PX_PER_M, to_world  # noqa: E402
+from frontend3d import people3d  # noqa: E402
+from frontend3d.people3d import HEIGHT_M, TURN_DEG_S, Facing, build_person, person_heading, snap_to_body  # noqa: E402
+from frontend3d.world3d import PX_PER_M, to_world  # noqa: E402
 
 
 def _npc(across: bool | None):
@@ -120,8 +120,8 @@ def test_a_person_is_as_wide_and_deep_as_its_body_and_stands_on_the_floor(gender
 def _frontend():
     from panda3d.core import NodePath
 
-    from proto3d import replay
-    from proto3d.game3d import Frontend, new_game
+    from frontend3d import replay
+    from frontend3d.game3d import Frontend, new_game
 
     frontend = Frontend(new_game(replay.LAYOUT, replay.SEED), NodePath("render"), NodePath("camera"))
     frontend.input.pointer(replay.POINTER_START)
@@ -130,7 +130,7 @@ def _frontend():
 
 
 def _play(frontend, until_frame: int) -> None:
-    from proto3d import replay
+    from frontend3d import replay
 
     for index, (pressed, released, pointer) in enumerate(replay.frames()):
         if index >= until_frame:
@@ -200,7 +200,7 @@ def test_the_circles_glow_where_the_game_says_the_player_may_line_up() -> None:
 
 
 def view3d_lift() -> float:
-    from proto3d.view3d import SPOT_LIFT_PX
+    from frontend3d.view3d import SPOT_LIFT_PX
 
     return SPOT_LIFT_PX
 
@@ -214,7 +214,7 @@ def _close(a, b, tolerance=1e-4) -> bool:
 
 @pytest.fixture(scope="module")
 def camera():
-    from proto3d.tests.tagshot import TagCamera
+    from frontend3d.tests.tagshot import TagCamera
 
     camera = TagCamera()
     yield camera
@@ -223,8 +223,8 @@ def camera():
 
 def test_a_closed_stall_door_hides_whoever_is_inside_and_an_open_one_shows_them(camera) -> None:
     from map_data import FP_EYE_HEIGHT
-    from proto3d.game3d import new_game
-    from proto3d.scene3d import build_scene
+    from frontend3d.game3d import new_game
+    from frontend3d.scene3d import build_scene
 
     manager = new_game("V5", 7)
     scene = manager.current_scene
@@ -250,7 +250,7 @@ def test_a_closed_stall_door_hides_whoever_is_inside_and_an_open_one_shows_them(
 def _pixel(camera, point) -> tuple[int, int]:
     from panda3d.core import Point2, Point3
 
-    from proto3d.tests.tagshot import SIZE
+    from frontend3d.tests.tagshot import SIZE
 
     film = Point2()
     local = camera.camera.getRelativePoint(camera.render, Point3(*point))
@@ -277,8 +277,8 @@ def lit(camera):
     the floor above, lit as in the game."""
     from panda3d.core import NodePath
 
-    from proto3d.geometry import box_node
-    from proto3d.lighting3d import Lighting
+    from frontend3d.geometry import box_node
+    from frontend3d.lighting3d import Lighting
 
     root = NodePath("lit")
     gray = (0.7, 0.7, 0.7, 1)

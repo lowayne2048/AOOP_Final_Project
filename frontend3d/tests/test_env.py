@@ -8,15 +8,14 @@ from pathlib import Path
 
 import pytest
 
-from proto3d.env import WSL_GPU
+from frontend3d.env import WSL_GPU
 
 ROOT = Path(__file__).resolve().parents[2]
-GAME_PYTHON = ROOT / ".venv" / "bin" / "python"
 
 
 def _json(command: list[str]) -> dict:
     # Each in a process of its own: Panda3D has one ShowBase per process.
-    # Not handed this process's GALLIUM_DRIVER (set by proto3d.env.configure
+    # Not handed this process's GALLIUM_DRIVER (set by frontend3d.env.configure
     # for another test's renders, T1-1b): each sets its own.
     env = {key: value for key, value in os.environ.items() if key != "GALLIUM_DRIVER"}
     done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=120, env=env)
@@ -28,7 +27,7 @@ def test_box_faces_point_outward() -> None:
     # Counter-clockwise seen from outside (Panda3D's front faces), normals out.
     from panda3d.core import GeomVertexReader, LVector3
 
-    from proto3d.geometry import box_node
+    from frontend3d.geometry import box_node
 
     node = box_node("box", (1, 2, 3), (2, 4, 7), (1, 1, 1, 1))
     geom = node.getGeom(0)
@@ -50,19 +49,18 @@ def test_box_faces_point_outward() -> None:
 
 @pytest.mark.skipif(not WSL_GPU.exists(), reason="WSL only")
 def test_under_wsl_the_gpu_draws_not_llvmpipe() -> None:
-    # Mesa under WSLg picks llvmpipe unless told (proto3d.env.configure).
-    report = _json([sys.executable, "-m", "proto3d.env_check", "--report", "--offscreen", "--seconds", "0.3"])
+    # Mesa under WSLg picks llvmpipe unless told (frontend3d.env.configure).
+    report = _json([sys.executable, "-m", "frontend3d.env_check", "--report", "--offscreen", "--seconds", "0.3"])
     assert "WSL: GALLIUM_DRIVER=d3d12" in report["notes"]
     assert not report["software"], report["driver"]
     assert report["flattened"]["frames"] > 0
 
 
-@pytest.mark.skipif(not GAME_PYTHON.exists(), reason="needs the game's .venv")
 def test_the_simulation_is_the_same_with_panda3d_drawing() -> None:
     # The game's own environment against Panda3D drawing every frame in the
     # same process: every frame's state the same (fixed input and frames).
-    game = _json([str(GAME_PYTHON), "-m", "proto3d.sim_trace"])
-    drawn = _json([sys.executable, "-m", "proto3d.sim_trace", "--panda", "--offscreen"])
+    game = _json([sys.executable, "-m", "frontend3d.sim_trace"])
+    drawn = _json([sys.executable, "-m", "frontend3d.sim_trace", "--panda", "--offscreen"])
     assert drawn["digest"] == game["digest"]
     assert game["player_moved"] and game["npcs"] >= 10
     assert {"TO_STALL", "USING", "TO_EXIT"} <= set(game["phases"])
@@ -75,7 +73,7 @@ def test_a_running_prototype_stops_when_told_to() -> None:
     import time
 
     process = subprocess.Popen(
-        [sys.executable, "-m", "proto3d.sim_trace", "--panda", "--offscreen", "--frames", "100000000"],
+        [sys.executable, "-m", "frontend3d.sim_trace", "--panda", "--offscreen", "--frames", "100000000"],
         cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     try:

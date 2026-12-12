@@ -6,13 +6,13 @@ import hashlib
 
 import pytest
 
-from proto3d import compare, replay
+from frontend3d import compare, replay
 
 
 def test_both_sides_draw_the_same_people_standing_clear_of_everything() -> None:
     from panda3d.core import NodePath
 
-    from proto3d.game3d import Frontend
+    from frontend3d.game3d import Frontend
 
     manager = replay.start_route("V5")
     blocks = manager.current_scene.game_map.blocks

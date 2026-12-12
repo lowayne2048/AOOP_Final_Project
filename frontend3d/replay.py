@@ -1,8 +1,8 @@
 """T1-2a: replay one recorded input in the game's own loop and in the 3D
 front end; every frame's state must be the same (docs/T1_PANDA3D_PLAN.md).
 
-    .venv/bin/python -m proto3d.replay                       # game.py's way, render() each frame
-    .venv3d/bin/python -m proto3d.replay --panda [--offscreen]  # input3d + view3d, drawn each frame
+    .venv/bin/python -m frontend3d.replay                       # game.py's way, render() each frame
+    .venv/bin/python -m frontend3d.replay --panda [--offscreen]  # input3d + view3d, drawn each frame
     ... --route stairs                                       # T1-2b: the big map's stairs
 
 The input is Panda3D's (button names, the pointer), fixed 1/60 s frames, V5
@@ -25,7 +25,7 @@ import hashlib
 import json
 import os
 
-from proto3d.sim_trace import state as sim_state
+from frontend3d.sim_trace import state as sim_state
 
 FRAME_S = 1 / 60
 SEED = 7
@@ -88,7 +88,7 @@ ROUTES = {
 
 def start_route(route: str):
     """The game as the route starts it (the same in both runs)."""
-    from proto3d.game3d import new_game
+    from frontend3d.game3d import new_game
 
     settings = ROUTES[route]
     manager = new_game(settings["layout"], SEED, settings["big_map"])
@@ -196,20 +196,20 @@ def run_game_loop(route: str = "V5", surface=None, stage=None) -> dict:
 def run_panda(route: str = "V5", offscreen: bool = False) -> dict:
     """Through input3d and view3d, Panda3D drawing every frame."""
     _environment()
-    from proto3d.env import configure, driver_info
+    from frontend3d.env import configure, driver_info
 
     configure("T1-2a replay", size=(640, 360), offscreen=offscreen)
     from direct.showbase.ShowBase import ShowBase
 
-    from proto3d.camera3d import setup_lens
-    from proto3d.game3d import Frontend, use_sky
+    from frontend3d.camera3d import setup_lens
+    from frontend3d.game3d import Frontend, use_sky
 
     script = ROUTES[route]["script"]
     manager = start_route(route)
     base = ShowBase()
     setup_lens(base.camLens, 640 / 360)
     use_sky(base)
-    from proto3d.lighting3d import Lighting
+    from frontend3d.lighting3d import Lighting
 
     frontend = Frontend(manager, base.render, base.camera, Lighting(base.render))
     frontend.input.pointer(POINTER_START)

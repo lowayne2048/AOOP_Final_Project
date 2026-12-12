@@ -19,8 +19,8 @@ import math
 
 from panda3d.core import NodePath
 
-from proto3d.geometry import box_node
-from proto3d.world3d import heading
+from frontend3d.geometry import box_node
+from frontend3d.world3d import heading
 
 HEIGHT_M = {"male": 1.70, "female": 1.60}
 TURN_DEG_S = 540.0
