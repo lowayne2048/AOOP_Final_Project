@@ -38,6 +38,12 @@ def configure(
     return notes
 
 
+def pointer_can_be_moved() -> bool:
+    """Whether a program can really put the pointer somewhere (not in WSL:
+    its windows are shown by Windows, which keeps its own pointer)."""
+    return not WSL_GPU.exists()
+
+
 def no_input_method(window) -> bool:
     """Windows: take the input method (e.g. Bopomofo) off this window only,
     so letters come as keys whatever language is on. True if it was done."""

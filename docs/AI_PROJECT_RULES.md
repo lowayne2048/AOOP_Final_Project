@@ -49,7 +49,7 @@
   - `fix: close off the last stall so it is reachable only through its door`
 - Commit 訊息結尾加上 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`。
 - 不使用 `git restore`、`git reset --hard` 等可能覆蓋修改的指令。
-- T1 Panda3D 試驗期間（2026-12-12 起）：T1 的提交都在 `t1-panda3d` 分支並 push origin t1-panda3d，main 不動，直到 A1 併入 main（T2 已選定 Panda3D）；原型用獨立虛擬環境 `.venv3d`（`requirements-3d.txt`），不修改 `.venv`。詳見 `docs/T1_PANDA3D_PLAN.md`。
+- 第一人稱畫面用 Panda3D（T2 選定，`frontend3d/`，A1 併入 main）；只有一個虛擬環境 `.venv`（`requirements.txt`）。3D 版只讀遊戲狀態，遊戲規則一律留在原有的 Python 模擬
 - Windows 測試副本（`C:\AOOP3D\code`）只由 `tools/sync_windows.sh` 從 WSL 單向覆蓋；程式只在 WSL 的 Git repository 修改，測試結果也記在這裡，不在兩份目錄分別開發
 
 ## 6. 實作品質

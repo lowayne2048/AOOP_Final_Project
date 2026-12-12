@@ -3,8 +3,10 @@
 While the game is played and its window is in front, the pointer is hidden
 and put back in the middle of the window every frame; how far it had got is
 how far the mouse moved. Paused (Esc), between games or in another window,
-the pointer is free. Where a program may not move the pointer (WSLg), this
-is found out when it is first tried, and dragging works as before.
+the pointer is free. Where a program may not move the pointer, this is found
+out when it is first tried, and dragging works as before. WSLg has to be
+told apart beforehand (``works``): it says the pointer moved when it did not,
+and the view would turn faster and faster (A1, tried with a real mouse).
 ``toggle`` (Tab) frees the pointer with the game going on, to reach the
 window's own buttons; again, or a click on the view (``take``), takes it back.
 """
@@ -16,11 +18,11 @@ PATIENCE = 30
 
 
 class MouseLook:
-    def __init__(self, window) -> None:
+    def __init__(self, window, works: bool = True) -> None:
         self.window = window
         self.locked = False
         self.freed = False  # by the player (Tab)
-        self.works = True  # until it is seen not to
+        self.works = works  # until it is seen not to
         self._proven = False  # the pointer was seen to go to the middle when put there
         self._arrived = False  # at the middle, since the last lock
         self._last: tuple[float, float] | None = None

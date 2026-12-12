@@ -30,7 +30,7 @@ source .venv/bin/activate
 ### 2. Install dependencies
 
 ```bash
-python -m pip install pygame pytest pytest-xdist
+python -m pip install -r requirements.txt
 ```
 
 ### 3. Run the game
@@ -184,6 +184,17 @@ V5 已做好的排隊規則（只有站在自己的白圈上才算排隊、補�
 
 ## Debug Mode
 
+### 3D 版的操作（`--map`、`--layout V5`）
+
+| 按鍵 | 功能 |
+|---|---|
+| 移動滑鼠 | 轉視角（WSL 裡或加 `--no-mouse-look` 時改為按住左鍵拖曳） |
+| WASD、Shift | 移動、跑步 |
+| E／L／F | 在隔間：敲門或使用馬桶、上鎖、推門 |
+| Esc | 暫停並放開游標 |
+| Tab | 放開／鎖回游標，遊戲不暫停 |
+| 1／2／3 | 開關陰影、開關逐像素光照、截圖 |
+
 ### 開發工具（07T-2a）
 
 ```bash
@@ -193,9 +204,11 @@ python main.py --seed 3 --speed 4   # 從 4 倍速開始（會自動開啟開發
 python main.py --list-scenarios     # 列出固定情境（07T-2b）
 python main.py --scenario between-aisles --speed 2   # 從固定情境開始（會自動開啟開發工具）
 python main.py --list-layouts       # 列出男廁布局原型（R1d）
-python main.py --layout V5          # 站在 2F 男廁布局 V5 的入口（第一人稱、便意凍結；會自動開啟開發工具；第一人稱還看不到 NPC，按 7 切回俯視或看小地圖）。V1～V4 是比較用的原型，不再開發，也沒有 NPC
-python main.py --map               # 大地圖（開發中，M2b）：1F～3F 與 4F 頂樓，男生從 2F 第 4 班座位出發，走到男廁鎖門過關；兩端樓梯間可走上下樓，有梯井、可看到上下層的樓梯（第一人稱、便意凍結、還沒有 NPC）
+python main.py --layout V5          # 站在 2F 男廁布局 V5 的入口，Panda3D 第一人稱，看得到 NPC 排隊（便意凍結）。V1～V4 是比較用的原型，用舊畫面、沒有 NPC
+python main.py --map               # 大地圖（開發中），Panda3D 第一人稱：1F～3F 與 4F 頂樓，男生從 2F 第 4 班座位出發，走到男廁鎖門過關；兩端樓梯間可走上下樓（便意凍結、還沒有 NPC）
 python main.py --map female        # 同上，女生從第 3 班座位出發、走到女廁
+python main.py --map --pygame      # 用舊的 Pygame 第一人稱，含開發工具數字鍵（--layout V5 也可以）
+python main.py --map --no-mouse-look   # 3D 版改用按住左鍵拖曳轉視角
 python main.py --help               # 列出所有選項
 ```
 
@@ -235,6 +248,7 @@ python main.py --help               # 列出所有選項
 | 檔案 | 內容 |
 |---|---|
 | `main.py`、`game.py` | 程式進入點（啟動選項）、視窗與主迴圈 |
+| `frontend3d/` | Panda3D 第一人稱畫面與輸入（只讀取遊戲狀態） |
 | `debug_tools.py` | 開發工具：時間控制、除錯顯示 |
 | `scenarios.py` | NPC 固定情境（開發工具與自動檢查用） |
 | `scenes.py` | 場景管理（開始、走廊、廁所）與遊戲狀態 |
@@ -281,7 +295,7 @@ python main.py --help               # 列出所有選項
 - [ ] 大地圖（廁所、走廊、教室、樓梯連成一張地圖，不用過場）
 - [ ] V5 取代正式廁所；讓路規則、小便斗與洗手
 - [ ] 換隊陷阱、前後包夾等排隊機制
-- [ ] 第一人稱看得到 NPC
+- [x] 第一人稱看得到 NPC（V5 廁所，Panda3D）
 - [ ] 完成遊戲測試
 
 ### 已知問題

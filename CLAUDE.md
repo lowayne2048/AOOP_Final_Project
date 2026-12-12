@@ -14,7 +14,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 
 1. 每個階段：先提出具體計畫 → 使用者確認 → 實作 → 跑完整 pytest → 回報。
 2. 回報內容：改動檔案、測試結果、手動驗證步驟、`git status`、未解決問題。
-3. 使用者手動測試，回覆沒問題後，由 Claude 選擇性 `git add`（只加該階段的檔案，不用 `git add .`）、commit、push origin main，不必再問。（T1 期間例外：T1 Panda3D 試驗的提交在 `t1-panda3d` 分支、push origin t1-panda3d，main 不動，直到 A1 併入 main（T2 已選定 Panda3D，`docs/T2_ENGINE_REPORT.md`）；見 `docs/T1_PANDA3D_PLAN.md`）
+3. 使用者手動測試，回覆沒問題後，由 Claude 選擇性 `git add`（只加該階段的檔案，不用 `git add .`）、commit、push origin main，不必再問。
 4. 使用者確認前不 commit、不 push。先看 `git status`／`git log`，使用者可能已自行提交。
 5. 禁止 `git reset --hard`、`git restore` 等會覆蓋修改的指令。
 6. 不為了讓測試通過而刪測試。若規格改變導致測試要改，回報中逐一列出修改／移除的測試。
@@ -31,9 +31,9 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 ## 指令
 
 - 測試：`.venv/bin/python -m pytest -q -n auto --dist worksteal`（平行執行，約 30～45 秒；串行約 115 秒。系統沒有 `python` 指令。只跑單一檔案或少數測試時不必加 `-n`）
-- T1 原型（`t1-panda3d` 分支）：環境 `.venv3d`（`.venv3d/bin/pip install -r requirements-3d.txt`），測試 `.venv3d/bin/python -m pytest -q proto3d/tests`；正式測試照舊用 `.venv`
-- Windows 測試副本：`tools/sync_windows.sh` 把 WSL 的版本單向覆蓋到 `C:\AOOP3D\code`；程式只在 WSL 改，不在副本改。執行（PowerShell）：`cd C:\AOOP3D\code; ..\.venv\Scripts\python.exe -m proto3d.game3d --mouse-look`
-- 執行：`.venv/bin/python main.py`；開發工具 `--debug`、`--seed N`、`--speed 1|2|4|8`、`--scenario 名稱`、`--list-scenarios`、`--layout 名稱`、`--list-layouts`、`--map [male|female]`（數字鍵 1～9 操作，見 README「開發工具」）
+- 環境：只有一個 `.venv`（`.venv/bin/pip install -r requirements.txt`，含 Panda3D；A1 起不再用 `.venv3d`）。上面的測試指令也包含 3D 版（`frontend3d/tests`）
+- Windows 測試副本：`tools/sync_windows.sh` 把 WSL 的版本單向覆蓋到 `C:\AOOP3D\code`；程式只在 WSL 改，不在副本改。執行（PowerShell）：`cd C:\AOOP3D\code; ..\.venv\Scripts\python.exe main.py --map`
+- 執行：`.venv/bin/python main.py`；開發工具 `--debug`、`--seed N`、`--speed 1|2|4|8`、`--scenario 名稱`、`--list-scenarios`、`--layout 名稱`、`--list-layouts`、`--map [male|female]`（數字鍵 1～9 操作，見 README「開發工具」）。`--map` 與 `--layout V5` 開 Panda3D 版（`--no-mouse-look` 改用拖曳）；加 `--pygame` 用舊的第一人稱與除錯工具
 
 ## 架構
 
@@ -41,6 +41,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 |---|---|
 | `main.py`、`game.py` | 進入點（`parse_args`）、視窗、主迴圈；開發工具模式下固定 1/60 秒一幀 |
 | `debug_tools.py` | `DebugClock`（暫停、逐幀、快轉）、`DebugTools`（數字鍵、除錯顯示；只讀狀態） |
+| `frontend3d/` | A1（原 `proto3d/`）：Panda3D 第一人稱，`main.py --map`、`--layout V5` 使用。只讀遊戲狀態，不寫回、不呼叫 `render()`；遊戲程式只有 `main.py` 匯入它。`game3d`（視窗與主迴圈）、`input3d`（按鍵轉成 pygame 事件）、`mouse_look`（滑鼠鎖定；WSL 會假裝指標有移動，所以停用）、`view3d`（每幀同步門、人、白圈、鏡頭）、`building3d`／`scene3d`（由地圖資料建方塊）、`people3d`、`lighting3d`；`replay` 兩邊逐幀比對；`app`、`compare`、`compare_shots`、`env_check` 是試驗工具，A3 清理 |
 | `scenarios.py` | 固定情境（07T-2b）：`Scenario`、預放 NPC（`InStall`、`InLine`、`Leaving`、`Arriving`、`Returning`）、`ScenarioRun`（擺設）、`run_scenario`（無視窗檢查）；`main.py --scenario`、`--list-scenarios`；`tests/test_scenarios.py` 逐一跑，已知問題 xfail(strict) |
 | `scenes.py` | `SceneManager`（場景、過場、樓層、每局狀態、NPC 更新、`bodies()`）、`HallwayScene`（每層一個）、`RestroomScene` |
 | `transition.py` | `Transition` 基底（中點呼叫 `on_switch`）、`FadeTransition`（0.5 秒）、`StairTransition`（2 秒，期間便意用 STAIRS）。過場中玩家輸入被擋，其餘照常運作 |

@@ -20,7 +20,7 @@ from pathlib import Path
 from time import perf_counter
 
 from frontend3d.app import load_pygame
-from frontend3d.env import configure, driver_info, no_input_method
+from frontend3d.env import configure, driver_info, no_input_method, pointer_can_be_moved
 from frontend3d.env_check import frame_stats
 from frontend3d.input3d import InputAdapter
 
@@ -128,7 +128,7 @@ def hud_lines(manager) -> tuple[list[str], list[str], str]:
 class Game3D:
     def __init__(self, layout: str = "V5", seed: int | None = None, fixed: bool = False, size=(1280, 720),
                  big_map: str | None = None, mouse_look: bool = False) -> None:
-        self.notes = configure("Toilet Waiting Simulator 3D (T1-2)", size=size)
+        self.notes = configure("Toilet Waiting Simulator", size=size)
         from direct.gui.OnscreenText import OnscreenText
         from direct.showbase.ShowBase import ShowBase
         from panda3d.core import ClockObject, TextNode
@@ -148,7 +148,7 @@ class Game3D:
         self.lighting = Lighting(base.render)
         self.info = driver_info(base)
         no_input_method(base.win)
-        self.mouse_look = MouseLook(base.win) if mouse_look else None
+        self.mouse_look = MouseLook(base.win, pointer_can_be_moved()) if mouse_look else None
         if self.mouse_look is not None:
             base.accept("tab", self.mouse_look.toggle)
             base.accept("mouse1", self.mouse_look.take)

@@ -98,6 +98,19 @@ def test_where_the_pointer_cannot_be_moved_dragging_is_left(start) -> None:
     assert given[-1] is None and not look.works and not window.hidden
 
 
+def test_in_wsl_the_pointer_is_left_alone_and_dragging_turns_the_view(monkeypatch, tmp_path) -> None:
+    from frontend3d import env
+
+    gpu = tmp_path / "dxg"
+    monkeypatch.setattr(env, "WSL_GPU", gpu)
+    assert env.pointer_can_be_moved()
+    gpu.touch()
+    window = Window()
+    look = MouseLook(window, env.pointer_can_be_moved())
+    assert [look.move(True) for _ in range(5)] == [None] * 5
+    assert window.at == [100, 90] and not window.hidden and look.hint() == "drag to look round"
+
+
 @pytest.mark.parametrize("dx, dy", [(8, -3), (-640, 41)])
 def test_the_game_turns_by_the_whole_move(dx, dy) -> None:
     from frontend3d import replay

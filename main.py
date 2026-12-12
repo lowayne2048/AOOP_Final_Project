@@ -9,6 +9,9 @@ from debug_tools import SPEEDS
 from layout_prototypes import LAYOUTS_BY_NAME, list_layouts
 from scenarios import SCENARIOS, SCENARIOS_BY_NAME
 
+# A1: the layout played in Panda3D (V1 to V4 stay in Pygame, as they were).
+LAYOUT_3D = "V5"
+
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Toilet Waiting Simulator")
@@ -44,8 +47,8 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         choices=sorted(LAYOUTS_BY_NAME),
         default=None,
         metavar="NAME",
-        help="R1d: start in a candidate men's restroom layout (no NPCs in it, "
-        "first person; turns on --debug); see --list-layouts",
+        help="R1d: start in a candidate men's restroom layout: V5 in 3D with "
+        "NPCs, V1-V4 in Pygame with none; see --list-layouts",
     )
     parser.add_argument(
         "--list-layouts",
@@ -59,12 +62,29 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         choices=("male", "female"),
         default=None,
         help="M1b: start at your desk on 2F of the big map (a whole floor in "
-        "one map, first person, no NPCs yet; turns on --debug); male or female",
+        "one map, in 3D, no NPCs yet); male or female",
+    )
+    parser.add_argument(
+        "--pygame",
+        action="store_true",
+        help="A1: --map and --layout V5 in the old Pygame first person, with "
+        "the developer tools, instead of Panda3D",
+    )
+    parser.add_argument(
+        "--no-mouse-look",
+        dest="mouse_look",
+        action="store_false",
+        help="A1: in Panda3D, look round by dragging with the left button "
+        "instead of just moving the mouse",
     )
     args = parser.parse_args(argv)
     starts = [name for name in ("layout", "scenario", "map") if getattr(args, name) is not None]
     if len(starts) > 1:
         parser.error(f"--{starts[0]} and --{starts[1]} cannot be used together")
+    args.in_3d = not args.pygame and (args.map is not None or args.layout == LAYOUT_3D)
+    if args.in_3d and (args.debug or args.speed != 1):
+        option = "--speed" if args.speed != 1 else "--debug"
+        parser.error(f"{option}: the 3D view has no developer tools yet; add --pygame to use them")
     args.debug = (
         args.debug
         or args.speed != 1
@@ -84,6 +104,20 @@ def list_scenarios() -> str:
     return "\n".join(blocks)
 
 
+def play_in_3d(args: argparse.Namespace) -> None:
+    """A1: the big map or the V5 restroom, drawn by Panda3D."""
+    try:
+        import panda3d.core  # noqa: F401
+    except ImportError:
+        raise SystemExit(
+            "The 3D view needs Panda3D: python -m pip install -r requirements.txt\n"
+            "(or add --pygame for the old first person)"
+        ) from None
+    from frontend3d.game3d import Game3D
+
+    Game3D(args.layout, args.seed, big_map=args.map, mouse_look=args.mouse_look).run()
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     args = parse_args(argv)
     if args.list_scenarios:
@@ -91,6 +125,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         return
     if args.list_layouts:
         print(list_layouts())
+        return
+
+    if args.in_3d:
+        play_in_3d(args)
         return
 
     from game import Game
