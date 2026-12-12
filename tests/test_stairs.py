@@ -13,7 +13,7 @@ import walk_grid
 from floor_plan import FLIGHT, LANDING, ROOF, STAIR_WALL, TREAD, floor_plan
 from game_map import GameMap
 from layout_prototypes import BODIES
-from map_data import FLOORS, FP_EYE_HEIGHT, FP_FLOOR_HEIGHT, FP_RISER, restroom_id
+from map_data import FLOORS, FP_EYE_HEIGHT, FP_FIXTURE_HEIGHTS, FP_FLOOR_HEIGHT, FP_RISER, restroom_id
 from map_renderer import MapRenderer
 from scenes import STAIR_PITCH_DEG, FloorScene, GameState, SceneManager
 from stall_manager import StallManager
@@ -97,7 +97,7 @@ def test_the_staircases_stand_one_over_the_other_and_have_no_gaps() -> None:
         for py in range(top + 6, flights_bottom, 3):
             for px in (STAIRS.up_x, STAIRS.down_x):
                 # M2b: the top floor's flight goes on up to the roof; under
-                # the ground floor's right one is solid.
+                # the ground floor's right one is open (M2b-2) to a store room.
                 if flights_top <= py + 6 and px == STAIRS.down_x and floor == min(FLOORS):
                     continue
                 assert any(rect.collidepoint(px, py) for rect in rects), (floor, px, py)
@@ -193,8 +193,10 @@ def test_the_stairs_go_on_up_to_the_roof_and_no_further() -> None:
     assert (scene.floor, scene.elevation) == (3, 0.0)
 
 
-def test_under_the_ground_floors_flight_up_is_solid() -> None:
-    # M2b: no way down from 1F; what is under the flight up is solid.
+def test_under_the_ground_floors_flight_up_is_open_as_far_as_the_store_room() -> None:
+    # M2b: no way down from 1F. M2b-2 (the user): what is under the flight
+    # up is open floor as far as a store room's shut door, high enough to
+    # stand under all the way.
     manager = _game()
     scene = manager.current_scene
     player = manager.player
@@ -205,9 +207,12 @@ def test_under_the_ground_floors_flight_up_is_solid() -> None:
     assert scene.floor == 1
     start = player.rect.center
     _push_north(manager)
-    assert player.rect.top >= STAIRS.flights[1] - 1 and scene.elevation == 0.0
+    (store,) = [f.rect for f in scene.game_map.data.fixtures if f.kind == "store" and f.rect[0] < 1000]
+    assert store[1] + store[3] <= player.rect.top <= store[1] + store[3] + 3
+    assert player.rect.top < STAIRS.flights[1] - 90 and scene.elevation == 0.0
     assert player.rect.center[0] == start[0] and scene.floor == 1
-    assert any(f.kind.startswith("stair_under") for f in scene.game_map.data.fixtures)
+    eye = FP_EYE_HEIGHT + 20  # room over the eyes
+    assert FP_FIXTURE_HEIGHTS["store"][1] > eye  # the flight's underside there
 
 
 def test_going_up_a_floor_to_a_restroom_there_and_using_it_wins(monkeypatch) -> None:

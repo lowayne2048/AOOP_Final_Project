@@ -205,9 +205,15 @@ FP_EYE_HEIGHT = 80
 # M2a: the big map's floors are 3.6 m apart, 24 risers of 15 cm.
 FP_FLOOR_HEIGHT = 180
 FP_RISER = FP_FLOOR_HEIGHT / 24
-# M2b: how deep a flight's treads are as boxes (0.5 m: the flight's slab
-# under them).
-FP_STAIR_SLAB = 25
+# M2b-2: a flight in the map's px: a tread 0.27 m deep, 11 of them (whole
+# px); its underside is one smooth slope (the user), this far straight under
+# the line of the nosings: it meets the landings' undersides (10 px slabs).
+FP_TREAD = 13.5
+FP_FLIGHT = 150
+FP_SOFFIT = FP_RISER + 10
+# M2b-2: the store room under the ground floor's flight and landing: its
+# front stands this far out from the landing (2 m high there).
+FP_STORE = 44
 # R1d-1.1: stall partitions, front panels and doors (stall doors and the
 # tool closet's): from 16 cm off the floor to 2.2 m (R1d-1.2). A metal
 # foot under the front end of each partition fills the gap below it.
@@ -252,43 +258,64 @@ FP_FIXTURE_HEIGHTS = {
     "door_header": (120, 125),
     "door_mullion": (125, 145),
     # M2a, M2b: a staircase (floor_plan), 15 cm risers. Each tread is a box
-    # FP_STAIR_SLAB deep under its top (the flight's underside, stepped:
-    # under it the floor below's staircase is seen); the landings are 0.2 m
-    # slabs. Up from this floor to the landing halfway up; down from it to
-    # the landing halfway down.
-    **{f"stair_up_{step}": (step * FP_RISER - FP_STAIR_SLAB, step * FP_RISER) for step in range(1, 12)},
+    # a riser deep; under them (M2b-2) the flight's slab, sloping as it
+    # does (FP_FIXTURE_RISES; its top 2 px clear of the steps' corners); the landings are 0.2 m slabs. Up from this
+    # floor to the landing halfway up; down from it to the landing halfway
+    # down.
+    **{f"stair_up_{step}": ((step - 1) * FP_RISER, step * FP_RISER) for step in range(1, 12)},
     "landing_up": (FP_FLOOR_HEIGHT / 2 - 10, FP_FLOOR_HEIGHT / 2),
-    **{
-        f"stair_down_{step}": (-step * FP_RISER - FP_STAIR_SLAB, -step * FP_RISER)
-        for step in range(1, 12)
-    },
+    "stair_slab_up": (FP_RISER - FP_SOFFIT, -2),
+    **{f"stair_down_{step}": ((-step - 1) * FP_RISER, -step * FP_RISER) for step in range(1, 12)},
     "landing_down": (-FP_FLOOR_HEIGHT / 2 - 10, -FP_FLOOR_HEIGHT / 2),
-    # M2b: the low walls round the well between the flights, 1.1 m over the
-    # treads (the user), from the flight's underside: along each flight a
-    # piece a tread long and as deep, across the well's ends at the landings
-    # and at the floor.
-    **{
-        f"well_wall_up_{step}": (step * FP_RISER - FP_STAIR_SLAB, step * FP_RISER + 55)
-        for step in range(1, 12)
-    },
-    **{
-        f"well_wall_down_{step}": (-step * FP_RISER - FP_STAIR_SLAB, -step * FP_RISER + 55)
-        for step in range(1, 12)
-    },
-    "well_wall_front": (-20, 55),
-    "well_wall_landing_up": (FP_FLOOR_HEIGHT / 2 - 20, FP_FLOOR_HEIGHT / 2 + 55),
-    "well_wall_landing_down": (-FP_FLOOR_HEIGHT / 2 - 20, -FP_FLOOR_HEIGHT / 2 + 55),
-    # The ground floor's has no way down: under the flight from the landing
-    # up to the floor above it is solid, up to that flight's underside
-    # (seen from the ground floor, the floor above's treads are 3.6 m up).
-    **{
-        f"stair_under_{step}": (0, FP_FLOOR_HEIGHT - step * FP_RISER - FP_STAIR_SLAB)
-        for step in range(1, 12)
-    },
+    "stair_slab_down": (-FP_SOFFIT, -FP_RISER - 2),
+    # M2b: the low walls round the well between the flights. M2b-2 (the
+    # user: they may leave 1.1 m for it): one line all the way round, from
+    # flight to flight: 1.15 m over the floor and the landings across the
+    # well's ends, smooth slopes between, 1.0 to 1.15 m over the nosings;
+    # from the flights' undersides, the ground floor's from the floor.
+    "well_wall_up": (FP_RISER - FP_SOFFIT, 57.5),
+    "well_wall_ground": (0, 57.5),
+    "well_wall_down": (-FP_SOFFIT, 57.5),
+    "well_wall_front": (0, 57.5),
+    "well_wall_landing_up": (FP_FLOOR_HEIGHT / 2, FP_FLOOR_HEIGHT / 2 + 57.5),
+    "well_wall_landing_down": (-FP_FLOOR_HEIGHT / 2, -FP_FLOOR_HEIGHT / 2 + 57.5),
+    # M2b-2 (the user, docs/art_references/一樓樓梯參考.jpg): the ground
+    # floor has no way down; under the flight from the landing up to the
+    # floor above it is open as far as a store room, up to that flight's
+    # underside, with a small steel door painted blue (shut: only seen).
+    "store": (0, FP_FLOOR_HEIGHT - FP_SOFFIT - 11 * FP_RISER * (FP_FLIGHT - FP_STORE) / FP_FLIGHT),
+    "store_door": (0, 90),
+    "store_door_jamb": (0, 94),
+    "store_door_header": (90, 94),
+    "store_door_window": (58, 80),
+    "store_door_knob": (42, 46),
     # On the roof: round the way down, parapets on the staircase's walls
     # (1.3 m, as the hallway's) and a low wall (1.1 m) along its front.
     "stair_parapet": (0, 65),
-    "roof_guard": (0, 55),
+    "roof_guard": (0, 57.5),
+    # M2b-2: the staircase's outer side, open over a parapet 1.3 m high as
+    # the hallway's: level along the landings, along the flights a slope
+    # (FP_FIXTURE_RISES) over the line of the nosings; down to the flight's
+    # underside.
+    "stair_parapet_up": (-FP_SOFFIT, 65),
+    "stair_parapet_down": (-FP_SOFFIT, 65),
+    "stair_parapet_landing": (FP_FLOOR_HEIGHT / 2 - FP_SOFFIT, FP_FLOOR_HEIGHT / 2 + 65),
+    "stair_parapet_landing_down": (-FP_FLOOR_HEIGHT / 2 - FP_SOFFIT, -FP_FLOOR_HEIGHT / 2 + 65),
+}
+# M2b-2: kinds that slope along the map's y: how much higher their far end
+# (the smaller y) is than the near one, FP_FIXTURE_HEIGHTS': (bottom, top).
+# The stairs' slope is a riser in a tread: 12 of them (the parapets and the
+# slab up, which reaches a tread in under the landing) climb from floor to
+# landing. The slab down meets the landing's underside where the steps end.
+FP_FIXTURE_RISES = {
+    "stair_slab_up": (12 * FP_RISER, 12 * FP_RISER),
+    "stair_slab_down": (-11 * FP_RISER, -11 * FP_RISER),
+    "stair_parapet_up": (12 * FP_RISER, 12 * FP_RISER),
+    "stair_parapet_down": (-12 * FP_RISER, -12 * FP_RISER),
+    "well_wall_up": (FP_FLIGHT * FP_RISER / FP_TREAD, FP_FLOOR_HEIGHT / 2),
+    "well_wall_ground": (0, FP_FLOOR_HEIGHT / 2),
+    "well_wall_down": (-11 * FP_RISER, -FP_FLOOR_HEIGHT / 2),
+    "store": (0, -11 * FP_RISER * FP_STORE / FP_FLIGHT),
 }
 
 STALL_WALL_X = 450

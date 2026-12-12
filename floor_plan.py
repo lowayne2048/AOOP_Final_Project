@@ -20,12 +20,14 @@ scenes. One px is 2 cm (PX_PER_M).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from layout_prototypes import PX_PER_M, V5_HEIGHT, WALL_THICKNESS, v5_room
 from map_data import (
     FLOORS,
     FP_FIXTURE_HEIGHTS,
+    FP_STORE,
+    FP_TREAD,
     LEFT_RESTROOM,
     Fixture,
     MapData,
@@ -96,7 +98,14 @@ STAIR_WALL = STAIR_WIDTH - 2 * FLIGHT
 WELL_WALL = 8
 WELL = STAIR_WALL - 2 * WELL_WALL
 TREADS = 11
-TREAD = 0.27 * PX_PER_M
+TREAD = FP_TREAD  # 0.27 m
+# M2b-2: a flight's parapet on the staircase's outer side: as long as 12
+# risers take, from landing level to landing level.
+STAIR_PARAPET_RUN = round(12 * TREAD)
+# M2b-2: the door of the store room under the ground floor's flight: 0.8 m
+# wide (1.8 m high: map_data).
+STORE_DOOR = round(0.8 * PX_PER_M)
+STORE_DOOR_JAMB = 4
 # M2b: over the top floor the roof, a floor of its own (nothing on it yet:
 # the user; its edge stops the player unseen, walkable_bounds).
 ROOF = max(FLOORS) + 1
@@ -147,10 +156,12 @@ def _roof() -> FloorPlan:
     below = _Floor(max(FLOORS)).build()
     steps: list[Step] = []
     fixtures: list[Fixture] = []
-    for x, top, _, depth in below.stairwells:
-        parts = _stair_parts(x, top, top + depth, ROOF)
+    scenery: list[Fixture] = []
+    for (x, top, _, depth), outer in zip(below.stairwells, (-1, 1)):
+        parts = _stair_parts(x, top, top + depth, ROOF, outer)
         steps += parts.steps
         fixtures += parts.fixtures
+        scenery += parts.scenery
     data = MapData(
         name="",
         background=(196, 196, 190),
@@ -159,6 +170,7 @@ def _roof() -> FloorPlan:
         fixtures=tuple(fixtures),
         doors=(),
         spawn=(0, 0),
+        scenery=tuple(scenery),
         steps=tuple(steps),
         open_sky=True,
         ceiling_height=CEILING,
@@ -188,7 +200,7 @@ class _Floor:
         x = WALL
         left_kind = LEFT_RESTROOM[self.floor]
         right_kind = "womens" if left_kind == "mens" else "mens"
-        stairwells = [self.stairwell(x)]
+        stairwells = [self.stairwell(x, outer=-1)]
         x += STAIR_WIDTH + WALL
         restrooms = [self.restroom(x, left_kind, mirrored=False)]
         x += restrooms[0][2] + WALL
@@ -200,17 +212,16 @@ class _Floor:
             x += CLASSROOM_WIDTH + WALL
         restrooms.append(self.restroom(x, right_kind, mirrored=True))
         x += restrooms[1][2] + WALL
-        stairwells.append(self.stairwell(x))
+        stairwells.append(self.stairwell(x, outer=1))
         x += STAIR_WIDTH
         width = x + WALL
         # Between the rooms, and the outer walls; the hallway wall with its
         # openings; the parapet, and the sky beyond it.
         bounds = (0, 0, width, self.parapet_top + PARAPET[0])
         self.walls += _with_gaps(0, width, 0, self.outer_openings)
-        self.walls += [
-            (0, 0, WALL, bounds[3]),
-            (width - WALL, 0, WALL, bounds[3]),
-        ]
+        # M2b-2: the building's ends: walls as far as the staircases' back,
+        # then open over parapets (a staircase's own: _stair_parts).
+        self.walls += [(end, 0, WALL, stairwells[0][1]) for end in (0, width - WALL)]
         for room in [*stairwells, *restrooms, *classrooms]:
             right = room[0] + room[2]
             if right < width - WALL:
@@ -219,6 +230,11 @@ class _Floor:
         self.fixtures.append(
             Fixture("parapet", (WALL, self.parapet_top, width - 2 * WALL, PARAPET[0]), "Parapet")
         )
+        starts = list(_parapet_starts(self.bottom))
+        if self.floor == min(FLOORS):  # no way down beside it: as far as the store room
+            starts[1] = stairwells[1][1] + LANDING + FP_STORE
+        for end, start in zip((0, width - WALL), starts):
+            self.fixtures.append(Fixture("parapet", (end, start, WALL, bounds[3] - start)))
         data = MapData(
             name="",  # no title drawn over the top-down map
             background=(214, 214, 206),
@@ -353,45 +369,65 @@ class _Floor:
             )
         self.fixtures.append(Fixture("window_transom", (x, frame_y, WINDOW_WIDTH, MULLION[1])))
 
-    def stairwell(self, x: int) -> RectData:
+    def stairwell(self, x: int, outer: int) -> RectData:
         """Against the hallway, open to it: a landing at the hallway, the
         flights either side of the well and the landing at the back
         (_stair_parts)."""
         top = self.bottom - STAIR_DEPTH
         self.walls.append((x, WALL, STAIR_WIDTH, top - WALL))
         self.openings.append((x, STAIR_WIDTH))
-        parts = _stair_parts(x, top, self.bottom, self.floor)
+        parts = _stair_parts(x, top, self.bottom, self.floor, outer)
         self.steps += parts.steps
         self.fixtures += parts.fixtures
+        self.scenery += parts.scenery
         return (x, top, STAIR_WIDTH, STAIR_DEPTH)
 
 
 @dataclass
 class _StairParts:
-    """M2b: a staircase's part on one floor: the steps walked from it and
-    the fixtures in the way there."""
+    """M2b: a staircase's part on one floor: the steps walked from it, the
+    fixtures in the way there and (M2b-2) what is only seen."""
 
-    steps: list[Step]
-    fixtures: list[Fixture]
+    steps: list[Step] = field(default_factory=list)
+    fixtures: list[Fixture] = field(default_factory=list)
+    scenery: list[Fixture] = field(default_factory=list)
 
 
-def _stair_parts(x: int, top: int, bottom: int, floor: int) -> _StairParts:
+def _parapet_starts(bottom: int) -> tuple[int, int]:
+    """M2b-2: where (y) the level parapets at the building's left and right
+    ends begin: where the flight beside them leaves the floor. The left
+    staircase's outer flight goes up: its line of nosings meets the floor a
+    tread in front of it. The right one's goes down, from its first edge."""
+    flights_bottom = bottom - LANDING
+    return flights_bottom + round(TREAD), flights_bottom
+
+
+def _stair_parts(x: int, top: int, bottom: int, floor: int, outer: int) -> _StairParts:
     """The staircase at ``x`` (its inside from ``top`` to ``bottom``, the
     hallway) on ``floor``. M2a: walked (map_data.Step): up the left flight
     to the landing halfway to the floor above (it reaches across the back,
     over the landing halfway to the floor below), and on from it up the next
     floor's right flight; down this floor's right flight to the landing
     halfway down. M2b: between the flights a low wall along each and the
-    well; the ground floor's right flight is solid under the floor above's
-    (no way down), the roof's left one open down to the top floor's (a low
-    wall along its front, parapets round it)."""
+    well, joined across its ends on the floor and on the landing; the ground
+    floor has no way down, but (M2b-2) a store room under the floor above's
+    flight (_store); the roof's left flight is open down to the top floor's
+    (a low wall along its front, parapets round it). M2b-2: on its ``outer`` side
+    (-1 left, where the flight goes up; 1 right, where it goes down), the
+    building's end, a parapet as high over the steps as the hallway's over
+    the floor: a slope along the flights, level along the landings."""
     flights_top = top + LANDING
     flights_bottom = bottom - LANDING
     up_x = x
     down_x = x + FLIGHT + STAIR_WALL
-    well_x = up_x + FLIGHT + WELL_WALL
+    well_x = up_x + FLIGHT
     landing = (x, top, STAIR_WIDTH, flights_top - top)
-    parts = _StairParts([], [])
+    parts = _StairParts()
+    flight = (flights_top, flights_bottom - flights_top)  # y, length
+    outer_x = x - WALL if outer < 0 else x + STAIR_WIDTH
+    slope_bottom = _parapet_starts(bottom)[0 if outer < 0 else 1]
+    slope = (outer_x, slope_bottom - STAIR_PARAPET_RUN, WALL, STAIR_PARAPET_RUN)
+    beside_landing = (outer_x, top, WALL, max(slope[1], flights_top) - top)
 
     def treads(flight_x: int, width: int, kind: str) -> list[tuple[str, RectData]]:
         found = []
@@ -405,43 +441,73 @@ def _stair_parts(x: int, top: int, bottom: int, floor: int) -> _StairParts:
     if floor != ROOF:
         parts.steps += [Step(kind, rect) for kind, rect in treads(up_x, FLIGHT, "stair_up")]
         parts.steps.append(Step("landing_up", landing))
-        parts.fixtures += [
-            Fixture(kind, rect)
-            for kind, rect in treads(up_x + FLIGHT, WELL_WALL, "well_wall_up")
-        ]
-        parts.fixtures.append(Fixture("well_wall_landing_up", (well_x, flights_top, WELL, WELL_WALL)))
-        parts.fixtures.append(
-            Fixture("well_wall_front", (well_x, flights_bottom - WELL_WALL, WELL, WELL_WALL))
+        # Up to a tread in under the landing: its underside meets theirs.
+        parts.scenery.append(
+            Fixture("stair_slab_up", (up_x, flights_bottom - STAIR_PARAPET_RUN, FLIGHT, STAIR_PARAPET_RUN))
         )
+        well_wall = "well_wall_ground" if floor == min(FLOORS) else "well_wall_up"
+        parts.fixtures.append(Fixture(well_wall, (well_x, flight[0], WELL_WALL, flight[1])))
+        parts.fixtures.append(
+            Fixture("well_wall_landing_up", (well_x, flights_top - WELL_WALL, STAIR_WALL, WELL_WALL))
+        )
+        if outer < 0:
+            parts.fixtures.append(Fixture("stair_parapet_up", slope))
+        parts.fixtures.append(Fixture("stair_parapet_landing", beside_landing))
     if floor > min(FLOORS):
         parts.steps += [Step(kind, rect) for kind, rect in treads(down_x, FLIGHT, "stair_down")]
         parts.steps.append(Step("landing_down", landing))
-        parts.fixtures += [
-            Fixture(kind, rect)
-            for kind, rect in treads(down_x - WELL_WALL, WELL_WALL, "well_wall_down")
-        ]
+        parts.scenery.append(Fixture("stair_slab_down", (down_x, flight[0], FLIGHT, flight[1])))
         parts.fixtures.append(
-            Fixture("well_wall_landing_down", (well_x, flights_top, WELL, WELL_WALL))
+            Fixture("well_wall_down", (down_x - WELL_WALL, flight[0], WELL_WALL, flight[1]))
         )
+        parts.fixtures.append(
+            Fixture("well_wall_landing_down", (well_x, flights_top - WELL_WALL, STAIR_WALL, WELL_WALL))
+        )
+        if floor != ROOF:
+            parts.fixtures.append(
+                Fixture("well_wall_front", (well_x, flights_bottom, STAIR_WALL, WELL_WALL))
+            )
+        if outer > 0:
+            parts.fixtures.append(Fixture("stair_parapet_down", slope))
+        parts.fixtures.append(Fixture("stair_parapet_landing_down", beside_landing))
     else:
-        # The user: try it solid under the floor above's flight down.
-        parts.fixtures += [
-            Fixture(kind, rect)
-            for kind, rect in treads(down_x - WELL_WALL, FLIGHT + WELL_WALL, "stair_under")
-        ]
+        store_x = well_x + WELL_WALL
+        store_end = x + STAIR_WIDTH
+        _store(parts, store_x, store_end, flights_top, WALL if outer > 0 else 0)
     if floor == ROOF:
         # Round the way down: a low wall along the front of what is open
-        # (over the top floor's flight up), parapets on the walls.
+        # (over the top floor's flight up; M2b-2: out to the building's
+        # end, and joined to the low wall down), parapets on the walls, behind and on the inner side (the
+        # outer side is open over the flights' own).
+        guard_x = min(x, outer_x)
         parts.fixtures.append(
-            Fixture("roof_guard", (x, flights_bottom - WELL_WALL, down_x - WELL_WALL - x, WELL_WALL))
+            Fixture("roof_guard", (guard_x, flights_bottom, down_x - guard_x, WELL_WALL))
         )
+        inner_x = x + STAIR_WIDTH if outer < 0 else x - WALL
         for rect in (
             (x - WALL, top - WALL, STAIR_WIDTH + 2 * WALL, WALL),
-            (x - WALL, top, WALL, flights_bottom - top),
-            (x + STAIR_WIDTH, top, WALL, flights_bottom - top),
+            (inner_x, top, WALL, flights_bottom - top),
         ):
             parts.fixtures.append(Fixture("stair_parapet", rect))
     return parts
+
+
+def _store(parts: _StairParts, start: int, end: int, landing_y: int, beyond: int) -> None:
+    """M2b-2 (the user): the store room under the ground floor's landing and
+    the last of the flight over it, from x ``start`` to ``end`` (and
+    ``beyond``: the building's end): nothing in it, a block with a small
+    steel door in its front."""
+    front = landing_y + FP_STORE
+    parts.fixtures.append(Fixture("store", (start, landing_y, end - start + beyond, FP_STORE)))
+    door_x = (start + end - STORE_DOOR) // 2
+    parts.scenery += [
+        Fixture("store_door", (door_x, front, STORE_DOOR, 2)),
+        Fixture("store_door_jamb", (door_x - STORE_DOOR_JAMB, front, STORE_DOOR_JAMB, 3)),
+        Fixture("store_door_jamb", (door_x + STORE_DOOR, front, STORE_DOOR_JAMB, 3)),
+        Fixture("store_door_header", (door_x, front, STORE_DOOR, 3)),
+        Fixture("store_door_window", (door_x + STORE_DOOR // 2 - 1, front, 10, 3)),
+        Fixture("store_door_knob", (door_x + STORE_DOOR - 6, front, 3, 5)),
+    ]
 
 
 def _with_gaps(start: int, end: int, y: int, gaps: list[tuple[int, int]]) -> list[RectData]:

@@ -13,7 +13,14 @@ from dataclasses import dataclass, field
 
 from panda3d.core import NodePath
 
-from map_data import FP_CEILING_HEIGHT, FP_FIXTURE_HEIGHTS, FP_PARTITION_HEIGHTS, MapData, RectData
+from map_data import (
+    FP_CEILING_HEIGHT,
+    FP_FIXTURE_HEIGHTS,
+    FP_FIXTURE_RISES,
+    FP_PARTITION_HEIGHTS,
+    MapData,
+    RectData,
+)
 from frontend3d.colors3d import FIXTURE_COLOR, FIXTURE_COLORS, WALL_COLORS
 from frontend3d.geometry import box_node
 from frontend3d.world3d import PX_PER_M, box_corners, panel_placement
@@ -42,6 +49,9 @@ class Box:
     rect: RectData
     low: float  # px over the floor
     high: float
+    # M2b-2: how much higher its far end (the smaller map y) is, (bottom,
+    # top); ``low`` and ``high`` are its near end's.
+    rises: tuple[float, float] = (0.0, 0.0)
 
 
 @dataclass
@@ -54,6 +64,10 @@ class Scene3D:
 
 def fixture_heights(kind: str) -> tuple[float, float]:
     return FP_FIXTURE_HEIGHTS.get(kind, (0, 30))
+
+
+def fixture_rises(kind: str) -> tuple[float, float]:
+    return FP_FIXTURE_RISES.get(kind, (0.0, 0.0))
 
 
 def _color(kind: str) -> tuple[int, int, int]:
@@ -77,7 +91,7 @@ def collect_boxes(data: MapData) -> list[Box]:
     boxes += [Box("partition", rect, *FP_PARTITION_HEIGHTS) for rect in data.partitions]
     boxes += [Box("sky", rect, 0.0, ceiling) for rect in data.sky]
     for thing in (*data.fixtures, *data.scenery, *data.steps):
-        boxes.append(Box(thing.kind, thing.rect, *fixture_heights(thing.kind)))
+        boxes.append(Box(thing.kind, thing.rect, *fixture_heights(thing.kind), fixture_rises(thing.kind)))
     for door in data.doors:
         face = _exit_face(door.rect, data.walkable_bounds)
         if face is None:
@@ -157,7 +171,8 @@ def scene_from_boxes(boxes: list[Box], merge: bool = True, color=box_color, name
                 lay_tiles(group)
             group.attachNewNode("boxes")  # merged below, under the group's light setting
         low, high = box_corners(box.rect, box.low, box.high)
-        group.find("boxes").attachNewNode(box_node(box.kind, low, high, _rgba(color(box))))
+        rises = (box.rises[0] / PX_PER_M, box.rises[1] / PX_PER_M)
+        group.find("boxes").attachNewNode(box_node(box.kind, low, high, _rgba(color(box)), rises))
     if merge:
         for group in scene.groups.values():
             group.find("boxes").flattenStrong()

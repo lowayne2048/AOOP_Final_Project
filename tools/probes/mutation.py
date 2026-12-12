@@ -11,8 +11,8 @@ cases = [
 # M2b-1 (2026-12-12): the roof, the 1F mass, the well (the old first
 # person's cases went with it, A3).
  ("floor_plan.py", "    if floor != ROOF:\n        parts.steps += [Step(kind, rect) for kind, rect in treads(up_x, FLIGHT, \"stair_up\")]", "    if floor < max(FLOORS):\n        parts.steps += [Step(kind, rect) for kind, rect in treads(up_x, FLIGHT, \"stair_up\")]"),
- ("floor_plan.py", "            for kind, rect in treads(down_x - WELL_WALL, FLIGHT + WELL_WALL, \"stair_under\")", "            for kind, rect in treads(down_x - WELL_WALL, FLIGHT + WELL_WALL, \"stair_under\")[:0]"),
- ("map_data.py", "        f\"well_wall_up_{step}\": (step * FP_RISER - FP_STAIR_SLAB, step * FP_RISER + 55)", "        f\"well_wall_up_{step}\": (step * FP_RISER - FP_STAIR_SLAB, step * FP_RISER + 45)"),
+ ("floor_plan.py", "        _store(parts, store_x, store_end, flights_top, WALL if outer > 0 else 0)", "        pass"),
+ ("map_data.py", "    \"well_wall_up\": (FP_RISER - FP_SOFFIT, 57.5),", "    \"well_wall_up\": (FP_RISER - FP_SOFFIT, 47.5),"),
 ]
 for path, old, new in cases:
     src = Path(path); bak = S / (src.name + ".bak")

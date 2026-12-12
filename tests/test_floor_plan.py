@@ -17,6 +17,7 @@ from floor_plan import (
     HALLWAY_WIDTH,
     SKY_GAP,
     PARAPET,
+    MAP_FLOORS,
     PLAYER_SEAT,
     ROOF,
     ROWS,
@@ -29,10 +30,11 @@ from floor_plan import (
     floor_location,
     floor_plan,
 )
+from frontend3d.colors3d import FIXTURE_COLORS
 from game_map import GameMap
 from layout_prototypes import BODIES, LAYOUTS_BY_NAME
 from main import parse_args
-from map_data import FLOORS, FP_FIXTURE_HEIGHTS, LEFT_RESTROOM, RectData
+from map_data import FLOORS, FP_FIXTURE_HEIGHTS, FP_FIXTURE_RISES, FP_STORE, LEFT_RESTROOM, RectData
 from map_renderer import MapRenderer
 from scenes import FLOOR_START_YAW_DEG, FloorScene, GameState, SceneManager
 from stall_manager import StallManager
@@ -112,7 +114,9 @@ def test_a_floor_is_stairs_restroom_six_classrooms_restroom_stairs(plan) -> None
 
 
 def test_the_hallway_is_3_m_wide_with_a_parapet_and_sky_beyond(plan) -> None:
-    (parapet,) = _fixtures(plan, "parapet")
+    # M2b-2: and one at either end (below).
+    (parapet, *ends) = _fixtures(plan, "parapet")
+    assert len(ends) == 2
     hallway_top = plan.classrooms[0][1] + plan.classrooms[0][3] + 14
     assert parapet.rect[1] - hallway_top == HALLWAY_WIDTH == 3 * PX_PER_M
     assert parapet.rect[3] == PARAPET[0]
@@ -336,19 +340,137 @@ def test_the_stairs_go_up_on_the_left_and_down_on_the_right(floor) -> None:
         assert down.rect[0] > stairs[0] + stairs[2] // 2
 
 
+@pytest.mark.parametrize("floor", (*FLOORS, ROOF))
+def test_the_low_walls_round_the_well_are_one_line_from_flight_to_flight(floor) -> None:
+    # M2b-2 (the user): the walls along the flights run smoothly into the
+    # ones across the well's ends, on the floor and on the landings, with no
+    # step; they may leave 1.1 m for it (1.0 to 1.15 m over the steps).
+    plan = floor_plan(floor)
+    for x, top, _, depth in plan.stairwells:
+        ends = (top + 75, top + depth - 75)  # the flights' ends: the landing's, the floor's
+        ways = [(way, at) for way, at, there in (
+            ("up", x + FLIGHT + 4, floor != ROOF), ("down", x + FLIGHT + WELL_WALL + WELL + 4, floor > 1)) if there]
+        landing = {"up": 90, "down": -90}
+        for way, wall_x in ways:
+            wall = next(f for f in plan.map.fixtures if f.kind.startswith(f"well_wall_{way}") or (
+                way == "up" and f.kind == "well_wall_ground") if f.rect[0] <= wall_x < f.rect[0] + WELL_WALL)
+            bottom_y = wall.rect[1] + wall.rect[3]
+            assert (wall.rect[1], bottom_y) == ends
+            high = FP_FIXTURE_HEIGHTS[wall.kind][1]
+            far = high + FP_FIXTURE_RISES[wall.kind][1]
+            across = next(f for f in plan.map.fixtures if f.kind == f"well_wall_landing_{way}" and f.rect[0] == x + FLIGHT)
+            assert across.rect == (x + FLIGHT, ends[0] - WELL_WALL, STAIR_WIDTH - 2 * FLIGHT, WELL_WALL)
+            assert FP_FIXTURE_HEIGHTS[across.kind] == (landing[way], far)
+            if floor != min(FLOORS):  # (on the ground floor the wall just ends)
+                kind = "roof_guard" if floor == ROOF else "well_wall_front"
+                front = next(
+                    f for f in plan.map.fixtures if f.kind == kind and f.rect[0] <= wall_x < f.rect[0] + f.rect[2]
+                )
+                assert front.rect[1] == ends[1] and FP_FIXTURE_HEIGHTS[kind] == (0, high)
+            for step in _steps(plan, f"stair_{way}_", x):
+                nosing = step.rect[1] + (step.rect[3] if way == "up" else 0)
+                over = high + FP_FIXTURE_RISES[wall.kind][1] * (bottom_y - nosing) / wall.rect[3] - step.height
+                assert 1.0 * PX_PER_M - 1 <= over <= 1.15 * PX_PER_M, step
+
+
 def test_a_staircase_has_two_flights_and_a_well_between_low_walls() -> None:
-    # M2b (the user): 1.5 m flights, 0.16 m low walls 1.1 m over the
-    # treads, a 0.28 m well.
+    # M2b (the user): 1.5 m flights, 0.16 m low walls, a 0.28 m well.
     assert STAIR_WIDTH == 2 * FLIGHT + 2 * WELL_WALL + WELL
     assert (FLIGHT, WELL_WALL, WELL) == (1.5 * PX_PER_M, 8, 14)
-    for step in range(1, TREADS + 1):
-        for way in ("up", "down"):
-            over = FP_FIXTURE_HEIGHTS[f"well_wall_{way}_{step}"][1] - FP_FIXTURE_HEIGHTS[f"stair_{way}_{step}"][1]
-            assert over == pytest.approx(1.1 * PX_PER_M)
     plan = floor_plan(2)
-    walls = [f.rect for f in plan.map.fixtures if f.kind.startswith("well_wall_up")]
+    walls = [f.rect for f in plan.map.fixtures if f.kind == "well_wall_up"]
     assert {rect[0] for rect in walls} == {x + FLIGHT for x, *_ in plan.stairwells}
     assert {rect[2] for rect in walls} == {WELL_WALL}
+
+
+def _steps(plan: FloorPlan, kind: str, stairs_x: int):
+    return [s for s in plan.map.steps if s.kind.startswith(kind) and stairs_x <= s.rect[0] < stairs_x + STAIR_WIDTH]
+
+
+def _top_at(plan: FloorPlan, x: float, y: float) -> float | None:
+    """How high what stands at (x, y) reaches (None: nothing there)."""
+    tops = []
+    for fixture in plan.map.fixtures:
+        left, top, width, length = fixture.rect
+        if left <= x < left + width and top <= y <= top + length:
+            rise = FP_FIXTURE_RISES.get(fixture.kind, (0, 0))[1]
+            tops.append(FP_FIXTURE_HEIGHTS[fixture.kind][1] + rise * (top + length - y) / length)
+    return max(tops, default=None)
+
+
+@pytest.mark.parametrize("floor", FLOORS)
+def test_the_buildings_ends_are_open_over_parapets_that_follow_the_stairs(floor) -> None:
+    # M2b-2 (the user): no walls at the hallway's ends nor on the stairs'
+    # outer sides but parapets, 1.3 m high: level along the hallway and the
+    # landings, along the flights a smooth slope, the stairs' own.
+    plan = floor_plan(floor)
+    (left, top, _, depth), (right, *_) = plan.stairwells
+    width, bottom = plan.map.walkable_bounds[2:]
+    assert (left, right + STAIR_WIDTH) == (14, width - 14)
+    high = 1.3 * PX_PER_M
+    for strip_x, stairs_x, way in ((7, left, "up"), (width - 7, right, "down")):
+        walls = [w for w in plan.map.walls if w[0] <= strip_x < w[0] + w[2]]
+        assert max(w[1] + w[3] for w in walls) == top  # as far as the stairs' back
+        # Along the hallway and the landing in front of the stairs.
+        for y in (bottom - 1, bottom - 80, top + depth, top + depth - 50):
+            assert _top_at(plan, strip_x, y) == high
+        assert _top_at(plan, strip_x, top + 30) == 90 + high  # the landing at the back
+        profile = [_top_at(plan, strip_x, y) for y in range(top, bottom + 1)]
+        assert None not in profile  # no gap
+        if way == "down" and floor == min(FLOORS):
+            continue  # no flight down (the floor above's parapet is over the store room)
+        steps = _steps(plan, f"stair_{way}_", stairs_x)
+        assert len(steps) == TREADS
+        for step in steps:
+            nosing = step.rect[1] + (step.rect[3] if way == "up" else 0)
+            slopes = [f for f in plan.map.fixtures if f.kind == f"stair_parapet_{way}"]
+            (slope,) = slopes
+            x, y0, w, length = slope.rect
+            assert x <= strip_x < x + w
+            over = (
+                FP_FIXTURE_HEIGHTS[slope.kind][1]
+                + FP_FIXTURE_RISES[slope.kind][1] * (y0 + length - nosing) / length
+                - step.height
+            )
+            assert over == pytest.approx(high, abs=1), step  # (treads are whole px)
+        if way == "up":  # no step anywhere, from the hallway up to the landing
+            climbs = [a - b for a, b in zip(profile, profile[1:])]
+            assert max(climbs) == pytest.approx(7.5 / 13.5) and min(climbs) >= 0
+
+
+def test_the_ground_floor_has_a_store_room_with_a_small_blue_door_under_both_stairs() -> None:
+    # M2b-2 (the user, docs/art_references/一樓樓梯參考.jpg).
+    plan = floor_plan(min(FLOORS))
+    bounds = plan.map.walkable_bounds
+    doors = [f.rect for f in plan.map.scenery if f.kind == "store_door"]
+    stores = _fixtures(plan, "store")
+    assert len(doors) == len(stores) == 2
+    for (x, top, width, depth), store, door in zip(plan.stairwells, stores, doors):
+        # Under the flight down from the floor above, right of the low wall,
+        # out to the wall or the building's end.
+        left = x + FLIGHT + WELL_WALL
+        right = bounds[2] if x > 1000 else x + width
+        front = store.rect[1] + store.rect[3]
+        assert store.rect == (left, top + 75, right - left, FP_STORE)
+        assert door[1] == front and left < door[0] and door[0] + door[2] < x + width
+        assert (door[2], FP_FIXTURE_HEIGHTS["store_door"]) == (0.8 * PX_PER_M, (0, 1.8 * PX_PER_M))
+        # Open floor in front of it.
+        bay = pygame.Rect(left, front, x + width - left, top + depth - front)
+        assert not any(bay.colliderect(f.rect) for f in plan.map.fixtures)
+    red, green, blue = FIXTURE_COLORS["store_door"]
+    assert blue > green > red
+    for floor in MAP_FLOORS[1:]:
+        assert not any("store" in f.kind for f in (*floor_plan(floor).map.fixtures, *floor_plan(floor).map.scenery))
+
+
+@pytest.mark.parametrize("floor", FLOORS)
+def test_nobody_walks_out_at_the_buildings_ends(floor) -> None:
+    data = floor_plan(floor).map
+    _, _, width, bottom = data.walkable_bounds
+    solid = [pygame.Rect(r) for r in (*data.walls, *(f.rect for f in data.fixtures))]
+    for x in (0, 13, width - 14, width - 1):
+        for y in range(bottom):
+            assert any(r.collidepoint(x, y) for r in solid), (x, y)
 
 
 def test_the_roof_has_only_the_stairs_and_the_sky() -> None:

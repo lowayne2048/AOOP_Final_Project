@@ -7,7 +7,13 @@ import pytest
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
 from floor_plan import FLOORS, MAP_FLOORS, ROOF, floor_plan  # noqa: E402
-from map_data import FP_FIXTURE_HEIGHTS, FP_FLOOR_HEIGHT, FP_PARTITION_HEIGHTS, FP_RISER  # noqa: E402
+from map_data import (  # noqa: E402
+    FP_FIXTURE_HEIGHTS,
+    FP_FIXTURE_RISES,
+    FP_FLOOR_HEIGHT,
+    FP_PARTITION_HEIGHTS,
+    FP_RISER,
+)
 from frontend3d import building3d  # noqa: E402
 from frontend3d.building3d import SHARED, cropped, left_staircase, stair_boxes  # noqa: E402
 from frontend3d.world3d import floor_height  # noqa: E402
@@ -81,7 +87,9 @@ def test_the_slabs_leave_the_stairwell_open_from_floor_to_floor() -> None:
             slab = sum(_inside(point, b.rect) for b in floors)
             other = any(_inside(point, r) for r in walls + open_)
             assert slab == (0 if other else 1), (floor, point)
-    assert STAIRS.opening == (14, 164, 180, 225)  # the flights, the well, the landing at the back
+    # The flights, the well, the landing at the back; M2b-2: out to the
+    # building's end.
+    assert STAIRS.opening == (0, 164, 194, 225)
 
 
 def test_walls_stand_from_the_slab_to_the_ceiling_a_whole_storey_up() -> None:
@@ -103,25 +111,28 @@ def test_only_what_is_there_is_built() -> None:
         data = floor_plan(floor).map
         base = floor_height(floor)
         partitions = [
-            ("partition", p, base + FP_PARTITION_HEIGHTS[0], base + FP_PARTITION_HEIGHTS[1])
+            ("partition", p, base + FP_PARTITION_HEIGHTS[0], base + FP_PARTITION_HEIGHTS[1], (0, 0))
             for r in data.partitions
             for p in cropped(r, STAIRS.region)
         ]
         things = partitions + [
-            (t.kind, p, base + FP_FIXTURE_HEIGHTS[t.kind][0], base + FP_FIXTURE_HEIGHTS[t.kind][1])
+            (
+                t.kind, p, base + FP_FIXTURE_HEIGHTS[t.kind][0], base + FP_FIXTURE_HEIGHTS[t.kind][1],
+                FP_FIXTURE_RISES.get(t.kind, (0, 0)),  # M2b-2 (no slope is cut by the region)
+            )
             for t in (*data.fixtures, *data.scenery, *data.steps)
             if t.kind not in SHARED
             for p in cropped(t.rect, STAIRS.region)
         ]
         built = [
-            (b.kind, b.rect, b.low, b.high)
+            (b.kind, b.rect, b.low, b.high, b.rises)
             for b in boxes
             if b.floor == floor and b.kind not in ("floor", "ceiling", "wall")
         ]
-        assert built == things  # at their heights (the low walls round the well 1.1 m over the treads)
+        assert built == things  # at their heights
     roof = {b.kind for b in boxes if b.floor == ROOF}
     assert {"stair_parapet", "roof_guard"} <= roof
-    assert any(b.kind.startswith("stair_under") for b in boxes if b.floor == min(FLOORS))
+    assert any(b.kind == "store_door" for b in boxes if b.floor == min(FLOORS))
 
 
 # --- what is seen (offscreen, every box flat in its tag's color) -------------
@@ -156,7 +167,7 @@ def test_both_flights_are_seen_from_either_half_of_a_landing(camera) -> None:
     # the well.
     for x, yaw, pitch in ((STAIRS.up_x, 60, -35), (STAIRS.down_x, 120, -20)):
         seen = camera.count(x, STAIRS.back, eye, yaw, pitch)
-        assert seen["flight up from 2F"] > 300 and seen["flight down from 3F"] > 300, (x, seen)
+        assert min(seen["flight up from 2F"], seen["flight down from 3F"]) > 200, (x, seen)  # (M2b-2: higher low walls)
 
 
 def _past_2f(box):
@@ -238,7 +249,16 @@ def _seen(boxes, start, direction) -> tuple[str, float] | None:
     for box in boxes:
         x, y, width, height = box.rect
         enter, leave = 0.0, float("inf")
-        for at, way, low, high in zip(start, direction, (x, y, box.low), (x + width, y + height, box.high)):
+        # M2b-2: over the bottom and under the top, which may slope (by map
+        # y): heights over each.
+        spans = [(start[0], direction[0], x, x + width), (start[1], direction[1], y, y + height)]
+        for level, rise, low, high in (
+            (box.low, box.rises[0], 0.0, float("inf")), (box.high, box.rises[1], float("-inf"), 0.0)
+        ):
+            slope = rise / height
+            over = start[2] - level - slope * (y + height - start[1])
+            spans.append((over, direction[2] + slope * direction[1], low, high))
+        for at, way, low, high in spans:
             if way == 0:
                 if not low < at < high:
                     break
@@ -305,3 +325,137 @@ def test_the_hallway_has_its_ceiling_at_3_2_m_and_the_sky_over_the_parapet(build
     assert _seen(building, (*eye[:2], base + 40), (0, 1, 0))[0] == "parapet"
     assert _seen(building, eye, (0, 1, 0)) is None  # over it, at eye level
     assert _seen(building, eye, (0, 1, 0.5)) is None  # and up, past the ceiling's edge
+
+
+# --- M2b-2: the building's ends, open over parapets ------------------------------
+
+
+def test_the_hallways_ends_are_open_to_the_sky_over_the_parapet(building) -> None:
+    plan = floor_plan(2)
+    for floor in FLOORS:
+        base = floor_height(floor)
+        for x, way in ((300, -1), (plan.map.walkable_bounds[2] - 300, 1)):
+            for height, met in ((80, None), (160 - 2, None), (60, "parapet")):
+                seen = _seen(building, (x, HALLWAY, base + height), (way, 0, 0))
+                assert (seen and seen[0]) == met, (floor, x, height, seen)
+
+
+def test_the_stairs_outer_side_is_open_over_a_parapet_as_steep_as_they_are(building) -> None:
+    plan = floor_plan(2)
+    (left, top, width, _), (right, *_) = plan.stairwells
+    for floor in (1, 2, 3):
+        base = floor_height(floor)
+        # Up from this floor (left), down to it from the floor above (right):
+        # over each step and over the landing, out to the sky at eye level,
+        # the parapet under 1.3 m.
+        for stairs_x, kind, way, plan_floor in ((left, "stair_up_", -1, floor), (right, "stair_down_", 1, floor + 1)):
+            from_floor = floor_height(plan_floor)
+            steps = [
+                s for s in floor_plan(plan_floor).map.steps
+                if s.kind.startswith(kind) and stairs_x <= s.rect[0] < stairs_x + width
+            ]
+            places = [(s.rect[0] + 40, s.rect[1] + s.rect[3] / 2, from_floor + s.height) for s in steps]
+            places.append((stairs_x + (40 if way < 0 else width - 40), top + 35, base + FP_FLOOR_HEIGHT / 2))
+            assert len(places) == 12
+            for x, y, stands in places:
+                assert _seen(building, (x, y, stands + 80), (way, 0, 0)) is None, (floor, x, y)
+                met = _seen(building, (x, y, stands + 58), (way, 0, 0))
+                assert met[0].startswith("stair_parapet"), (floor, x, y, met)
+
+
+def test_a_slope_cut_off_keeps_its_line() -> None:
+    from frontend3d.building3d import storey
+
+    plan = floor_plan(2)
+    (whole,) = [b for b in storey(plan, [plan.map.walkable_bounds], []) if b.kind == "stair_parapet_up"]
+    x, y, width, length = whole.rect
+    (piece,) = [b for b in storey(plan, [(0, y + 40, 100, 50)], []) if b.kind == "stair_parapet_up"]
+    assert piece.rect == (x, y + 40, width, 50)
+
+    def top(box, at: float) -> float:
+        return box.high + box.rises[1] * (box.rect[1] + box.rect[3] - at) / box.rect[3]
+
+    for at in (y + 40, y + 65, y + 90):
+        assert top(piece, at) == pytest.approx(top(whole, at))
+    assert whole.high - whole.low == piece.high - piece.low
+
+
+def test_a_sloping_box_is_drawn_with_upright_sides_and_a_tilted_top() -> None:
+    from panda3d.core import GeomVertexReader
+
+    from frontend3d.geometry import box_node
+
+    data = box_node("slope", (0, 0, 0), (1, 4, 2), (1, 1, 1, 1), rises=(0.0, 3.0)).getGeom(0).getVertexData()
+    vertex, normal = GeomVertexReader(data, "vertex"), GeomVertexReader(data, "normal")
+    tops = 0
+    while not vertex.isAtEnd():
+        (x, y, z), (nx, ny, nz) = vertex.getData3(), normal.getData3()
+        assert z in (0, 2 + 3.0 * y / 4)  # the bottom level, the top climbing
+        assert nx * nx + ny * ny + nz * nz == pytest.approx(1)
+        if nz > 0:
+            tops += 1
+            assert (ny, nz) == (pytest.approx(-0.6), pytest.approx(0.8))  # square to the 3-4-5 slope
+        elif nz < 0:
+            assert (nx, ny, nz) == (0, 0, -1)
+        else:
+            assert abs(nx) + abs(ny) == 1
+    assert tops == 4
+
+
+def test_the_slopes_are_drawn_and_nothing_by_the_stairs_is_built_twice(building) -> None:
+    from frontend3d.scene3d import scene_from_boxes
+
+    (slope,) = [b for b in building if b.kind == "stair_parapet_up" and b.floor == 2]
+    low, high = scene_from_boxes([slope], merge=False).root.getTightBounds()
+    assert low[2] == pytest.approx(slope.low / 50) and high[2] == pytest.approx((slope.high + slope.rises[1]) / 50)
+    parapets = [(b.rect, b.low, b.high) for b in building if "parapet" in b.kind]
+    assert len(parapets) == len(set(parapets))  # a landing between two floors is one
+
+
+def test_the_flights_undersides_are_one_smooth_slope_meeting_the_landings(building) -> None:
+    # M2b-2 (the user): from below a flight is a plane, not steps.
+    plan = floor_plan(2)
+    x, top, width, depth = plan.stairwells[0]
+    landing_y, floor_y = top + 75, top + depth - 75
+    up = [(52, y) for y in range(landing_y - 11, floor_y - 4, 3)]  # 2F's flight up, from 1F's
+    down = [(156, y) for y in range(landing_y + 1, floor_y, 3)]  # 2F's flight down, from 1F
+    for places, kind, end in ((up, "stair_slab_up", 180 + 80), (down, "stair_slab_down", 80)):
+        heights = []
+        for px, py in places:
+            start = 180 - 20 if kind == "stair_slab_up" else 10
+            met = _seen([b for b in building if b.floor == 2 or b.kind == "landing_up"], (px, py, start), (0, 0, 1))
+            assert met[0] == kind or (py < landing_y and met[0] == "landing_up"), (px, py, met)
+            heights.append(start + met[1])
+        climbs = [(a - b) / 3 for a, b in zip(heights, heights[1:])]
+        assert max(climbs) - min(climbs) < 1e-6 and abs(climbs[0]) == pytest.approx(7.5 / 13.5, abs=0.01)
+        assert heights[0] == pytest.approx(end, abs=1.5)  # on into the landing's underside
+
+
+def test_nothing_of_a_flight_shows_over_its_steps(building) -> None:
+    for step in (s for s in floor_plan(2).map.steps if s.kind.startswith("stair_")):
+        x, y, width, length = step.rect
+        for at in (y + 0.5, y + length / 2, y + length - 0.5):
+            met = _seen([b for b in building if b.floor == 2], (x + 30, at, 180 + step.height + 5), (0, 0, -1))
+            assert met == (step.kind, pytest.approx(5)), step
+
+
+def test_the_stairs_hang_no_lower_than_the_slab_over_the_floor_below(building) -> None:
+    # Or the ceiling's light would shade a strip of what is under them.
+    _, flights_bottom = STAIRS.flights
+    for box in building:
+        if box.floor > 1 and box.kind.startswith(("well_wall", "stair_")) and box.rect[1] + box.rect[3] >= flights_bottom:
+            assert box.low >= floor_height(box.floor) - SLAB, box
+
+
+def test_the_other_floors_hallways_are_seen_from_the_stairs(camera) -> None:
+    # M2c: halfway between 2F and 3F, looking back at the hallways.
+    def hallway(box):
+        # Its parapets (the floor's tiles are not one flat color).
+        return f"{box.floor}F" if box.kind == "parapet" and box.floor in (2, 3) else None
+
+    camera.show(stair_boxes(), hallway, {"2F": RED, "3F": BLUE})
+    between = floor_height(2) + FP_FLOOR_HEIGHT / 2
+    down = camera.count(STAIRS.up_x, STAIRS.back, between + 80, 90, -25)
+    up = camera.count(STAIRS.down_x, 340, floor_height(3) - 4 * FP_RISER + 80, 90, -10)
+    assert down["2F"] > 300, down
+    assert up["3F"] > 300, up

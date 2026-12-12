@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from math import hypot
+
 from panda3d.core import Geom, GeomNode, GeomTriangles, GeomVertexData, GeomVertexFormat, GeomVertexWriter
 
 Color = tuple[float, float, float, float]
@@ -18,12 +20,21 @@ _FACES = (
 )
 
 
-def box_node(name: str, low: tuple[float, float, float], high: tuple[float, float, float], color: Color) -> GeomNode:
-    """An axis-aligned box from corner ``low`` to corner ``high``."""
+def box_node(
+    name: str, low: tuple[float, float, float], high: tuple[float, float, float], color: Color, rises: tuple[float, float] = (0.0, 0.0)
+) -> GeomNode:
+    """An axis-aligned box from corner ``low`` to corner ``high``; M2b-2:
+    its bottom and its top are as much higher at the end at the larger y as
+    ``rises`` says (the sides stay upright)."""
     corners = [
-        (high[0] if i & 1 else low[0], high[1] if i & 2 else low[1], high[2] if i & 4 else low[2])
+        (
+            high[0] if i & 1 else low[0],
+            high[1] if i & 2 else low[1],
+            (high[2] if i & 4 else low[2]) + (rises[i >> 2] if i & 2 else 0.0),
+        )
         for i in range(8)
     ]
+    run = high[1] - low[1]
     data = GeomVertexData(name, GeomVertexFormat.getV3n3c4(), Geom.UHStatic)
     data.setNumRows(24)
     vertex = GeomVertexWriter(data, "vertex")
@@ -31,6 +42,10 @@ def box_node(name: str, low: tuple[float, float, float], high: tuple[float, floa
     tint = GeomVertexWriter(data, "color")
     triangles = GeomTriangles(Geom.UHStatic)
     for face, (direction, indexes) in enumerate(_FACES):
+        if direction[2]:  # square to the slope
+            rise = rises[direction[2] > 0]
+            length = hypot(run, rise)
+            direction = (0, -direction[2] * rise / length, direction[2] * run / length)
         for index in indexes:
             vertex.addData3(*corners[index])
             normal.addData3(*direction)

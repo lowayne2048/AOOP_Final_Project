@@ -20,13 +20,13 @@ from dataclasses import dataclass
 
 from floor_plan import FLIGHT, FLOORS, LANDING, MAP_FLOORS, STAIR_WALL, WALL, FloorPlan, floor_plan
 from map_data import FP_FLOOR_HEIGHT, FP_PARTITION_HEIGHTS, RectData
-from frontend3d.scene3d import Box, box_color, fixture_heights, scene_from_boxes
+from frontend3d.scene3d import Box, box_color, fixture_heights, fixture_rises, scene_from_boxes
 from frontend3d.world3d import floor_height
 
 # Every floor but the ground floor has the landing halfway down (and the wall
-# across the well on it): it is the floor below's landing halfway up, built
+# across the well and the parapet on it): it is the floor below's landing halfway up, built
 # with that floor.
-SHARED = frozenset({"landing_down", "well_wall_landing_down"})
+SHARED = frozenset({"landing_down", "well_wall_landing_down", "stair_parapet_landing_down"})
 FLOOR_TOP = 2.0  # px: the slab's top, the floor's color; the rest the ceiling's
 # T1-2b: the ground round the building (seen from the windows and over the
 # parapets), just under the ground floor's floor; 40 m out every way.
@@ -50,7 +50,9 @@ class Staircase:
 
     rect: RectData  # its inside
     region: tuple[RectData, RectData]  # the staircase with its walls; the hallway
-    opening: RectData  # open from floor to floor: the flights, the well, the landing at the back
+    # Open from floor to floor: the flights, the well, the landing at the
+    # back, and (M2b-2) the building's end beside them.
+    opening: RectData
 
     @property
     def x(self) -> int:
@@ -86,8 +88,7 @@ def left_staircase(plan: FloorPlan | None = None) -> Staircase:
     _, _, _, bounds_height = data.walkable_bounds
     block = (0, 0, x + width + WALL, hallway_wall)
     hallway = (0, hallway_wall, hallway_end, bounds_height - hallway_wall)
-    opening = (x, top, width, depth - LANDING)
-    return Staircase((x, top, width, depth), (block, hallway), opening)
+    return Staircase((x, top, width, depth), (block, hallway), stairwell_openings(plan)[0])
 
 
 def crop(rect: RectData, to: RectData) -> RectData | None:
@@ -140,22 +141,34 @@ def storey(plan: FloorPlan, region, openings) -> list[FloorBox]:
     slab = FP_FLOOR_HEIGHT - ceiling
     boxes: list[FloorBox] = []
 
-    def add(kind: str, rect: RectData, low: float, high: float) -> None:
+    def add(kind: str, rect: RectData, low: float, high: float, rises=(0.0, 0.0)) -> None:
+        _, y, _, length = rect
         for piece in cropped(rect, region):
-            boxes.append(FloorBox(kind, piece, base + low, base + high, floor))
+            # A slope's piece starts as far up it as it was cut off.
+            start = (y + length - piece[1] - piece[3]) / length
+            boxes.append(
+                FloorBox(
+                    kind,
+                    piece,
+                    base + low + rises[0] * start,
+                    base + high + rises[1] * start,
+                    (rises[0] * piece[3] / length, rises[1] * piece[3] / length),
+                    floor,
+                )
+            )
 
     walls = [piece for rect in data.walls for piece in cropped(rect, region)]
     holes = walls + (list(openings) if floor > min(FLOORS) else [])
     for rect in cover(region, holes):
-        boxes.append(FloorBox("ceiling", rect, base - slab, base - FLOOR_TOP, floor))
-        boxes.append(FloorBox("floor", rect, base - FLOOR_TOP, base, floor))
+        boxes.append(FloorBox("ceiling", rect, base - slab, base - FLOOR_TOP, floor=floor))
+        boxes.append(FloorBox("floor", rect, base - FLOOR_TOP, base, floor=floor))
     for rect in data.walls:
         add("wall", rect, -slab, ceiling)
     for rect in data.partitions:
         add("partition", rect, *FP_PARTITION_HEIGHTS)
     for thing in (*data.fixtures, *data.scenery, *data.steps):
         if thing.kind not in SHARED:
-            add(thing.kind, thing.rect, *fixture_heights(thing.kind))
+            add(thing.kind, thing.rect, *fixture_heights(thing.kind), fixture_rises(thing.kind))
     return boxes
 
 
@@ -170,8 +183,13 @@ def stair_boxes(floors=None) -> list[FloorBox]:
 
 
 def stairwell_openings(plan: FloorPlan) -> list[RectData]:
-    """T1-2b: where every staircase is open from floor to floor."""
-    return [(x, top, width, depth - LANDING) for x, top, width, depth in plan.stairwells]
+    """T1-2b: where every staircase is open from floor to floor; M2b-2: out
+    to the building's end (the left staircase's left, the right one's right)."""
+    (x, top, width, depth), (right_x, right_top, right_width, right_depth) = plan.stairwells
+    return [
+        (x - WALL, top, width + WALL, depth - LANDING),
+        (right_x, right_top, right_width + WALL, right_depth - LANDING),
+    ]
 
 
 def building_boxes(plans=None) -> list[FloorBox]:
@@ -185,7 +203,7 @@ def building_boxes(plans=None) -> list[FloorBox]:
     boxes = [box for floor in sorted(plans) for box in storey(plans[floor], region, openings)]
     x, y, width, height = ground_plan.map.walkable_bounds
     around = GROUND_REACH
-    boxes.append(FloorBox("ground", (x - around, y - around, width + 2 * around, height + 2 * around), *GROUND, 0))
+    boxes.append(FloorBox("ground", (x - around, y - around, width + 2 * around, height + 2 * around), *GROUND))
     return boxes
 
 
