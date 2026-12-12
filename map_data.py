@@ -301,6 +301,13 @@ FP_FIXTURE_HEIGHTS = {
     "stair_parapet_down": (-FP_SOFFIT, 65),
     "stair_parapet_landing": (FP_FLOOR_HEIGHT / 2 - FP_SOFFIT, FP_FLOOR_HEIGHT / 2 + 65),
     "stair_parapet_landing_down": (-FP_FLOOR_HEIGHT / 2 - FP_SOFFIT, -FP_FLOOR_HEIGHT / 2 + 65),
+    # M1c-1: outside the ground floor: the walkway along the hallway (as
+    # high as its floor), and the brick planters round it (0.45 m) with the
+    # stone on their edge and the earth in them.
+    "walkway": (-3, 0),
+    "planter": (0, 22),
+    "planter_edge": (22, 24),
+    "planter_earth": (24, 24.5),
 }
 # M2b-2: kinds that slope along the map's y: how much higher their far end
 # (the smaller y) is than the near one, FP_FIXTURE_HEIGHTS': (bottom, top).

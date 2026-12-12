@@ -411,9 +411,11 @@ def test_the_buildings_ends_are_open_over_parapets_that_follow_the_stairs(floor)
     for strip_x, stairs_x, way in ((7, left, "up"), (width - 7, right, "down")):
         walls = [w for w in plan.map.walls if w[0] <= strip_x < w[0] + w[2]]
         assert max(w[1] + w[3] for w in walls) == top  # as far as the stairs' back
-        # Along the hallway and the landing in front of the stairs.
+        # Along the hallway and the landing in front of the stairs (M1c-1:
+        # on the ground floor a planter, not a parapet).
+        level = 22 if floor == min(FLOORS) else high
         for y in (bottom - 1, bottom - 80, top + depth, top + depth - 50):
-            assert _top_at(plan, strip_x, y) == high
+            assert _top_at(plan, strip_x, y) == level
         assert _top_at(plan, strip_x, top + 30) == 90 + high  # the landing at the back
         profile = [_top_at(plan, strip_x, y) for y in range(top, bottom + 1)]
         assert None not in profile  # no gap
@@ -434,6 +436,8 @@ def test_the_buildings_ends_are_open_over_parapets_that_follow_the_stairs(floor)
             )
             assert over == pytest.approx(high, abs=1), step  # (treads are whole px)
         if way == "up":  # no step anywhere, from the hallway up to the landing
+            if floor == min(FLOORS):
+                profile = profile[: slopes[0].rect[1] + slopes[0].rect[3] - top]  # as far as the planter
             climbs = [a - b for a, b in zip(profile, profile[1:])]
             assert max(climbs) == pytest.approx(7.5 / 13.5) and min(climbs) >= 0
 
@@ -463,6 +467,40 @@ def test_the_ground_floor_has_a_store_room_with_a_small_blue_door_under_both_sta
         assert not any("store" in f.kind for f in (*floor_plan(floor).map.fixtures, *floor_plan(floor).map.scenery))
 
 
+def test_the_ground_floor_is_open_to_a_walkway_with_planters_round_it() -> None:
+    # M1c-1 (the user): no parapet on 1F; 3 m out brick planters, closing
+    # the walkway's and the hallway's ends too.
+    plan = floor_plan(min(FLOORS))
+    upper = floor_plan(2)
+    edge = upper.map.walkable_bounds[3] - PARAPET[0]  # the hallway's
+    width, bottom = plan.map.walkable_bounds[2:]
+    assert not _fixtures(plan, "parapet") and len(_fixtures(upper, "parapet")) == 3
+    (walkway,) = [f.rect for f in plan.map.scenery if f.kind == "walkway"]
+    assert walkway == (0, edge, width, 3 * PX_PER_M)
+    front, left, right = [pygame.Rect(f.rect) for f in _fixtures(plan, "planter")]
+    assert front.top == edge + 3 * PX_PER_M and front.height == 1.5 * PX_PER_M and front.bottom == bottom
+    assert left.right == 14 and right.left == width - 14 and left.bottom == right.bottom == front.top
+    assert front.left == left.left and front.right == right.right
+    # Nothing in the way between the hallway's wall and the planters.
+    open_floor = pygame.Rect(14, edge - HALLWAY_WIDTH, width - 28, front.top - edge + HALLWAY_WIDTH)
+    solid = (*plan.map.walls, *(f.rect for f in plan.map.fixtures))
+    assert open_floor.collidelist([pygame.Rect(r) for r in solid]) == -1
+    for floor in MAP_FLOORS[1:]:
+        assert not floor_plan(floor).garden
+
+
+def test_what_grows_outside_stands_in_the_planters() -> None:
+    plan = floor_plan(min(FLOORS))
+    beds = [pygame.Rect(f.rect) for f in _fixtures(plan, "planter")]
+    kinds = [f.kind for f in plan.garden]
+    assert {"tree", "shrub", "bush", "flowers", "notice_board"} == set(kinds)
+    assert kinds.count("flowers") == len(beds) and kinds.count("tree") >= 6 and kinds.count("notice_board") == 2
+    for thing in plan.garden:
+        assert any(bed.contains(pygame.Rect(thing.rect)) for bed in beds), thing
+    solid = [pygame.Rect(f.rect) for f in plan.garden if f.kind != "flowers"]
+    assert all(not a.colliderect(b) for i, a in enumerate(solid) for b in solid[i + 1:])
+
+
 @pytest.mark.parametrize("floor", FLOORS)
 def test_nobody_walks_out_at_the_buildings_ends(floor) -> None:
     data = floor_plan(floor).map
@@ -471,6 +509,8 @@ def test_nobody_walks_out_at_the_buildings_ends(floor) -> None:
     for x in (0, 13, width - 14, width - 1):
         for y in range(bottom):
             assert any(r.collidepoint(x, y) for r in solid), (x, y)
+    for x in range(0, width, 7):  # along the hallway's outside
+        assert any(r.collidepoint(x, bottom - 1) for r in solid), x
 
 
 def test_the_roof_has_only_the_stairs_and_the_sky() -> None:

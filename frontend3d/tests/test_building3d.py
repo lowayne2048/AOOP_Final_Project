@@ -32,6 +32,11 @@ def _inside(point, rect) -> bool:
     return rect[0] <= x < rect[0] + rect[2] and rect[1] <= y < rect[1] + rect[3]
 
 
+def _outside(plan) -> list:
+    """M1c-1: the walkway and the planters: on the ground, no slab."""
+    return [f.rect for f in (*plan.map.fixtures, *plan.map.scenery) if f.kind in ("walkway", "planter")]
+
+
 def test_each_floor_is_built_at_its_own_height() -> None:
     boxes = stair_boxes()
     for floor in MAP_FLOORS:
@@ -82,7 +87,7 @@ def test_the_slabs_leave_the_stairwell_open_from_floor_to_floor() -> None:
         assert {(b.low, b.high) for b in ceilings} == {(base - SLAB, base - 2)}
         assert [b.rect for b in floors] == [b.rect for b in ceilings]
         walls = [p for r in floor_plan(floor).map.walls for p in cropped(r, STAIRS.region)]
-        open_ = [STAIRS.opening] if floor != min(FLOORS) else []
+        open_ = [STAIRS.opening] if floor != min(FLOORS) else _outside(floor_plan(floor))
         for point in points:
             slab = sum(_inside(point, b.rect) for b in floors)
             other = any(_inside(point, r) for r in walls + open_)
@@ -90,6 +95,9 @@ def test_the_slabs_leave_the_stairwell_open_from_floor_to_floor() -> None:
     # The flights, the well, the landing at the back; M2b-2: out to the
     # building's end.
     assert STAIRS.opening == (0, 164, 194, 225)
+    # The hallway in front as far as the upper floors' parapets (M1c-1).
+    _, hallway = STAIRS.region
+    assert hallway[1] + hallway[3] == floor_plan(2).map.walkable_bounds[3]
 
 
 def test_walls_stand_from_the_slab_to_the_ceiling_a_whole_storey_up() -> None:
@@ -220,8 +228,10 @@ def test_the_whole_building_has_every_floor_with_both_staircases_open() -> None:
         data = floor_plan(floor).map
         floors = _of(boxes, floor, "floor")
         walls = list(data.walls)
-        open_ = openings if floor != min(FLOORS) else []
+        open_ = openings if floor != min(FLOORS) else _outside(floor_plan(floor))
         for point in points:
+            if not _inside(point, data.walkable_bounds):
+                continue  # (M1c-1: the ground floor's reaches farther)
             slab = sum(_inside(point, b.rect) for b in floors)
             other = any(_inside(point, r) for r in walls + open_)
             assert slab == (0 if other else 1), (floor, point)
@@ -335,7 +345,8 @@ def test_the_hallways_ends_are_open_to_the_sky_over_the_parapet(building) -> Non
     for floor in FLOORS:
         base = floor_height(floor)
         for x, way in ((300, -1), (plan.map.walkable_bounds[2] - 300, 1)):
-            for height, met in ((80, None), (160 - 2, None), (60, "parapet")):
+            low = ((60, None), (15, "planter")) if floor == min(FLOORS) else ((60, "parapet"),)  # M1c-1
+            for height, met in ((80, None), (160 - 2, None), *low):
                 seen = _seen(building, (x, HALLWAY, base + height), (way, 0, 0))
                 assert (seen and seen[0]) == met, (floor, x, height, seen)
 

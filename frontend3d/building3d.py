@@ -18,8 +18,20 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from floor_plan import FLIGHT, FLOORS, LANDING, MAP_FLOORS, STAIR_WALL, WALL, FloorPlan, floor_plan
+from floor_plan import (
+    FLIGHT,
+    FLOORS,
+    HALLWAY_WIDTH,
+    LANDING,
+    MAP_FLOORS,
+    PARAPET,
+    STAIR_WALL,
+    WALL,
+    FloorPlan,
+    floor_plan,
+)
 from map_data import FP_FLOOR_HEIGHT, FP_PARTITION_HEIGHTS, RectData
+from frontend3d.garden3d import garden_mesh
 from frontend3d.scene3d import Box, box_color, fixture_heights, fixture_rises, scene_from_boxes
 from frontend3d.world3d import floor_height
 
@@ -33,6 +45,8 @@ FLOOR_TOP = 2.0  # px: the slab's top, the floor's color; the rest the ceiling's
 GROUND = (-40.0, -3.0)
 GROUND_REACH = 2000
 GROUND_COLOR = (118, 126, 108)
+# M1c-1: they have ground of their own, no slab.
+OUTSIDE = frozenset({"walkway", "planter"})
 SKY_COLOR = (170, 206, 236)  # colors3d.WALL_COLORS["sky"]
 
 
@@ -85,9 +99,8 @@ def left_staircase(plan: FloorPlan | None = None) -> Staircase:
     # door); out to the parapet.
     pieces = sorted(r for r in data.walls if r[1] == hallway_wall and r[3] == WALL and r[0] < x + width + WALL)
     hallway_end = max(r[0] + r[2] for r in pieces)
-    _, _, _, bounds_height = data.walkable_bounds
     block = (0, 0, x + width + WALL, hallway_wall)
-    hallway = (0, hallway_wall, hallway_end, bounds_height - hallway_wall)
+    hallway = (0, hallway_wall, hallway_end, WALL + HALLWAY_WIDTH + PARAPET[0])
     return Staircase((x, top, width, depth), (block, hallway), stairwell_openings(plan)[0])
 
 
@@ -132,8 +145,9 @@ def cover(areas, holes) -> list[RectData]:
 
 
 def storey(plan: FloorPlan, region, openings) -> list[FloorBox]:
-    """One floor's boxes in the ``region`` (rects), at its height; its slab
-    open over the ``openings`` (the stairwells; not on the ground floor)."""
+    """One floor's boxes in the ``region`` (rects; None: all of it, whatever
+    reaches out of its bounds too), at its height; its slab open over the
+    ``openings`` (the stairwells; not on the ground floor)."""
     floor = plan.floor
     data = plan.map
     base = floor_height(floor)
@@ -141,9 +155,12 @@ def storey(plan: FloorPlan, region, openings) -> list[FloorBox]:
     slab = FP_FLOOR_HEIGHT - ceiling
     boxes: list[FloorBox] = []
 
+    def inside(rect: RectData) -> list[RectData]:
+        return [rect] if region is None else cropped(rect, region)
+
     def add(kind: str, rect: RectData, low: float, high: float, rises=(0.0, 0.0)) -> None:
         _, y, _, length = rect
-        for piece in cropped(rect, region):
+        for piece in inside(rect):
             # A slope's piece starts as far up it as it was cut off.
             start = (y + length - piece[1] - piece[3]) / length
             boxes.append(
@@ -157,9 +174,10 @@ def storey(plan: FloorPlan, region, openings) -> list[FloorBox]:
                 )
             )
 
-    walls = [piece for rect in data.walls for piece in cropped(rect, region)]
+    walls = [piece for rect in data.walls for piece in inside(rect)]
     holes = walls + (list(openings) if floor > min(FLOORS) else [])
-    for rect in cover(region, holes):
+    holes += [thing.rect for thing in (*data.fixtures, *data.scenery) if thing.kind in OUTSIDE]
+    for rect in cover([data.walkable_bounds] if region is None else region, holes):
         boxes.append(FloorBox("ceiling", rect, base - slab, base - FLOOR_TOP, floor=floor))
         boxes.append(FloorBox("floor", rect, base - FLOOR_TOP, base, floor=floor))
     for rect in data.walls:
@@ -198,9 +216,8 @@ def building_boxes(plans=None) -> list[FloorBox]:
     on the ground."""
     plans = plans or {floor: floor_plan(floor) for floor in MAP_FLOORS}
     ground_plan = plans[min(FLOORS)]
-    region = [ground_plan.map.walkable_bounds]
     openings = stairwell_openings(ground_plan)
-    boxes = [box for floor in sorted(plans) for box in storey(plans[floor], region, openings)]
+    boxes = [box for floor in sorted(plans) for box in storey(plans[floor], None, openings)]
     x, y, width, height = ground_plan.map.walkable_bounds
     around = GROUND_REACH
     boxes.append(FloorBox("ground", (x - around, y - around, width + 2 * around, height + 2 * around), *GROUND))
@@ -210,7 +227,12 @@ def building_boxes(plans=None) -> list[FloorBox]:
 def build_building(plans=None, merge: bool = True, **options):
     """T1-2b: the building's static scene (no stall doors: view3d)."""
     options.setdefault("color", building_color)
-    return scene_from_boxes(building_boxes(plans), merge, name="building", **options)
+    plans = plans or {floor: floor_plan(floor) for floor in MAP_FLOORS}
+    scene = scene_from_boxes(building_boxes(plans), merge, name="building", **options)
+    for plan in plans.values():
+        if plan.garden:  # M1c-1
+            scene.root.attachNewNode(garden_mesh(plan.garden).node())
+    return scene
 
 
 def building_color(box) -> tuple[int, int, int]:

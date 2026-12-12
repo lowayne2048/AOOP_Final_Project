@@ -39,6 +39,12 @@ TILE_M = 0.3
 TILE_PX = 64
 GROUT_PX = 3
 GROUT = 0.72  # how dark the grout is (the tile 1.0, times the floor's color)
+# M1c-1: a planter's bricks, laid the same way on its sides: two courses in
+# the texture, the second half a brick on. Times the color of the mortar.
+BRICK_M = (0.22, 0.073)  # with its mortar
+BRICKS_PX = (64, 48)
+MORTAR_PX = 3
+BRICK = (0.76, 0.48, 0.40)
 
 
 @dataclass(frozen=True)
@@ -110,9 +116,11 @@ def _rgba(color: tuple[int, int, int]) -> tuple[float, float, float, float]:
 
 
 def group_of(kind: str) -> str:
-    """Which merged group a box goes in: unlit, the floors (tiled), lit."""
+    """Which merged group a box goes in: unlit, the floors (tiled), bricks, lit."""
     if kind in UNLIT:
         return "unlit"
+    if kind == "planter":
+        return "brick"
     return "floor" if kind == "floor" else "lit"
 
 
@@ -150,6 +158,46 @@ def lay_tiles(group: NodePath) -> None:
     group.setTexScale(stage, 1 / TILE_M, 1 / TILE_M)
 
 
+_bricks = None
+
+
+def brick_texture():
+    global _bricks
+    if _bricks is None:
+        from panda3d.core import PNMImage, SamplerState, Texture
+
+        width, height = BRICKS_PX
+        course = height // 2
+        image = PNMImage(width, height, 3)
+        image.fill(1.0, 1.0, 1.0)
+        for py in range(height):
+            for px in range(width):
+                along = (px + (width // 2 if py >= course else 0)) % width
+                if along >= MORTAR_PX and py % course >= MORTAR_PX:
+                    image.setXel(px, py, *BRICK)
+        _bricks = Texture("bricks")
+        _bricks.load(image)
+        _bricks.setWrapU(SamplerState.WM_repeat)
+        _bricks.setWrapV(SamplerState.WM_repeat)
+        _bricks.setMinfilter(SamplerState.FT_linear_mipmap_linear)
+        _bricks.setAnisotropicDegree(4)
+    return _bricks
+
+
+def lay_bricks(group: NodePath) -> None:
+    """The bricks over everything under ``group``, by world position: along
+    the wall (x or y, whichever way it runs) and up."""
+    from panda3d.core import LMatrix4, TexGenAttrib, TextureStage, TransformState
+
+    stage = TextureStage.getDefault()
+    group.setTexture(stage, brick_texture())
+    group.setTexGen(stage, TexGenAttrib.MWorldPosition)
+    along, up = 1 / BRICK_M[0], 1 / (2 * BRICK_M[1])
+    # (u, v) of (x, y, z, 1): a row for each.
+    matrix = LMatrix4(along, 0, 0, 0, along, 0, 0, 0, 0, up, 0, 0, 0, 0, 0, 1)
+    group.setTexTransform(stage, TransformState.makeMat(matrix))
+
+
 def box_color(box: Box) -> tuple[int, int, int]:
     return {"floor": FLOOR_COLOR, "ceiling": CEILING_COLOR}.get(box.kind) or _color(box.kind)
 
@@ -169,6 +217,8 @@ def scene_from_boxes(boxes: list[Box], merge: bool = True, color=box_color, name
                 group.setLightOff(1)
             if group_name == "floor":
                 lay_tiles(group)
+            if group_name == "brick":
+                lay_bricks(group)
             group.attachNewNode("boxes")  # merged below, under the group's light setting
         low, high = box_corners(box.rect, box.low, box.high)
         rises = (box.rises[0] / PX_PER_M, box.rises[1] / PX_PER_M)

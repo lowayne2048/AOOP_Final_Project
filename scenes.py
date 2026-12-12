@@ -1426,7 +1426,8 @@ class FloorScene(RestroomScene):
         self._auto_pitch = False
         self._pitch_hold_s = 0.0
         _, _, width, height = plan.map.walkable_bounds
-        sky = max((rect[1] + rect[3] for rect in plan.map.sky), default=height)
+        # (M1c-1: the ground floor's reaches farther, out to its planters.)
+        sky = max((rect[1] + rect[3] for other in self.plans.values() for rect in other.map.sky), default=height)
         # The whole floor, drawn only where it is seen (_view).
         self.surface = pygame.Surface((width, max(height, sky)))
 

@@ -66,6 +66,12 @@ FIXTURE_COLORS: dict[str, Color] = {
     "stair_parapet_landing": (206, 210, 214),
     "stair_parapet_landing_down": (206, 210, 214),
     "roof_guard": (186, 192, 200),
+    # M1c-1: outside the ground floor ("planter": its mortar; the bricks are
+    # scene3d's texture).
+    "walkway": (188, 188, 184),
+    "planter": (214, 202, 190),
+    "planter_edge": (170, 104, 84),
+    "planter_earth": (92, 72, 54),
     # M1b.1: a classroom window: the wall under and over it, the frame.
     "window_sill": (196, 204, 212),
     "window_lintel": (196, 204, 212),
