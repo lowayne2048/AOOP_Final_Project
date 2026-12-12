@@ -131,8 +131,11 @@ def _environment() -> None:
     os.environ.setdefault("SDL_NO_SIGNAL_HANDLERS", "1")
 
 
-def run_game_loop(route: str = "V5") -> dict:
-    """As game.py's loop would see the input (its own key table)."""
+def run_game_loop(route: str = "V5", surface=None, stage=None) -> dict:
+    """As game.py's loop would see the input (its own key table). T1-4:
+    drawn on ``surface`` if given, and ``stage("start" | "updated" |
+    "rendered", manager)`` called each frame, to time it; neither changes
+    the replay."""
     _environment()
     import pygame
 
@@ -140,7 +143,8 @@ def run_game_loop(route: str = "V5") -> dict:
     manager = start_route(route)
     from game import SCREEN_SIZE
 
-    surface = pygame.Surface(SCREEN_SIZE)
+    surface = surface if surface is not None else pygame.Surface(SCREEN_SIZE)
+    stage = stage or (lambda name, manager: None)
     keys = {
         "w": pygame.K_w, "a": pygame.K_a, "s": pygame.K_s, "d": pygame.K_d,
         "e": pygame.K_e, "f": pygame.K_f, "l": pygame.K_l, "r": pygame.K_r,
@@ -153,6 +157,7 @@ def run_game_loop(route: str = "V5") -> dict:
     last_pointer = POINTER_START
     trace = _Trace()
     for pressed, released, pointer in frames(script):
+        stage("start", manager)
         events = []
         for name in pressed:
             if name == "mouse1":
@@ -181,7 +186,9 @@ def run_game_loop(route: str = "V5") -> dict:
         pressed_keys = _Held(held)
         manager.turn_view(FRAME_S, pressed_keys)
         manager.update(FRAME_S, pressed_keys)
+        stage("updated", manager)
         manager.render(surface)
+        stage("rendered", manager)
         trace.add(manager)
     return trace.result()
 
