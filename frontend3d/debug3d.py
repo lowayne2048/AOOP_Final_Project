@@ -220,15 +220,13 @@ class DebugView(Layer):
         screen; the nearest first, a farther one up until clear of them."""
         from panda3d.core import Point2, Point3
 
-        from frontend3d.people3d import HEIGHT_M
-
         scale, left, top = fitted(size)
         seen = []
         for person in people:
             node = view.npcs.get(person.npc.npc_id)
             if node is None or node.isHidden():
                 continue
-            head = Point3(0, 0, HEIGHT_M[person.npc.gender] + OVER_HEAD_M)
+            head = Point3(0, 0, view.figures[person.npc.npc_id].look.height + OVER_HEAD_M)
             place, spot = view.camera.getRelativePoint(node, head), Point2()
             if lens.project(place, spot):
                 x = ((spot.x + 1) / 2 * size[0] - left) / scale

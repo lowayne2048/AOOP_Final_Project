@@ -12,7 +12,9 @@ os.environ.setdefault("SDL_NO_SIGNAL_HANDLERS", "1")
 from pygame import Vector2  # noqa: E402
 
 from frontend3d import people3d  # noqa: E402
-from frontend3d.people3d import HEIGHT_M, TURN_DEG_S, Facing, build_person, person_heading, snap_to_body  # noqa: E402
+from frontend3d.figure3d import Figure  # noqa: E402
+from frontend3d.looks3d import Look  # noqa: E402
+from frontend3d.people3d import TURN_DEG_S, Facing, person_heading, snap_to_body  # noqa: E402
 from frontend3d.world3d import PX_PER_M, to_world  # noqa: E402
 
 
@@ -83,35 +85,6 @@ def test_snapping_half_way_keeps_the_previous_way() -> None:
     assert snap_to_body(90.0, True, previous=0.0) == 0.0
     assert snap_to_body(0.0, False, previous=90.0) == 90.0
     assert snap_to_body(-170.0, True) == 180.0 and snap_to_body(-10.0, True) == 0.0
-
-
-# --- a person -------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("gender, body", [("male", (25, 13)), ("female", (20, 14))])
-def test_a_person_is_as_wide_and_deep_as_its_body_and_stands_on_the_floor(gender, body) -> None:
-    from panda3d.core import NodePath
-
-    root = NodePath("root")
-    person = build_person(gender, body[0] / PX_PER_M, body[1] / PX_PER_M)
-    person.reparentTo(root)
-    low, high = person.getTightBounds(root)
-    assert high.x - low.x == pytest.approx(body[0] / PX_PER_M)  # shoulders
-    assert -low.x == pytest.approx(high.x)
-    assert high.y - low.y <= body[1] / PX_PER_M + 1e-6  # front to back
-    assert high.y - low.y >= 0.8 * body[1] / PX_PER_M
-    assert low.z == pytest.approx(0.0) and high.z == pytest.approx(HEIGHT_M[gender])
-    # The hair is over the back of the head: it faces +Y.
-    hair = person.find("hair").getTightBounds(root)
-    head = person.find("head").getTightBounds(root)
-    assert hair[0].y < head[0].y and hair[1].y < head[1].y
-    turned = NodePath("turned")
-    turned.reparentTo(root)
-    person.reparentTo(turned)
-    turned.setH(person_heading(0.0))  # facing east on the map
-    hair_low, hair_high = person.find("hair").getTightBounds(root)
-    head_low, head_high = person.find("head").getTightBounds(root)
-    assert hair_low.x < head_low.x  # its back to the west
 
 
 # --- in the game ------------------------------------------------------------------
@@ -230,7 +203,7 @@ def test_a_closed_stall_door_hides_whoever_is_inside_and_an_open_one_shows_them(
     scene = manager.current_scene
     stall = scene.stall_manager.stalls["mens-1"]
     built = build_scene(scene.game_map.data, scene.stall_manager)
-    person = build_person("male", 25 / PX_PER_M, 13 / PX_PER_M)
+    person = Figure(Look("male", 1.70, "short_boy"), 25 / PX_PER_M, 13 / PX_PER_M).node
     person.setPos(*to_world(369, 125))
     person.setH(person_heading(90.0))  # facing the door
     camera.show_nodes({"scene": built.root, "person": person}, {"scene": (90, 90, 90), "person": (255, 0, 0)})

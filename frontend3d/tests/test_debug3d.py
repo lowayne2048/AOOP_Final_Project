@@ -196,10 +196,13 @@ def test_a_name_stands_over_the_head_of_each_one_in_sight_and_clear_of_the_other
     assert len(places) >= 3 and {labels[label].npc.npc_id for label, _, _ in places} <= shown
     assert len(shown) < len(people)  # those in the stalls are on the map only
     scale = min(size[0] / 1280, size[1] / 720)
+    from frontend3d.debug3d import OVER_HEAD_M
+    from frontend3d.looks3d import look_of
+
     for label, x, y in places:
         node = frontend.view.npcs[labels[label].npc.npc_id]
         spot = Point2()
-        lens.project(frontend.view.camera.getRelativePoint(node, Point3(0, 0, 1.82)), spot)
+        lens.project(frontend.view.camera.getRelativePoint(node, Point3(0, 0, look_of(labels[label].npc).height + OVER_HEAD_M)), spot)
         left, top = (size[0] - 1280 * scale) / 2, (size[1] - 720 * scale) / 2
         assert x * scale + left == pytest.approx((spot.x + 1) / 2 * size[0], abs=1)
         assert y * scale + top <= (1 - spot.y) / 2 * size[1] + 1

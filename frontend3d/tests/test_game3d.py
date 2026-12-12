@@ -134,8 +134,9 @@ def test_the_door_panels_swing_with_the_stall_doors() -> None:
 def test_each_npc_in_sight_is_a_person_on_its_body() -> None:
     """T1-3 (was a column, T1-2a): a person on the middle of the NPC's body,
     its shoulders along the body's shoulders (the way it lies in the game),
-    as tall as people3d says; the rest hidden."""
-    from frontend3d.people3d import HEIGHT_M
+    as tall as its look says (looks3d); the rest hidden."""
+    from frontend3d.looks3d import look_of
+    from frontend3d.motion3d import STRAIGHT, strike
 
     frontend = _frontend()
     seen, settled = set(), 0
@@ -153,11 +154,12 @@ def test_each_npc_in_sight_is_a_person_on_its_body() -> None:
             if facing.shown != facing.target:
                 continue  # turning
             settled += 1
+            strike(frontend.view.figures[npc.npc_id], STRAIGHT)  # (its steps reach out of its body)
             low, high = node.getTightBounds(root)
             shoulders, depth = (s / 50 for s in npc.body)
             across, along = (high.y - low.y, high.x - low.x) if npc.lies_across else (high.x - low.x, high.y - low.y)
-            assert abs(across - shoulders) < 1e-4 and along <= depth + 1e-4
-            assert abs(low.z) < 1e-4 and abs(high.z - HEIGHT_M[npc.gender]) < 1e-4
+            assert 0.85 * shoulders < across <= shoulders + 1e-4 and 0.7 * depth < along <= depth + 1e-4
+            assert abs(low.z) < 1e-4 and abs(high.z - look_of(npc).height) < 1e-4
             corner_low, corner_high = to_world(x, y + height, 0), to_world(x + width, y, 0)
             assert all(corner_low[i] - 1e-4 <= low[i] and high[i] <= corner_high[i] + 1e-4 for i in (0, 1))
         hidden = set(frontend.view.npcs) - {npc.npc_id for npc in shown}

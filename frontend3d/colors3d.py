@@ -190,9 +190,50 @@ FLOOR_COLOR: Color = (188, 184, 171)  # a room's tiles
 CEILING_COLOR: Color = (255, 251, 242)
 
 # --- people --------------------------------------------------------------------
-SKIN: Color = (222, 188, 160)
-HAIR: Color = (38, 32, 30)
-SHIRT: Color = (236, 236, 230)
-TROUSERS: Color = (44, 52, 76)
-SKIRT: Color = (52, 58, 92)
-SHOES: Color = (32, 32, 34)
+# The pupils' looks (looks3d): skins and hair from the most common on; their
+# uniform; a grade's color (its floor's) on the scarf and the hair's ties.
+SKINS: dict[str, Color] = {
+    "fair": (252, 226, 206),
+    "light": (246, 212, 186),
+    "medium": (232, 192, 160),
+    "tan": (206, 160, 124),
+    "deep": (146, 102, 76),
+}
+HAIRS: dict[str, Color] = {
+    "black": (52, 50, 58),
+    "brown_black": (72, 56, 50),
+    "brown": (112, 76, 54),
+    "chestnut": (126, 80, 60),
+    "light_brown": (160, 116, 76),
+    "ash": (152, 140, 106),
+    "blond": (230, 204, 138),
+    "orange": (204, 120, 96),
+    "wine": (116, 58, 60),
+    "pink": (236, 172, 164),
+    "mint": (168, 214, 198),
+    "lime": (190, 202, 142),
+    "teal": (108, 146, 158),
+    "navy": (62, 66, 98),
+    "violet": (122, 88, 134),
+}
+EYES: tuple[Color, ...] = (  # brown, light brown, grey, blue, green, amber, red
+    (70, 54, 48), (96, 68, 48), (66, 70, 84), (72, 98, 154), (78, 128, 106), (172, 124, 58), (142, 70, 60),
+)
+EYE_WHITE, EYE_SHINE, LASHES = (252, 252, 252), (255, 255, 255), (48, 40, 44)
+LIPS: Color = (196, 108, 98)
+BLUSH: Color = (250, 186, 170)
+BLOUSE: Color = (252, 252, 250)
+SAILOR, SAILOR_LINE = (54, 84, 78), (244, 246, 240)
+PLEATS, PLEATS_UNDER = (56, 80, 76), (34, 46, 46)
+BLACK_TROUSERS, BELT, BUCKLE = (50, 52, 60), (40, 38, 40), (188, 190, 190)
+BUTTON: Color = (206, 208, 206)
+SOCKS, DARK_SOCKS, TIGHTS = (250, 250, 250), (48, 50, 60), (62, 56, 60)
+SHOE, SOLE = (44, 42, 46), (30, 28, 30)  # black leather
+GLASSES: Color = (52, 50, 56)
+MASK: Color = (236, 244, 248)
+WATCH, DIAL = (52, 54, 62), (222, 228, 230)
+CLIPS: tuple[Color, ...] = (  # hair clips, bands, bows
+    (232, 120, 140), (240, 196, 84), (120, 176, 216), (246, 246, 244), (190, 52, 66), (44, 44, 54),
+)
+EARRING: Color = (232, 204, 120)
+GRADES: dict[int, Color] = {1: (196, 72, 72), 2: (70, 116, 168), 3: (92, 150, 92)}
