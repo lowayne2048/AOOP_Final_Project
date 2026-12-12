@@ -20,6 +20,43 @@ from random import Random
 from panda3d.core import NodePath
 
 from floor_plan import CEILING, CLASSROOM_DOOR, DOOR_LEAF, WALL, WINDOW_WIDTH, DoorLeaf, FloorPlan, class_name
+from frontend3d.colors3d import (
+    CLASSROOM_BAGS as BAGS,
+    CLASSROOM_BOARD as BOARD,
+    CLASSROOM_BOOKS as BOOKS,
+    CLASSROOM_CHALKS as CHALKS,
+    CLASSROOM_CHALK_BOX as CHALK_BOX,
+    CLASSROOM_CHALK_TEXT as CHALK_TEXT,
+    CLASSROOM_CURTAIN as CURTAIN,
+    CLASSROOM_CURTAIN_FOLD as CURTAIN_FOLD,
+    CLASSROOM_DOOR as DOOR,
+    CLASSROOM_DOOR_EDGE as DOOR_EDGE,
+    CLASSROOM_DOOR_FRAME as DOOR_FRAME,
+    CLASSROOM_ERASER as ERASER,
+    CLASSROOM_FELT as FELT,
+    CLASSROOM_LOCKER as LOCKER,
+    CLASSROOM_LOCKER_DOOR as LOCKER_DOOR,
+    CLASSROOM_LOCKER_GAP as LOCKER_GAP,
+    CLASSROOM_MARGIN as MARGIN,
+    CLASSROOM_PODIUM as PODIUM,
+    CLASSROOM_PODIUM_DARK as PODIUM_DARK,
+    CLASSROOM_RUBBER as RUBBER,
+    CLASSROOM_RULED as RULED,
+    CLASSROOM_SPEAKER as SPEAKER,
+    CLASSROOM_SPEAKER_CLOTH as SPEAKER_CLOTH,
+    CLASSROOM_STEEL as STEEL,
+    CLASSROOM_STEEL_DARK as STEEL_DARK,
+    CLASSROOM_TIMETABLE as TIMETABLE,
+    CLASSROOM_TITLE as TITLE,
+    CLASSROOM_WOOD as WOOD,
+    CLASSROOM_WOOD_EDGE as WOOD_EDGE,
+    GLOW,
+    INKS,
+    LAMP,
+    LETTERS,
+    PAPER,
+    PRINT,
+)
 from frontend3d.geometry import Rgb
 from frontend3d.shapes3d import ALUMINIUM, EAST, NO_SHADOW, WEST, Glazed, Shapes, pale, plain, write
 from frontend3d.sunlight3d import sunlight
@@ -34,25 +71,6 @@ REPLACED = frozenset(
     }
 )
 
-WOOD, WOOD_EDGE = (214, 172, 116), (190, 144, 90)
-STEEL, STEEL_DARK = (166, 182, 194), (128, 146, 160)
-RUBBER: Rgb = (62, 64, 70)
-BOARD: Rgb = (56, 108, 84)
-CHALKS: tuple[Rgb, ...] = ((246, 246, 242), (246, 246, 242), (240, 214, 110), (236, 160, 160))
-PODIUM, PODIUM_DARK = (212, 166, 110), (176, 130, 82)
-LOCKER, LOCKER_DOOR, LOCKER_GAP = (178, 194, 202), (200, 214, 220), (120, 136, 148)
-DOOR, DOOR_EDGE, DOOR_FRAME = (140, 186, 196), (114, 162, 174), (104, 148, 162)
-FELT: Rgb = (116, 148, 116)
-CURTAIN, CURTAIN_FOLD = (250, 240, 214), (232, 216, 180)
-LAMP: Rgb = (236, 238, 240)
-GLOW: Rgb = (255, 255, 248)
-PAPER: Rgb = (248, 248, 244)
-INKS: tuple[Rgb, ...] = ((214, 110, 96), (96, 142, 196), (226, 182, 84), (116, 168, 112), (150, 124, 182))
-BAGS: tuple[Rgb, ...] = ((52, 66, 104), (64, 68, 76), (112, 62, 60), (60, 92, 88))
-# Pale ones, no green (the user).
-BOOKS: tuple[Rgb, ...] = ((172, 204, 232), (196, 218, 238), (238, 228, 204), (238, 202, 200), (208, 202, 232))
-RULED, MARGIN = (176, 202, 226), (232, 168, 166)
-PRINT: Rgb = (150, 154, 162)
 
 DESK_TOP = FP_FIXTURE_HEIGHTS["desk"][1]  # 0.76 m
 SEAT = FP_FIXTURE_HEIGHTS["chair"][1]  # 0.45 m
@@ -265,12 +283,12 @@ class Classroom(Glazed):
         block(face - 6, y - 1.5, 6, depth + 3, low - 1.5, low - 0.5, ALUMINIUM)
         block(face - 6, y - 1.5, 0.6, depth + 3, low - 0.5, low + 0.4, ALUMINIUM)
         for at in (y + 52, y + 60, y + 148):  # dusters: felt under wood
-            block(face - 4.6, at, 2.6, 6, low - 0.5, low + 0.6, (84, 96, 120))
+            block(face - 4.6, at, 2.6, 6, low - 0.5, low + 0.6, ERASER)
             block(face - 4.6, at, 2.6, 6, low + 0.6, low + 1.6, WOOD)
         for index, color in enumerate(CHALKS):
             block(face - 4, y + 88 + 5 * index, 0.5, 3.6, low - 0.5, low, color)
         for text, height in (("月", 97), ("日", 88), ("值", 74), ("日", 68), ("生", 62)):
-            self._write(text, face - 1.6, y + depth - 10, height, 5, (226, 234, 228), east=True)
+            self._write(text, face - 1.6, y + depth - 10, height, 5, CHALK_TEXT, east=True)
 
     def _teacher_desk(self, x: float, y: float, width: float, depth: float) -> None:
         """A podium: a slab over a closed front, open at the teacher's side."""
@@ -284,7 +302,7 @@ class Classroom(Glazed):
         block(x + 0.6, y + 5, 0.4, depth - 10, 8, top - 8, PODIUM_DARK)
         block(x + 8, y + 8, 14, 10, top, top + 1.4, BOOKS[1])
         block(x + 9, y + 9, 13, 9.5, top + 1.4, top + 2.4, PAPER)
-        block(x + 12, y + 34, 6, 9, top, top + 3, (222, 206, 160))  # the chalk box
+        block(x + 12, y + 34, 6, 9, top, top + 3, CHALK_BOX)
 
     def _lockers(self, x: float, y: float, width: float, depth: float) -> None:
         """Steel lockers (the user), three high, one for each desk: a door
@@ -314,7 +332,7 @@ class Classroom(Glazed):
                 # Numbered from the top left for whoever faces them (the map's
                 # up, the smaller y, is on their right).
                 number = (LOCKER_ROWS - 1 - level) * LOCKER_COLUMNS + LOCKER_COLUMNS - column
-                self._write(str(number), face + 0.14, left + across / 2, low + up * 0.34, 2.8, (70, 76, 88), east=False)
+                self._write(str(number), face + 0.14, left + across / 2, low + up * 0.34, 2.8, LETTERS, east=False)
 
     def _door(self, leaf: DoorLeaf) -> None:
         """Steel, open into the room: glass in two panes from a little over
@@ -436,7 +454,7 @@ class Classroom(Glazed):
         # is at the larger y.
         left = start + NOTICE_LENGTH
         title = f"{class_name(self.plan.floor, self.number)}　學習園地"
-        self._write(title, x + 1.3, start + NOTICE_LENGTH / 2, high - 12, 9, (252, 248, 226), east=False)
+        self._write(title, x + 1.3, start + NOTICE_LENGTH / 2, high - 12, 9, TITLE, east=False)
 
         def paper(across: float, bottom: float, wide: float, tall: float, color: Rgb = PAPER) -> None:
             """``across``: from the board's left end."""
@@ -450,7 +468,7 @@ class Classroom(Glazed):
             at = bottom + tall - 6.4
             while at > bottom + 1.4:
                 short = random.uniform(0, wide * 0.4)
-                block(x + 1.25, y + 1.2 + short, 0.1, wide - 2.4 - short, at, at + 0.5, (130, 134, 142))
+                block(x + 1.25, y + 1.2 + short, 0.1, wide - 2.4 - short, at, at + 0.5, TIMETABLE)
                 at -= 1.7
 
         # Left: notices. Middle: the timetable. Right: the class's pictures.
@@ -556,8 +574,8 @@ class Classroom(Glazed):
             self.solid.sheet([
                 (wall - 1.9, middle + dy * along - dz * side * thick, height + dz * along + dy * side * thick)
                 for along, side in ((-1, -1), (reach, -1), (reach, 1), (-1, 1))], RUBBER)
-        self.solid.block(wall - 7, middle + 34, 7, 18, 119, 133, (222, 216, 202))
-        self.solid.block(wall - 7.3, middle + 36, 0.3, 14, 121, 131, (120, 116, 108))
+        self.solid.block(wall - 7, middle + 34, 7, 18, 119, 133, SPEAKER)
+        self.solid.block(wall - 7.3, middle + 36, 0.3, 14, 121, 131, SPEAKER_CLOTH)
 
     def _write(self, text: str, x: float, y: float, height: float, size: float, color: Rgb, east: bool) -> None:
         """``text`` centred at ``y``, its foot at ``height``, ``size`` px

@@ -51,7 +51,6 @@ FLOOR_TOP = 2.0  # px: the slab's top, the floor's color; the rest the ceiling's
 # parapets), just under the ground floor's floor; 40 m out every way.
 GROUND = (-40.0, -3.0)
 GROUND_REACH = 2000
-GROUND_COLOR = (150, 186, 108)
 # M1c-1: they have ground of their own, no slab.
 OUTSIDE = frozenset({"walkway", "planter"})
 STEPS = ("stair_up_", "stair_down_", "landing_")
@@ -269,7 +268,7 @@ def building_color(box, plan: FloorPlan) -> tuple[int, int, int]:
             return colors3d.ROOF
         if building_group(plan, box) == "terrazzo":
             return colors3d.TERRAZZO
-    return GROUND_COLOR if box.kind == "ground" else box_color(box)
+    return colors3d.GROUND_COLOR if box.kind == "ground" else box_color(box)
 
 
 def building_group(plan: FloorPlan, box) -> str:

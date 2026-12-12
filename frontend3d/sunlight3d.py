@@ -8,13 +8,15 @@ from __future__ import annotations
 
 from panda3d.core import NodePath, TransparencyAttrib
 
+from frontend3d.colors3d import (
+    SUNLIGHT as COLOR,
+)
 from frontend3d.geometry import Rgb
 from frontend3d.shapes3d import NO_SHADOW, Shapes
 from map_data import FP_FIXTURE_HEIGHTS, RectData
 
 # How far the light goes into the room, and along it, for each px down.
 INTO, ALONG = 0.95, 0.42
-COLOR: Rgb = (255, 246, 208)
 STRENGTH = 0.55
 LIFT = 0.35  # px over what it falls on
 CURTAIN = 9  # px of a window its curtains keep dark on both sides

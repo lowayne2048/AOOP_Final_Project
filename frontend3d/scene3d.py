@@ -21,7 +21,7 @@ from map_data import (
     MapData,
     RectData,
 )
-from frontend3d.colors3d import FIXTURE_COLOR, FIXTURE_COLORS, WALL_COLORS
+from frontend3d.colors3d import CEILING_COLOR, FIXTURE_COLOR, FIXTURE_COLORS, FLOOR_COLOR, WALL_COLORS
 from frontend3d.geometry import box_node
 from frontend3d.world3d import PX_PER_M, box_corners, panel_placement, to_world
 from render_geometry import _exit_face
@@ -30,8 +30,6 @@ from render_geometry import _exit_face
 UNLIT = frozenset({"window", "exit", "sky"})
 SLAB = 2.0  # px: the floor's and the ceiling's thickness
 EXIT_DEPTH = 1.0  # px: the way out, a thin lit panel on the edge
-FLOOR_COLOR = (188, 184, 171)
-CEILING_COLOR = (255, 251, 242)
 # T1-3: floors in a group of their own, tiled (TILE_M square tiles, grout
 # lines between), the texture laid by world position (no texture
 # coordinates in the boxes).

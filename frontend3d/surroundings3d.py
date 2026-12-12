@@ -11,30 +11,23 @@ from random import Random
 
 from panda3d.core import NodePath
 
+from frontend3d.colors3d import (
+    CLOUD,
+    CLOUD_FOOT,
+    HORIZON,
+    SKY,
+    TOWN_LAWN as LAWN,
+    TOWN_ROOFS as ROOFS,
+    TOWN_TREES as TREES,
+    TOWN_WALL as WALL,
+    TOWN_WALLS as WALLS,
+    TOWN_WINDOW as WINDOW,
+)
 from frontend3d.geometry import Mesh, Rgb
 
-# Up the sky: how high (degrees over the horizon), its color there.
-SKY: tuple[tuple[float, Rgb], ...] = (
-    (-90, (214, 232, 226)),
-    (-1, (214, 232, 226)),
-    (0, (222, 240, 248)),
-    (6, (200, 230, 248)),
-    (16, (160, 210, 245)),
-    (34, (116, 182, 238)),
-    (60, (84, 156, 226)),
-    (90, (72, 142, 218)),
-)
-HORIZON: Rgb = SKY[2][1]
-CLOUD, CLOUD_FOOT = (255, 255, 255), (226, 238, 248)
 DOME_M = 100.0  # its radius: inside the lens's far plane, behind everything
 AROUND = 48  # how many faces round
 
-WALL: Rgb = (226, 218, 200)
-LAWN: Rgb = (168, 204, 124)
-WALLS: tuple[Rgb, ...] = ((244, 236, 218), (232, 222, 206), (222, 230, 232), (240, 224, 206), (236, 236, 230))
-ROOFS: tuple[Rgb, ...] = ((204, 124, 98), (126, 152, 172), (176, 140, 112), (150, 160, 162), (122, 168, 156))
-TREES: tuple[Rgb, ...] = ((124, 178, 98), (110, 164, 92), (140, 190, 108))
-WINDOW: Rgb = (150, 180, 200)
 SIDE = 0.86  # how bright a wall away from the sun is
 # Metres past the school's wall.
 NEAR, FAR = 6.0, 95.0

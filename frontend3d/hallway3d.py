@@ -14,6 +14,24 @@ from random import Random
 from panda3d.core import NodePath
 
 from floor_plan import CEILING, FloorPlan
+from frontend3d.colors3d import (
+    GLOW,
+    HALLWAY_ALARM as ALARM,
+    HALLWAY_FELT as FELT,
+    HALLWAY_HOSE as HOSE,
+    HALLWAY_HOSE_DARK as HOSE_DARK,
+    HALLWAY_MENS as MENS,
+    HALLWAY_METAL as METAL,
+    HALLWAY_METAL_DARK as METAL_DARK,
+    HALLWAY_PLATE as PLATE,
+    HALLWAY_WOMENS as WOMENS,
+    INKS,
+    LAMP,
+    LETTERS,
+    PAPER,
+    PRINT,
+    WHITE,
+)
 from frontend3d.geometry import Rgb
 from frontend3d.shapes3d import EAST, NO_SHADOW, NORTH, WEST, Shapes, pale, plain, write
 from frontend3d.world3d import floor_height
@@ -27,14 +45,6 @@ NOTICE = (44, 106)
 HOSE_BOX = (10, 76)
 BRACKET = 5  # px from the wall to a sign's plate
 
-METAL, METAL_DARK = (176, 182, 190), (128, 134, 144)
-PLATE, LETTERS = (250, 250, 248), (70, 76, 88)
-MENS, WOMENS = (62, 116, 190), (214, 92, 112)
-WHITE: Rgb = (255, 255, 255)
-LAMP, GLOW = (236, 238, 240), (255, 255, 248)
-FELT, PAPER, PRINT = (126, 152, 178), (248, 248, 244), (150, 154, 162)
-INKS: tuple[Rgb, ...] = ((214, 110, 96), (96, 142, 196), (226, 182, 84), (116, 168, 112), (150, 124, 182))
-HOSE, HOSE_DARK, ALARM = (204, 62, 54), (150, 40, 36), (236, 84, 70)
 NOTICES = ("衛生宣導", "洗手五步驟", "社團招生", "段考日程", "失物招領", "營養午餐", "節約用水", "掃區分配")
 
 

@@ -7,13 +7,13 @@ from math import cos, pi, sin
 
 from panda3d.core import BitMask32, NodePath, TextNode
 
+from frontend3d.colors3d import ALUMINIUM, GLASS, GLASS_SHINE
 from frontend3d.geometry import Mesh, Rgb
 from frontend3d.lighting3d import SHADOW_CAMERA_BIT
 from frontend3d.world3d import PX_PER_M, to_world
 
 # Not seen by the ceiling's light, or the lamps would cast shadows under them.
 NO_SHADOW = BitMask32.bit(SHADOW_CAMERA_BIT)
-ALUMINIUM: Rgb = (214, 222, 226)
 # Which way whoever reads something looks (a TextNode's heading).
 NORTH, EAST, WEST = 0, -90, 90
 
@@ -107,13 +107,13 @@ class Glazed:
         across it. ``at``: the map's point for a distance along it, one off
         its face and a height."""
         sheet = self.glass.sheet
-        sheet([at(left, 0, bottom), at(right, 0, bottom), at(right, 0, top), at(left, 0, top)], (214, 234, 246))
+        sheet([at(left, 0, bottom), at(right, 0, bottom), at(right, 0, top), at(left, 0, top)], GLASS)
         lean = min(right - left, (top - bottom) * 0.5) * 0.45
         for start, wide in ((0.18, 0.16), (0.42, 0.07)):
             foot = left + (right - left - lean) * start
             across = (right - left - lean) * wide
             sheet([at(foot, 0.1, bottom), at(foot + across, 0.1, bottom),
-                   at(foot + across + lean, 0.1, top), at(foot + lean, 0.1, top)], (255, 255, 255))
+                   at(foot + across + lean, 0.1, top), at(foot + lean, 0.1, top)], GLASS_SHINE)
 
 
 def plain(node: NodePath) -> None:

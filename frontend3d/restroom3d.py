@@ -15,7 +15,28 @@ from math import atan2, cos, hypot, pi, sin
 from panda3d.core import NodePath
 
 from floor_plan import CEILING, VENT_WIDTH, WALL, FloorPlan
-from frontend3d.colors3d import WALL_COLORS
+from frontend3d.colors3d import (
+    GLOW,
+    RESTROOM_BOARD as BOARD,
+    RESTROOM_BOARD_EDGE as BOARD_EDGE,
+    RESTROOM_CEILING_BAR as CEILING_BAR,
+    RESTROOM_CEILING_TILE as CEILING_TILE,
+    RESTROOM_CHINA as CHINA,
+    RESTROOM_CHINA_INSIDE as CHINA_INSIDE,
+    RESTROOM_COUNTER as COUNTER,
+    RESTROOM_DOORS as DOORS,
+    RESTROOM_FLOOR as FLOOR,
+    RESTROOM_MIRROR as MIRROR,
+    RESTROOM_PAPER as PAPER,
+    RESTROOM_SOAP as SOAP,
+    RESTROOM_STEEL as STEEL,
+    RESTROOM_STEEL_DARK as STEEL_DARK,
+    RESTROOM_TILES as TILES,
+    RESTROOM_TILE_TRIM as TILE_TRIM,
+    RESTROOM_WATER as WATER,
+    WALL_COLORS,
+    WHITE,
+)
 from frontend3d.geometry import Rgb
 from frontend3d.scene3d import (
     DoorView,
@@ -37,20 +58,6 @@ REPLACED = frozenset(
         "rail", "closet_door", "partition_foot", "partition",
     }
 )
-# The doors by whose restroom it is, so one sees at once which one this is
-# (they change sides from floor to floor); the boards between them the same.
-DOORS: dict[str, Rgb] = {"mens": (150, 188, 218), "womens": (236, 172, 186)}
-BOARD, BOARD_EDGE = (246, 238, 220), (206, 214, 218)
-STEEL, STEEL_DARK = (190, 196, 204), (120, 126, 136)
-CHINA, CHINA_INSIDE, WATER = (246, 248, 250), (228, 234, 238), (190, 214, 226)
-COUNTER: Rgb = (222, 212, 194)
-TILES: Rgb = (244, 240, 230)
-TILE_TRIM: Rgb = (132, 186, 190)
-FLOOR: Rgb = (192, 200, 200)
-PAPER: Rgb = (252, 252, 250)
-MIRROR: Rgb = (196, 222, 232)
-CEILING_TILE, CEILING_BAR, GLOW = (250, 248, 242), (224, 222, 214), (255, 255, 248)
-SOAP: Rgb = (240, 196, 110)
 
 LOW, HIGH = FP_PARTITION_HEIGHTS  # the boards', 0.16 to 2.2 m
 RAIL = (HIGH, HIGH + 4)  # along the stalls' fronts, over the doors
@@ -298,7 +305,7 @@ class Restroom(Glazed):
         face = y + depth - 0.8
         block(x + width - 5, face, 2.6, 0.5, 46, 54, STEEL)
         block(x + width - 4.4, face + 0.5, 1.4, 1.6, 49.4, 50.8, STEEL_DARK)
-        write(self.writing, "工具間", self.solid.at(x + width / 2, face + 0.15, 76), 5.5, (255, 255, 255), NORTH)
+        write(self.writing, "工具間", self.solid.at(x + width / 2, face + 0.15, 76), 5.5, WHITE, NORTH)
 
     # --- along the walls ------------------------------------------------------
 

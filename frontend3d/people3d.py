@@ -19,19 +19,20 @@ import math
 
 from panda3d.core import NodePath
 
+from frontend3d.colors3d import (
+    HAIR,
+    SHIRT,
+    SHOES,
+    SKIN,
+    SKIRT,
+    TROUSERS,
+)
 from frontend3d.geometry import box_node
 from frontend3d.world3d import heading
 
 HEIGHT_M = {"male": 1.70, "female": 1.60}
 TURN_DEG_S = 540.0
 STILL_PX_S = 1.0  # npc_walker.STILL_SPEED: slower than this is standing
-
-SKIN = (222, 188, 160)
-HAIR = (38, 32, 30)
-SHIRT = (236, 236, 230)
-TROUSERS = (44, 52, 76)
-SKIRT = (52, 58, 92)
-SHOES = (32, 32, 34)
 
 
 def _rgba(color) -> tuple[float, float, float, float]:

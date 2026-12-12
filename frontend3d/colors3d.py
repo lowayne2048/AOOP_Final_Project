@@ -1,5 +1,8 @@
-"""The colour of each kind of thing in the 3D view (A3: kept from the old
-Pygame first person, which had them first)."""
+"""Every colour of the 3D view in one place (M1c-5): the boxes' by their kind
+(A3: kept from the old Pygame first person), then each part of the school's,
+the sky's and the people's. The interface over the view (hud3d, menu3d,
+debug3d) has its own. How bright they are seen: lighting3d.
+"""
 
 from __future__ import annotations
 
@@ -92,3 +95,104 @@ FIXTURE_COLORS: dict[str, Color] = {
     "door_mullion": (168, 174, 182),
 }
 FIXTURE_COLOR = (225, 228, 232)  # any other
+
+# --- shared: paper, print, lamps, metal ----------------------------------------
+PAPER: Color = (248, 248, 244)
+PRINT: Color = (150, 154, 162)
+LETTERS: Color = (70, 76, 88)
+INKS: tuple[Color, ...] = ((214, 110, 96), (96, 142, 196), (226, 182, 84), (116, 168, 112), (150, 124, 182))
+LAMP: Color = (236, 238, 240)
+GLOW: Color = (255, 255, 248)  # tubes, light panels
+WHITE: Color = (255, 255, 255)
+ALUMINIUM: Color = (214, 222, 226)  # window frames
+GLASS, GLASS_SHINE = (214, 234, 246), (255, 255, 255)
+
+# --- the classrooms ------------------------------------------------------------
+CLASSROOM_WOOD, CLASSROOM_WOOD_EDGE = (214, 172, 116), (190, 144, 90)
+CLASSROOM_STEEL, CLASSROOM_STEEL_DARK = (166, 182, 194), (128, 146, 160)
+CLASSROOM_RUBBER: Color = (62, 64, 70)
+CLASSROOM_BOARD: Color = (56, 108, 84)
+CLASSROOM_CHALKS: tuple[Color, ...] = ((246, 246, 242), (246, 246, 242), (240, 214, 110), (236, 160, 160))
+CLASSROOM_PODIUM, CLASSROOM_PODIUM_DARK = (212, 166, 110), (176, 130, 82)
+CLASSROOM_LOCKER, CLASSROOM_LOCKER_DOOR, CLASSROOM_LOCKER_GAP = (178, 194, 202), (200, 214, 220), (120, 136, 148)
+CLASSROOM_DOOR, CLASSROOM_DOOR_EDGE, CLASSROOM_DOOR_FRAME = (140, 186, 196), (114, 162, 174), (104, 148, 162)
+CLASSROOM_FELT: Color = (116, 148, 116)
+CLASSROOM_CURTAIN, CLASSROOM_CURTAIN_FOLD = (250, 240, 214), (232, 216, 180)
+CLASSROOM_BAGS: tuple[Color, ...] = ((52, 66, 104), (64, 68, 76), (112, 62, 60), (60, 92, 88))
+# Pale ones, no green (the user).
+CLASSROOM_BOOKS: tuple[Color, ...] = ((172, 204, 232), (196, 218, 238), (238, 228, 204), (238, 202, 200), (208, 202, 232))
+CLASSROOM_RULED, CLASSROOM_MARGIN = (176, 202, 226), (232, 168, 166)
+CLASSROOM_CHALK_TEXT: Color = (226, 234, 228)
+CLASSROOM_CHALK_BOX: Color = (222, 206, 160)
+CLASSROOM_ERASER: Color = (84, 96, 120)
+CLASSROOM_TITLE: Color = (252, 248, 226)
+CLASSROOM_TIMETABLE: Color = (130, 134, 142)
+CLASSROOM_SPEAKER, CLASSROOM_SPEAKER_CLOTH = (222, 216, 202), (120, 116, 108)
+
+# --- the hallways --------------------------------------------------------------
+HALLWAY_METAL, HALLWAY_METAL_DARK = (176, 182, 190), (128, 134, 144)
+HALLWAY_MENS, HALLWAY_WOMENS = (62, 116, 190), (214, 92, 112)
+HALLWAY_HOSE, HALLWAY_HOSE_DARK, HALLWAY_ALARM = (204, 62, 54), (150, 40, 36), (236, 84, 70)
+HALLWAY_PLATE: Color = (250, 250, 248)
+HALLWAY_FELT: Color = (126, 152, 178)
+
+# --- the restrooms -------------------------------------------------------------
+# The doors by whose restroom it is, so one sees at once which one this is
+# (they change sides from floor to floor); the boards between them the same.
+RESTROOM_DOORS: dict[str, Color] = {"mens": (150, 188, 218), "womens": (236, 172, 186)}
+RESTROOM_BOARD, RESTROOM_BOARD_EDGE = (246, 238, 220), (206, 214, 218)
+RESTROOM_STEEL, RESTROOM_STEEL_DARK = (190, 196, 204), (120, 126, 136)
+RESTROOM_CHINA, RESTROOM_CHINA_INSIDE, RESTROOM_WATER = (246, 248, 250), (228, 234, 238), (190, 214, 226)
+RESTROOM_COUNTER: Color = (222, 212, 194)
+RESTROOM_TILES: Color = (244, 240, 230)
+RESTROOM_TILE_TRIM: Color = (132, 186, 190)
+RESTROOM_FLOOR: Color = (192, 200, 200)
+RESTROOM_PAPER: Color = (252, 252, 250)
+RESTROOM_MIRROR: Color = (196, 222, 232)
+RESTROOM_CEILING_TILE, RESTROOM_CEILING_BAR = (250, 248, 242), (224, 222, 214)
+RESTROOM_SOAP: Color = (240, 196, 110)
+
+# --- the planter ---------------------------------------------------------------
+GARDEN_LEAVES: tuple[Color, ...] = ((118, 178, 84), (136, 194, 96), (102, 164, 82))
+GARDEN_SHRUB: Color = (104, 170, 84)
+GARDEN_BUSH: Color = (110, 168, 88)
+GARDEN_GRASS: tuple[Color, ...] = ((92, 152, 70), (110, 170, 80), (80, 136, 66))
+GARDEN_FLOWERS: tuple[Color, ...] = ((244, 214, 72), (248, 226, 104), (246, 244, 236))
+GARDEN_BARK: Color = (156, 124, 94)
+GARDEN_BOARD, GARDEN_BOARD_FRAME, GARDEN_BOARD_FOOT = (238, 238, 234), (150, 156, 164), (150, 156, 164)
+GARDEN_PAPERS: tuple[Color, ...] = ((250, 250, 246), (246, 226, 150), (190, 216, 236), (240, 190, 180))
+
+# --- the sky and what is far away ----------------------------------------------
+# Up the sky: how high (degrees over the horizon), its color there.
+SKY: tuple[tuple[float, Color], ...] = (
+    (-90, (214, 232, 226)),
+    (-1, (214, 232, 226)),
+    (0, (222, 240, 248)),
+    (6, (200, 230, 248)),
+    (16, (160, 210, 245)),
+    (34, (116, 182, 238)),
+    (60, (84, 156, 226)),
+    (90, (72, 142, 218)),
+)
+HORIZON: Color = SKY[2][1]
+CLOUD, CLOUD_FOOT = (255, 255, 255), (226, 238, 248)
+TOWN_WALL: Color = (226, 218, 200)
+TOWN_LAWN: Color = (168, 204, 124)
+TOWN_WALLS: tuple[Color, ...] = ((244, 236, 218), (232, 222, 206), (222, 230, 232), (240, 224, 206), (236, 236, 230))
+TOWN_ROOFS: tuple[Color, ...] = ((204, 124, 98), (126, 152, 172), (176, 140, 112), (150, 160, 162), (122, 168, 156))
+TOWN_TREES: tuple[Color, ...] = ((124, 178, 98), (110, 164, 92), (140, 190, 108))
+TOWN_WINDOW: Color = (150, 180, 200)
+
+# --- the rest ------------------------------------------------------------------
+SUNLIGHT: Color = (255, 246, 208)  # its patches on a classroom's floor
+GROUND_COLOR: Color = (150, 186, 108)  # round the building
+FLOOR_COLOR: Color = (188, 184, 171)  # a room's tiles
+CEILING_COLOR: Color = (255, 251, 242)
+
+# --- people --------------------------------------------------------------------
+SKIN: Color = (222, 188, 160)
+HAIR: Color = (38, 32, 30)
+SHIRT: Color = (236, 236, 230)
+TROUSERS: Color = (44, 52, 76)
+SKIRT: Color = (52, 58, 92)
+SHOES: Color = (32, 32, 34)
