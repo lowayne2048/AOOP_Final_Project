@@ -106,6 +106,10 @@ class InputAdapter:
             done = upto
             self._events.append(pygame.event.Event(pygame.MOUSEMOTION, pos=(0, 0), rel=rel, buttons=(1, 0, 0)))
 
+    def click(self, position: tuple[int, int]) -> None:
+        """A2a: the left button on a menu, on the game's 1280x720 screen."""
+        self._events.append(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=position))
+
     def held(self) -> HeldKeys:
         keys = {pygame_key(name) for name in self._held}
         keys.discard(None)

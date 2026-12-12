@@ -73,6 +73,7 @@ class Frontend:
         self.input = InputAdapter()
         self.view = View3D(render, camera, manager)
         self.lighting = lighting
+        self.pointer_on_screen: tuple[int, int] | None = None  # on the game's 1280x720
         self._show(0.0)
 
     def step(self, dt: float) -> None:
@@ -80,7 +81,10 @@ class Frontend:
             self.manager.handle_event(event)
         keys = self.input.held()
         self.manager.turn_view(dt, keys)
-        self.manager.update(dt, keys)
+        if self.pointer_on_screen is None:
+            self.manager.update(dt, keys)
+        else:  # the countdown waits while the mouse is on a button
+            self.manager.update(dt, keys, self.pointer_on_screen)
         self._show(dt)
 
     def _show(self, dt: float) -> None:
@@ -95,7 +99,8 @@ class Frontend:
 
 
 def hud_lines(manager) -> tuple[list[str], list[str], str]:
-    """(top left, bottom, the middle) of the screen, as the game shows them."""
+    """(top left, bottom, the middle) of the screen, as the game shows them;
+    the menus are menu3d's."""
     from map_data import floor_label
     from scenes import GameState, RestroomScene, StartScene
 
@@ -103,9 +108,7 @@ def hud_lines(manager) -> tuple[list[str], list[str], str]:
     scene = manager.current_scene
     if manager.urgency is not None:
         top.append(f"Urgency: {manager.urgency.total_urgency:.0f}%   Floor {floor_label(manager.floor)}")
-    if isinstance(scene, StartScene):
-        middle = f"Choose: A boy / D girl ({scene.selected_gender})  -  Enter to start"
-    elif isinstance(scene, RestroomScene):
+    if isinstance(scene, RestroomScene):
         place = scene.queue_place()
         if place is not None:
             bottom.append(f"In line: {place}")
@@ -114,14 +117,8 @@ def hud_lines(manager) -> tuple[list[str], list[str], str]:
         hint = scene.key_hint()
         if hint is not None:
             bottom.append(hint)
-    else:
+    elif manager.state is GameState.PLAYING and not isinstance(scene, StartScene):
         middle = "Out of the restroom: no 3D view of it (the big map: --map)"
-    if manager.state is GameState.PAUSED:
-        middle = "PAUSED  -  Esc: Resume"
-    elif manager.state is GameState.SUCCESS:
-        middle = "SUCCESS!  -  R: Retry   Esc: Change character"
-    elif manager.state is GameState.GAME_OVER:
-        middle = f"GAME OVER  ({manager.game_over_remaining:.0f} s)  -  R: Retry   Esc: Change character"
     return top, bottom, middle
 
 
@@ -135,6 +132,7 @@ class Game3D:
 
         from frontend3d.camera3d import setup_lens
 
+        from frontend3d.menu3d import MenuView
         from frontend3d.mouse_look import MouseLook
 
         self.fixed = fixed
@@ -149,9 +147,6 @@ class Game3D:
         self.info = driver_info(base)
         no_input_method(base.win)
         self.mouse_look = MouseLook(base.win, pointer_can_be_moved()) if mouse_look else None
-        if self.mouse_look is not None:
-            base.accept("tab", self.mouse_look.toggle)
-            base.accept("mouse1", self.mouse_look.take)
         clock = ClockObject.getGlobalClock()
         clock.setMode(ClockObject.MLimited)
         clock.setFrameRate(FRAME_RATE)
@@ -159,12 +154,16 @@ class Game3D:
         thrower = base.buttonThrowers[0].node()
         thrower.setButtonDownEvent("t1-down")
         thrower.setButtonUpEvent("t1-up")
-        base.accept("t1-down", self.frontend.input.press)
+        base.accept("t1-down", self._press)
         base.accept("t1-up", self.frontend.input.release)
         # Number keys: a laptop may keep F1 to F12 for itself (T1-4).
         base.accept("1", lambda: self.lighting.set_shadows(not self.lighting.shadows))
         base.accept("2", lambda: self.lighting.set_per_pixel(not self.lighting.per_pixel))
         base.accept("3", self.screenshot)
+        for alt in ("alt-enter", "lalt-enter", "ralt-enter"):
+            base.accept(alt, self.toggle_fullscreen)
+        self.menu_view = MenuView(base.render2d)
+        self.windowed: tuple | None = None  # its size and place, while full screen
         base.accept("window-event", self._resize)
 
         def text(pos, align, scale=0.05):
@@ -182,8 +181,63 @@ class Game3D:
         from frontend3d.camera3d import setup_lens
 
         props = window.getProperties()
+        no_input_method(self.base.win)  # the window may have been made anew
         if props.getYSize() > 0:
             setup_lens(self.base.camLens, props.getXSize() / props.getYSize())
+
+    # --- the menus (A2a) ---
+
+    def _window_size(self) -> tuple[int, int]:
+        return self.base.win.getXSize(), self.base.win.getYSize()
+
+    def menu(self):
+        from frontend3d.menu3d import menu_of
+
+        return menu_of(self.frontend.manager, self.windowed is not None)
+
+    def _press(self, name: str) -> None:
+        if name == "enter" and self.base.mouseWatcherNode.isButtonDown("alt"):
+            return  # Alt+Enter is the window's, not the game's
+        if name == "mouse1":
+            menu = self.menu()
+            if menu is not None:
+                self.click(menu, self._pointer())
+        self.frontend.input.press(name)
+
+    def click(self, menu, position) -> None:
+        """The left button on a menu, at ``position`` in the window."""
+        from frontend3d.menu3d import WindowAction, on_screen
+
+        place = on_screen(position, self._window_size())
+        button = menu.button_at(place)
+        if button is None:
+            return
+        if button.action is WindowAction.FULLSCREEN:
+            self.toggle_fullscreen()
+        elif button.action is WindowAction.QUIT:
+            self.base.userExit()
+        else:
+            self.frontend.input.click(place)
+
+    def toggle_fullscreen(self) -> None:
+        """The whole screen without a frame, at its own resolution, and back."""
+        from panda3d.core import WindowProperties
+
+        props = WindowProperties()
+        if self.windowed is None:
+            now = self.base.win.getProperties()
+            origin = (now.getXOrigin(), now.getYOrigin()) if now.hasOrigin() else (-2, -2)
+            self.windowed = (self._window_size(), origin)
+            props.setUndecorated(True)
+            props.setOrigin(0, 0)
+            props.setSize(self.base.pipe.getDisplayWidth(), self.base.pipe.getDisplayHeight())
+        else:
+            size, origin = self.windowed
+            self.windowed = None
+            props.setUndecorated(False)
+            props.setOrigin(*origin)
+            props.setSize(*size)
+        self.base.win.requestProperties(props)
 
     def screenshot(self) -> None:
         SHOTS.mkdir(exist_ok=True)
@@ -212,7 +266,12 @@ class Game3D:
         self.previous = now
         self.frame_times = (self.frame_times + [dt * 1000])[-120:]
         self._read_mouse()
+        from frontend3d.menu3d import on_screen
+
+        pointer = on_screen(self._pointer(), self._window_size())
+        self.frontend.pointer_on_screen = pointer
         self.frontend.step(FRAME_S if self.fixed else min(dt, MAX_DT_S))
+        self.menu_view.show(self.menu(), pointer, self._window_size())
         top, bottom, middle = hud_lines(self.frontend.manager)
         self.top.setText("\n".join(top))
         self.bottom.setText("\n".join(bottom))
@@ -311,7 +370,7 @@ def main() -> None:
     parser.add_argument("--fixed", action="store_true", help="every frame 1/60 s")
     parser.add_argument("--map", choices=("male", "female"), help="T1-2b: the big map, at the desk on 2F")
     parser.add_argument("--mouse-look", action="store_true",
-                        help="A0: moving the mouse turns the view, no button held (Tab frees the pointer, Esc pauses)")
+                        help="A0: moving the mouse turns the view, no button held (Esc: the menu, and the pointer)")
     parser.add_argument("--report", choices=("stairs", "V5"), nargs="?", const="stairs",
                         help="T1-2b: frame times on a replay route (the big map's stairs by default), JSON")
     parser.add_argument("--no-shadows", action="store_true", help="T1-3: the key light casts none")

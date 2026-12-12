@@ -7,8 +7,6 @@ the pointer is free. Where a program may not move the pointer, this is found
 out when it is first tried, and dragging works as before. WSLg has to be
 told apart beforehand (``works``): it says the pointer moved when it did not,
 and the view would turn faster and faster (A1, tried with a real mouse).
-``toggle`` (Tab) frees the pointer with the game going on, to reach the
-window's own buttons; again, or a click on the view (``take``), takes it back.
 """
 
 from __future__ import annotations
@@ -21,23 +19,14 @@ class MouseLook:
     def __init__(self, window, works: bool = True) -> None:
         self.window = window
         self.locked = False
-        self.freed = False  # by the player (Tab)
         self.works = works  # until it is seen not to
         self._proven = False  # the pointer was seen to go to the middle when put there
         self._arrived = False  # at the middle, since the last lock
         self._last: tuple[float, float] | None = None
         self._stuck = 0  # frames the pointer stayed at one place off the middle
 
-    def toggle(self) -> None:
-        self.freed = not self.freed
-
-    def take(self) -> None:
-        self.freed = False
-
     def hint(self) -> str:
-        if not self.works:
-            return "drag to look round"
-        return "click or Tab: look round" if self.freed else "Tab: free the mouse"
+        return "Esc: menu" if self.works else "drag to look round, Esc: menu"
 
     def _middle(self) -> tuple[int, int]:
         return self.window.getXSize() // 2, self.window.getYSize() // 2
@@ -52,7 +41,7 @@ class MouseLook:
     def move(self, playing: bool) -> tuple[float, float] | None:
         """How far the mouse moved since the last frame (px, y down), or
         None when the pointer is free."""
-        if not (playing and self.works and not self.freed and self.window.getProperties().getForeground()):
+        if not (playing and self.works and self.window.getProperties().getForeground()):
             if self.locked:
                 self._release()
             return None

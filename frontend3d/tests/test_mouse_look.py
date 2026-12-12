@@ -54,22 +54,6 @@ def test_the_pointer_is_free_when_paused_or_in_another_window() -> None:
     assert look.move(True) is None and not window.hidden
 
 
-def test_tab_frees_the_pointer_while_playing_and_a_click_takes_it_back() -> None:
-    window = Window()
-    look = MouseLook(window)
-    look.move(True), look.move(True)
-    look.toggle()
-    assert look.move(True) is None and not window.hidden
-    window.mouse(400, -300)  # to the window's buttons
-    assert look.move(True) is None
-    look.take()
-    assert look.move(True) == (0, 0) and window.hidden  # nothing turns
-    assert look.move(True) == (0, 0)
-    look.toggle(), look.move(True)
-    look.toggle()  # Tab again does as well
-    assert look.move(True) == (0, 0) and window.hidden
-
-
 def test_the_input_method_is_taken_off_the_window_on_windows_only(monkeypatch) -> None:
     import ctypes
 
@@ -108,7 +92,7 @@ def test_in_wsl_the_pointer_is_left_alone_and_dragging_turns_the_view(monkeypatc
     window = Window()
     look = MouseLook(window, env.pointer_can_be_moved())
     assert [look.move(True) for _ in range(5)] == [None] * 5
-    assert window.at == [100, 90] and not window.hidden and look.hint() == "drag to look round"
+    assert window.at == [100, 90] and not window.hidden and look.hint() == "drag to look round, Esc: menu"
 
 
 @pytest.mark.parametrize("dx, dy", [(8, -3), (-640, 41)])

@@ -15,6 +15,7 @@ from panda3d.core import NodePath  # noqa: E402
 
 from frontend3d import replay  # noqa: E402
 from frontend3d.game3d import Frontend, hud_lines, new_game  # noqa: E402
+from frontend3d.menu3d import menu_of  # noqa: E402
 from frontend3d.input3d import InputAdapter  # noqa: E402
 from frontend3d.world3d import heading, panel_placement, to_world  # noqa: E402
 
@@ -172,7 +173,7 @@ def test_the_hud_says_what_the_game_says() -> None:
     assert "Locked." in bottom and "E: Use Toilet  |  L: Unlock  |  F: Open Door" in bottom
     assert middle == ""
     _play(frontend, replay.frame_count())  # on: through to the toilet
-    assert hud_lines(frontend.manager)[2].startswith("SUCCESS!")
+    assert menu_of(frontend.manager).texts[0][0] == "成功！"  # A2a: the menu's
 
 
 # --- the replay -----------------------------------------------------------------
