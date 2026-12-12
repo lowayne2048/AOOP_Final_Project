@@ -92,7 +92,7 @@ def test_in_wsl_the_pointer_is_left_alone_and_dragging_turns_the_view(monkeypatc
     window = Window()
     look = MouseLook(window, env.pointer_can_be_moved())
     assert [look.move(True) for _ in range(5)] == [None] * 5
-    assert window.at == [100, 90] and not window.hidden and look.hint() == "drag to look round, Esc: menu"
+    assert window.at == [100, 90] and not window.hidden and look.hint() == "左鍵拖曳"
 
 
 @pytest.mark.parametrize("speed", [1.0, 2.0])

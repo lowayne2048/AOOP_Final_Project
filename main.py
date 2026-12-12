@@ -67,8 +67,8 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--pygame",
         action="store_true",
-        help="A1: --map and --layout V5 in the old Pygame first person, with "
-        "the developer tools, instead of Panda3D",
+        help="A1: --map and --layout V5 in the old Pygame first person "
+        "instead of Panda3D",
     )
     parser.add_argument(
         "--no-mouse-look",
@@ -92,9 +92,8 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     if len(starts) > 1:
         parser.error(f"--{starts[0]} and --{starts[1]} cannot be used together")
     args.in_3d = not args.pygame and (args.map is not None or args.layout == LAYOUT_3D)
-    if args.in_3d and (args.debug or args.speed != 1):
-        option = "--speed" if args.speed != 1 else "--debug"
-        parser.error(f"{option}: the 3D view has no developer tools yet; add --pygame to use them")
+    # A2c: in 3D the tools are there only when asked for.
+    args.tools_in_3d = args.in_3d and (args.debug or args.speed != 1)
     args.debug = (
         args.debug
         or args.speed != 1
@@ -126,7 +125,7 @@ def play_in_3d(args: argparse.Namespace) -> None:
     from frontend3d.game3d import Game3D
 
     Game3D(args.layout, args.seed, big_map=args.map, mouse_look=args.mouse_look,
-           mouse_speed=args.mouse_speed).run()
+           mouse_speed=args.mouse_speed, debug=args.tools_in_3d, speed=args.speed).run()
 
 
 def main(argv: Sequence[str] | None = None) -> None:

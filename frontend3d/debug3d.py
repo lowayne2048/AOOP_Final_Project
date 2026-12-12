@@ -1,0 +1,297 @@
+"""A2c: the developer tools of the 3D view (main.py --debug, --speed).
+
+Keys (number row, only with the tools on; 1 to 6 as in debug_tools.py):
+
+    1  overlay on / off        4  slower        7  shadows on / off
+    2  pause / go on           5  faster        8  per-pixel lighting on / off
+    3  one frame (paused)      6  urgency       9  a screenshot
+
+The time is debug_tools.DebugClock's: fixed 1/60 s frames, several of them
+per drawn frame when fast. ``people_of`` and ``panel_lines`` read the game;
+DebugView draws them: a panel bottom left, over each NPC in sight its number
+and what it is doing, and on the small map (larger then) every NPC here, its
+way, who it is blocked by, the lanes and the places in line. Only the pause
+and the frozen urgency act on the game.
+"""
+
+from __future__ import annotations
+
+import itertools
+from dataclasses import dataclass
+
+from debug_tools import DebugClock
+from frontend3d.screen2d import Layer, fitted
+from npc_trip import TripPhase
+from stall_queue import PLAYER
+
+PHASES = {
+    TripPhase.TO_RESTROOM: "前往廁所",
+    TripPhase.QUEUED: "排隊",
+    TripPhase.TO_STALL: "走向隔間",
+    TripPhase.OPENING_DOOR: "推門",
+    TripPhase.ENTERING: "進隔間",
+    TripPhase.USING: "使用中",
+    TripPhase.OPENING_TO_LEAVE: "開門要出來",
+    TripPhase.STEPPING_OUT: "踏出隔間",
+    TripPhase.TO_EXIT: "離開廁所",
+    TripPhase.TO_CLASSROOM: "回教室",
+}
+KEY_LINES = ("1 顯示　2 暫停　3 逐幀　4／5 慢／快　6 便意", "7 陰影　8 逐像素光照　9 截圖　M 地圖")
+
+WHITE, DARK = (255, 255, 255), (20, 24, 30, 205)
+LANE, SPOT, GAP, SPACE = (120, 128, 140), (20, 140, 70), (230, 140, 20), (190, 150, 30)
+ROUTE, FOUND_WAY, DETOUR, BLOCKED = (50, 100, 225), (160, 40, 200), (230, 120, 10), (220, 30, 30)
+BODY = {"male": (30, 60, 130), "female": (170, 40, 100)}
+
+TEXT_PX, LINE_PX, PANEL_X, PANEL_BOTTOM = 16, 23, 12, 708
+NAME_PX, NUMBER_PX = 15, 13  # over a head; on the map (its own px)
+OVER_HEAD_M = 0.12
+
+
+@dataclass(frozen=True)
+class Person:
+    """What there is to show of an NPC (places in the map's px)."""
+
+    npc: object
+    number: str
+    label: str
+    middle: tuple[float, float]
+    detour: tuple[tuple[float, float], ...]
+    route: tuple[tuple[float, float], ...]  # on from the detour's end
+    found_way: bool  # R1d-3c: A* found it, round someone
+    blocked_by: tuple[float, float] | None
+    passing_through: bool
+
+
+def people_of(manager) -> list[Person]:
+    """Every NPC where the player is, in sight or not."""
+    location, player = manager.player_location(), manager.player
+    people = []
+    for traffic in manager.traffic.values() if location is not None else ():
+        for trip in traffic.trips:
+            npc, walker = trip.npc, trip.walker
+            if npc.location != location:
+                continue
+            number = npc.npc_id.rsplit("-", 1)[-1]
+            label, blocker, place = f"{number} {PHASES[trip.phase]}", walker.blocked_by, None
+            if blocker is PLAYER:
+                label += f"　被玩家擋 {walker.blocked_s:.1f} 秒"
+                place = tuple(player.rect.center) if player is not None else None
+            elif blocker is not None:
+                label += f"　被 {blocker.npc_id.rsplit('-', 1)[-1]} 擋 {walker.blocked_s:.1f} 秒"
+                place = tuple(blocker.position)
+            people.append(Person(
+                npc, number, label, tuple(npc.position), tuple(tuple(p) for p in walker.detour),
+                tuple(tuple(p) for p in walker.waypoints), getattr(walker, "on_found_way", False),
+                place, walker.passing_through,
+            ))
+    return people
+
+
+class DebugTools3D:
+    """The keys, the time and whether the overlay is on."""
+
+    def __init__(self, seed: int | None = None, speed: int = 1, shadows=None, per_pixel=None,
+                 screenshot=None) -> None:
+        """``shadows``, ``per_pixel``, ``screenshot``: what 7, 8 and 9 do."""
+        self.clock = DebugClock(speed)
+        self.seed = seed
+        self.overlay = True
+        self.actions = {
+            "1": self._toggle_overlay, "2": self.clock.toggle_pause, "3": self.clock.step,
+            "4": self.clock.slower, "5": self.clock.faster, "7": shadows, "8": per_pixel, "9": screenshot,
+        }
+
+    def _toggle_overlay(self) -> None:
+        self.overlay = not self.overlay
+
+    def press(self, name: str, manager) -> bool:
+        """Act on a key; True if it was one of these (the game ignores it)."""
+        if name == "6":
+            manager.urgency_frozen = not manager.urgency_frozen
+            return True
+        action = self.actions.get(name)
+        if action is not None:
+            action()
+        return name in self.actions
+
+    def panel_lines(self, manager, drawing: list[str]) -> list[str]:
+        """The panel, ``drawing`` (how it is being drawn) over the keys."""
+        location, player = manager.player_location(), manager.player
+        here = [npc for npc in manager.all_npcs() if npc.location == location] if location is not None else []
+        overlaps = sum(a.rect.colliderect(b.rect) for a, b in itertools.combinations(here, 2))
+        passes = sum(traffic.pass_throughs for traffic in manager.traffic.values())
+        elapsed = manager.attempt.elapsed_s if manager.attempt is not None else 0.0
+        lines = [
+            f"時間 {elapsed:.1f} 秒　{self.clock.speed} 倍速" + ("　暫停中" if self.clock.paused else ""),
+            f"種子 {'未指定' if self.seed is None else self.seed}　位置 {location or '無'}",
+            f"NPC {len(here)} 人　重疊 {overlaps} 對　穿過 {passes} 次",
+            "便意：凍結" if manager.urgency_frozen else "便意：進行中",
+        ]
+        if player is not None:
+            x, y = player.rect.center
+            lines.append(f"玩家 ({x}, {y})　朝向 {player.yaw_deg:.0f}°　俯仰 {player.pitch_deg:.0f}°")
+        return [*lines, *drawing, *KEY_LINES]
+
+
+class Texts:
+    """Lines of text that are kept and only set again when they change."""
+
+    def __init__(self, parent, font, height: float, color=WHITE, behind=None) -> None:
+        self.parent, self.font, self.height, self.color, self.behind = parent, font, height, color, behind
+        self.nodes: list = []
+
+    def show(self, items: list[tuple[str, float, float]]) -> None:
+        """Each text with its middle at x, its foot at y (px)."""
+        while len(self.nodes) < len(items):
+            self.nodes.append(self.parent.attachNewNode(self._text()))
+            self.nodes[-1].setScale(self.height)
+        for node, (text, x, y) in zip(self.nodes, items):
+            if node.node().getText() != text:
+                node.node().setText(text)
+            node.setPos(x, 0, -y + 0.25 * self.height)
+            node.show()
+        for node in self.nodes[len(items):]:
+            node.hide()
+
+    def width(self, text: str) -> float:
+        return self._text(text).getWidth() * self.height
+
+    def _text(self, text: str = ""):
+        from panda3d.core import TextNode
+
+        node = TextNode("text")
+        node.setFont(self.font)
+        node.setAlign(TextNode.ACenter)
+        node.setTextColor(*(c / 255 for c in self.color), 1)
+        if self.behind is not None:
+            node.setCardColor(*(c / 255 for c in self.behind))
+            node.setCardAsMargin(0.3, 0.3, 0.0, 0.0)
+        node.setText(text)
+        return node
+
+
+class DebugView(Layer):
+    """Draws the tools over the 3D view and on the small map."""
+
+    def __init__(self, render2d, map_view, font=None) -> None:
+        super().__init__(render2d, "debug", 45, font)
+        self.map_view = map_view
+        self.panel = self.root.attachNewNode("panel")
+        self.names = Texts(self.root.attachNewNode("names"), self.font, NAME_PX, behind=DARK)
+        self.names.parent.setBin("fixed", 39)  # under the HUD and the map
+        self.on_map = map_view.layer("debug")
+        self.drawn = None  # the map's lines, made anew each frame
+        self.numbers = Texts(self.on_map.attachNewNode("numbers", 1), self.font, NUMBER_PX, (150, 20, 20))
+        self._lines: list[str] = []
+
+    def show(self, on: bool, manager, view, lens, lines: list[str], size: tuple[int, int]) -> None:
+        """``view``: the View3D (whose people these are), ``lens``: its
+        camera's."""
+        self.map_view.enlarge(on)
+        if not on or min(size) <= 0:
+            self.root.hide()
+            self.on_map.hide()
+            return
+        self.root.show()
+        self.on_map.show()
+        self.fit(size)
+        if lines != self._lines:
+            self._lines = lines
+            self._draw_panel(lines)
+        people = people_of(manager)
+        self.names.show(self.name_places(people, view, lens, size))
+        if self.map_view.on:
+            self._draw_map(manager, people)
+
+    def _draw_panel(self, lines: list[str]) -> None:
+        self.panel.getChildren().detach()
+        texts = Texts(self.panel, self.font, TEXT_PX)
+        widths = [texts.width(line) for line in lines]
+        top = PANEL_BOTTOM - LINE_PX * len(lines) - 10
+        self.card((PANEL_X, top, max(widths) + 20, PANEL_BOTTOM - top), DARK, self.panel)
+        texts.show([
+            (line, PANEL_X + 10 + width / 2, top + 3 + LINE_PX * (row + 1))
+            for row, (line, width) in enumerate(zip(lines, widths))
+        ])
+
+    def name_places(self, people: list[Person], view, lens, size) -> list[tuple[str, float, float]]:
+        """The label of each NPC in sight over its head, on the game's
+        screen; the nearest first, a farther one up until clear of them."""
+        from panda3d.core import Point2, Point3
+
+        from frontend3d.people3d import HEIGHT_M
+
+        scale, left, top = fitted(size)
+        seen = []
+        for person in people:
+            node = view.npcs.get(person.npc.npc_id)
+            if node is None or node.isHidden():
+                continue
+            head = Point3(0, 0, HEIGHT_M[person.npc.gender] + OVER_HEAD_M)
+            place, spot = view.camera.getRelativePoint(node, head), Point2()
+            if lens.project(place, spot):
+                x = ((spot.x + 1) / 2 * size[0] - left) / scale
+                y = ((1 - spot.y) / 2 * size[1] - top) / scale
+                seen.append((place.y, person.label, x, y))
+        placed: list[tuple[str, float, float, float]] = []
+        for _, label, x, y in sorted(seen):
+            wide = self.names.width(label) + 0.6 * NAME_PX
+            for _, other_x, other_y, other_wide in sorted(placed, key=lambda item: -item[2]):
+                if abs(x - other_x) < (wide + other_wide) / 2 and abs(y - other_y) < 1.6 * NAME_PX:
+                    y = other_y - 1.6 * NAME_PX
+            placed.append((label, x, y, wide))
+        return [(label, x, y) for label, x, y, _ in placed]
+
+    # --- on the map (its own px) ---
+
+    def _draw_map(self, manager, people: list[Person]) -> None:
+        from panda3d.core import LineSegs
+
+        thin, thick = LineSegs("thin"), LineSegs("thick")
+        thin.setThickness(1)
+        thick.setThickness(2.5)
+
+        def line(segs, color, points) -> None:
+            segs.setColor(*(c / 255 for c in color), 1)
+            for index, (x, y) in enumerate(points):
+                (segs.drawTo if index else segs.moveTo)(x, 0, -y)
+
+        def box(segs, color, x, y, width, height) -> None:
+            line(segs, color, ((x, y), (x + width, y), (x + width, y + height), (x, y + height), (x, y)))
+
+        data = getattr(getattr(manager.current_scene, "game_map", None), "data", None)
+        ways = getattr(data, "npc_layout", None)
+        traffic = manager.traffic.get(manager.player_location())
+        if ways is not None:
+            for points in ways.polylines():
+                line(thin, LANE, points)
+        if ways is not None and traffic is not None:
+            space = getattr(traffic, "queue_space", None)
+            for rect in space.rects() if space is not None else ():
+                box(thin, SPACE, *rect)
+            for queue in traffic.queues:
+                for index in range(queue.capacity):
+                    x, y = queue.spot(index)
+                    box(thin, SPOT, x - 3, y - 3, 6, 6)
+                gap = queue.gap_point()
+                if gap is not None:
+                    box(thick, GAP, gap[0] - 8, gap[1] - 8, 16, 16)
+        for person in people:
+            box(thick, BLOCKED if person.passing_through else BODY[person.npc.gender], *person.npc.rect)
+            way = (person.middle, *person.detour)
+            if person.detour:
+                line(thick, DETOUR, way)
+            if person.route:
+                line(thick if person.found_way else thin, FOUND_WAY if person.found_way else ROUTE,
+                     (way[-1], *person.route))
+            if person.blocked_by is not None:
+                line(thick, BLOCKED, (person.middle, person.blocked_by))
+        if self.drawn is not None:
+            self.drawn.removeNode()
+        self.drawn = self.on_map.attachNewNode("lines", 0)
+        self.drawn.attachNewNode(thin.create())
+        self.drawn.attachNewNode(thick.create())
+        self.numbers.show([
+            (p.number, p.npc.rect.right + 8, p.middle[1] + NUMBER_PX / 2) for p in people
+        ])

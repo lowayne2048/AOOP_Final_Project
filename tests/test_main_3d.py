@@ -23,9 +23,10 @@ def opened(monkeypatch):
         seen.append(("pygame", settings))
         return Window()
 
-    def game3d(layout, seed, big_map, mouse_look, mouse_speed):
+    def game3d(layout, seed, big_map, mouse_look, mouse_speed, debug, speed):
         seen.append(("3d", dict(layout=layout, seed=seed, big_map=big_map, mouse_look=mouse_look,
                                 speed=mouse_speed)))
+        seen.append(("tools", debug, speed))
         return Window()
 
     old, new = ModuleType("game"), ModuleType("frontend3d.game3d")
@@ -48,7 +49,7 @@ def opened(monkeypatch):
 )
 def test_the_big_map_and_v5_open_in_3d(opened, options, settings) -> None:
     main.main(options)
-    assert opened == [("3d", settings), "run"]
+    assert opened == [("3d", settings), ("tools", False, 1), "run"]  # no tools unless asked for
 
 
 @pytest.mark.parametrize(
@@ -65,11 +66,10 @@ def test_everything_else_opens_as_before(opened, options) -> None:
     assert settings["debug"] == bool(options)
 
 
-@pytest.mark.parametrize("options", [["--map", "--speed", "4"], ["--layout", "V5", "--debug"]])
-def test_the_developer_tools_are_not_silently_left_out_in_3d(opened, options, capsys) -> None:
-    with pytest.raises(SystemExit):
-        main.main(options)
-    assert "--pygame" in capsys.readouterr().err and opened == []
+@pytest.mark.parametrize("options, speed", [(["--map", "--speed", "4"], 4), (["--layout", "V5", "--debug"], 1)])
+def test_the_developer_tools_open_in_3d(opened, options, speed) -> None:
+    main.main(options)
+    assert opened[0][0] == "3d" and opened[1:] == [("tools", True, speed), "run"]
 
 
 def test_without_panda3d_it_says_what_to_install(opened, monkeypatch) -> None:

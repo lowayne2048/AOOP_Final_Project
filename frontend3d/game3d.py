@@ -8,9 +8,9 @@
 Each frame as game.py's: the frame's events to SceneManager.handle_event,
 then turn_view and update with the held keys; render() is never called, the
 3D view reads the state instead (View3D). WASD walk, Shift run, left-drag or
-arrows look, E / L / F at a stall, Esc pause, 1 / 2 the shadows and the
-per-pixel lighting off and on (T1-3), 3 a screenshot; close the window to
-quit. ``--fixed``: every frame 1/60 s (as the debug tools' clock).
+arrows look, E / L / F at a stall, Esc pause, M the small map; close the
+window to quit. The number keys are the developer tools' (A2c, debug3d):
+main.py --debug. ``--fixed``: every frame 1/60 s (as the debug tools' clock).
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ SHOTS = Path("frontend3d_shots")
 
 def new_game(layout: str | None = "V5", seed: int | None = None, big_map: str | None = None):
     """The game as main.py --layout starts it (NPCs on, straight into the
-    layout in first person, urgency frozen: no debug key 6 here); with
+    layout in first person, urgency frozen: --debug and key 6 let it run); with
     ``big_map`` ("male" or "female"), as main.py --map: at the desk on 2F."""
     load_pygame()
     from floor_plan import floor_plan
@@ -76,16 +76,22 @@ class Frontend:
         self.pointer_on_screen: tuple[int, int] | None = None  # on the game's 1280x720
         self._show(0.0)
 
-    def step(self, dt: float) -> None:
+    def step(self, dt: float, frames: int | None = None) -> None:
+        """``dt``: since the last one. With the developer tools' clock the
+        game goes on by ``frames`` fixed frames instead (none: paused), the
+        view turning in real time all the same."""
         for event in self.input.take_events():
             self.manager.handle_event(event)
         keys = self.input.held()
         self.manager.turn_view(dt, keys)
-        if self.pointer_on_screen is None:
-            self.manager.update(dt, keys)
-        else:  # the countdown waits while the mouse is on a button
-            self.manager.update(dt, keys, self.pointer_on_screen)
-        self._show(dt)
+        if frames is not None:
+            dt = FRAME_S
+        for _ in range(1 if frames is None else frames):
+            if self.pointer_on_screen is None:
+                self.manager.update(dt, keys)
+            else:  # the countdown waits while the mouse is on a button
+                self.manager.update(dt, keys, self.pointer_on_screen)
+        self._show(dt if frames is None else frames * FRAME_S)
 
     def _show(self, dt: float) -> None:
         self.view.sync(dt)
@@ -99,13 +105,15 @@ class Frontend:
 
 
 class Game3D:
+    tools = None  # debug3d.DebugTools3D, with main.py --debug
+
     def __init__(self, layout: str = "V5", seed: int | None = None, fixed: bool = False, size=(1280, 720),
                  big_map: str | None = None, mouse_look: bool = False,
-                 mouse_speed: float = 1.0) -> None:
+                 mouse_speed: float = 1.0, debug: bool = False, speed: int = 1) -> None:
+        """``debug``: the developer tools (debug3d), at ``speed`` times."""
         self.notes = configure("Toilet Waiting Simulator", size=size)
-        from direct.gui.OnscreenText import OnscreenText
         from direct.showbase.ShowBase import ShowBase
-        from panda3d.core import ClockObject, TextNode
+        from panda3d.core import ClockObject
 
         from frontend3d.camera3d import setup_lens
 
@@ -135,10 +143,6 @@ class Game3D:
         thrower.setButtonUpEvent("t1-up")
         base.accept("t1-down", self._press)
         base.accept("t1-up", self.frontend.input.release)
-        # Number keys: a laptop may keep F1 to F12 for itself (T1-4).
-        base.accept("1", lambda: self.lighting.set_shadows(not self.lighting.shadows))
-        base.accept("2", lambda: self.lighting.set_per_pixel(not self.lighting.per_pixel))
-        base.accept("3", self.screenshot)
         for alt in ("alt-enter", "lalt-enter", "ralt-enter"):
             base.accept(alt, self.toggle_fullscreen)
         self.menu_view = MenuView(base.render2d)
@@ -148,9 +152,19 @@ class Game3D:
         self.windowed: tuple | None = None  # its size and place, while full screen
         base.accept("window-event", self._resize)
 
-        self.corner = OnscreenText(text="", pos=(1.7, 0.8), scale=0.04, align=TextNode.ARight, fg=(1, 1, 1, 1),
-                                   bg=(0, 0, 0, 0.55), mayChange=True)
+        if debug:
+            from frontend3d.debug3d import DebugTools3D, DebugView
+
+            self.tools = DebugTools3D(
+                seed, speed,
+                shadows=lambda: self.lighting.set_shadows(not self.lighting.shadows),
+                per_pixel=lambda: self.lighting.set_per_pixel(not self.lighting.per_pixel),
+                screenshot=self.screenshot,
+            )
+            self.debug_view = DebugView(base.render2d, self.map_view, self.menu_view.font)
         self.frame_times: list[float] = []
+        self._timing = ""  # of the panel, set again twice a second
+        self._frames = 0
         self.previous = perf_counter()
 
     def _resize(self, window) -> None:
@@ -174,6 +188,8 @@ class Game3D:
     def _press(self, name: str) -> None:
         if name == "enter" and self.base.mouseWatcherNode.isButtonDown("alt"):
             return  # Alt+Enter is the window's, not the game's
+        if self.tools is not None and self.tools.press(name, self.frontend.manager):
+            return
         if name == "mouse1":
             menu = self.menu()
             if menu is not None:
@@ -247,15 +263,30 @@ class Game3D:
 
         pointer = on_screen(self._pointer(), self._window_size())
         self.frontend.pointer_on_screen = pointer
-        self.frontend.step(FRAME_S if self.fixed else min(dt, MAX_DT_S))
+        dt = FRAME_S if self.fixed else min(dt, MAX_DT_S)
+        self.frontend.step(dt, None if self.tools is None else self.tools.clock.frames(dt))
         self.menu_view.show(self.menu(), pointer, self._window_size())
         self.hud_view.show(hud_of(self.frontend.manager), self._window_size())
+        if self.tools is not None:
+            self._show_tools()
         self.map_view.show(self.frontend.manager, self._window_size())
-        stats = frame_stats(self.frame_times)
-        light = f"shadows {'on' if self.lighting.shadows else 'off'} (1), per-pixel {'on' if self.lighting.per_pixel else 'off'} (2)"
-        mouse = f"\n{self.mouse_look.hint()}" if self.mouse_look is not None else ""
-        self.corner.setText(f"{self.info['renderer']}\nframe {stats['mean_ms']} ms (p95 {stats['p95_ms']})\n{light}{mouse}")
         return task.cont
+
+    def _show_tools(self) -> None:
+        if self._frames % 30 == 0:
+            stats = frame_stats(self.frame_times)
+            self._timing = f"每幀 {stats['mean_ms']:.1f} ms（95% 在 {stats['p95_ms']:.1f} 以內）"
+        self._frames += 1
+        on = {True: "開", False: "關"}
+        drawing = [
+            self._timing,
+            self.info["renderer"].split("/")[0],
+            f"陰影 {on[self.lighting.shadows]}　逐像素光照 {on[self.lighting.per_pixel]}　"
+            f"轉視角：{self.mouse_look.hint() if self.mouse_look is not None else '左鍵拖曳'}",
+        ]
+        manager = self.frontend.manager
+        self.debug_view.show(self.tools.overlay, manager, self.frontend.view, self.base.camLens,
+                             self.tools.panel_lines(manager, drawing), self._window_size())
 
     def run(self) -> None:
         self.base.taskMgr.add(self._frame, "t1-game")

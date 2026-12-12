@@ -1,0 +1,244 @@
+"""A2c: the developer tools of the 3D view (frontend3d/debug3d.py)."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+
+pytest.importorskip("panda3d")
+
+import pygame  # noqa: E402
+from panda3d.core import NodePath, PerspectiveLens, Point2, Point3  # noqa: E402
+
+from debug_tools import SPEEDS  # noqa: E402
+from frontend3d import replay  # noqa: E402
+from frontend3d.camera3d import setup_lens  # noqa: E402
+from frontend3d.debug3d import PHASES, DebugTools3D, DebugView, people_of  # noqa: E402
+from frontend3d.game3d import FRAME_S, Frontend, Game3D, new_game  # noqa: E402
+from frontend3d.hud3d import LARGE_MAP, MAP, MapView  # noqa: E402
+from frontend3d.world3d import heading  # noqa: E402
+from npc_trip import TripPhase  # noqa: E402
+from stall_queue import PLAYER  # noqa: E402
+
+SIZE = (1280, 720)
+
+
+def _frontend(big_map=None) -> Frontend:
+    manager = new_game(None if big_map else "V5", replay.SEED, big_map)
+    return Frontend(manager, NodePath("render"), NodePath("camera"))
+
+
+def _draw(frontend, tools, drawn_frames: int, dt: float = FRAME_S) -> None:
+    for _ in range(drawn_frames):
+        frontend.step(dt, tools.clock.frames(dt))
+
+
+def _crowded() -> tuple[Frontend, DebugTools3D]:
+    """V5 with people in it, some in line."""
+    frontend, tools = _frontend(), DebugTools3D(seed=replay.SEED, speed=8)
+    while len(people_of(frontend.manager)) < 6:
+        _draw(frontend, tools, 1)
+    return frontend, tools
+
+
+# --- time ----------------------------------------------------------------------
+
+
+def test_paused_the_game_stands_still_but_the_view_turns() -> None:
+    frontend, tools = _crowded()
+    manager = frontend.manager
+    tools.press("2", manager)
+    before = replay.state(manager)
+    _draw(frontend, tools, 30)
+    assert replay.state(manager) == before
+    yaw, place = manager.player.yaw_deg, manager.player.rect.center
+    frontend.input.press("arrow_right")
+    frontend.input.press("w")
+    _draw(frontend, tools, 30)
+    assert manager.player.yaw_deg > yaw + 10 and manager.player.rect.center == place
+    assert (frontend.view.camera.getH() - heading(manager.player.yaw_deg)) % 360 == pytest.approx(0, abs=1e-3)
+    frontend.input.release("arrow_right")
+    elapsed = manager.attempt.elapsed_s
+    tools.press("3", manager)
+    _draw(frontend, tools, 10)
+    assert manager.attempt.elapsed_s == pytest.approx(elapsed + FRAME_S)  # one frame
+    tools.press("2", manager)
+    _draw(frontend, tools, 1)
+    assert manager.attempt.elapsed_s == pytest.approx(elapsed + 9 * FRAME_S)  # on at 8 times
+
+
+@pytest.mark.parametrize("speed", SPEEDS[1:])
+def test_fast_forward_comes_to_the_same_as_frame_by_frame(speed) -> None:
+    frames = 1600
+    states = []
+    for tools in (None, DebugTools3D(speed=speed)):
+        frontend = _frontend()
+        for _ in range(frames if tools is None else frames // speed):
+            frontend.step(FRAME_S, None if tools is None else tools.clock.frames(FRAME_S))
+        states.append(replay.state(frontend.manager))
+        assert people_of(frontend.manager)
+    assert states[0] == states[1]
+
+
+# --- keys ------------------------------------------------------------------------
+
+
+def _game(tools) -> Game3D:
+    """The 3D game without a window, as far as its keys."""
+    game = object.__new__(Game3D)
+    game.base = SimpleNamespace(mouseWatcherNode=SimpleNamespace(isButtonDown=lambda name: False))
+    game.frontend = _frontend()
+    if tools is not None:
+        game.tools = tools
+    return game
+
+
+def test_the_number_keys_do_nothing_without_debug() -> None:
+    game = _game(None)
+    for name in "123456789":
+        game._press(name)
+    events = game.frontend.input.take_events()
+    assert [event.key for event in events] == [pygame.K_0 + n for n in range(1, 10)]  # the game has no use for them
+    before = replay.state(game.frontend.manager)
+    for event in events:
+        game.frontend.manager.handle_event(event)
+    assert replay.state(game.frontend.manager) == before and game.frontend.manager.urgency_frozen
+
+
+def test_each_key_does_what_the_panel_says() -> None:
+    done = []
+    tools = DebugTools3D(shadows=lambda: done.append("7"), per_pixel=lambda: done.append("8"),
+                         screenshot=lambda: done.append("9"))
+    game = _game(tools)
+    manager = game.frontend.manager
+
+    def pressed(name) -> str:
+        game._press(name)
+        game.frontend.input.release(name)
+        game.frontend.input.take_events()
+        return "\n".join(tools.panel_lines(manager, []))
+
+    assert "便意：凍結" in "\n".join(tools.panel_lines(manager, []))
+    assert "便意：進行中" in pressed("6") and not manager.urgency_frozen
+    urgency = manager.urgency.base_urgency
+    game.frontend.step(1.0)
+    assert manager.urgency.base_urgency > urgency
+    assert "便意：凍結" in pressed("6") and manager.urgency_frozen
+    assert "2 倍速" in pressed("5") and "4 倍速" in pressed("5") and "2 倍速" in pressed("4")
+    assert "暫停中" in pressed("2") and "暫停中" not in pressed("2")
+    pressed("1")
+    assert not tools.overlay
+    pressed("1")
+    assert tools.overlay
+    for name in "789":
+        pressed(name)
+    assert done == ["7", "8", "9"]
+    game._press("5")
+    assert game.frontend.input.take_events() == []  # not the game's
+    game._press("w")
+    assert [event.key for event in game.frontend.input.take_events()] == [pygame.K_w]
+
+
+# --- what it shows -----------------------------------------------------------------
+
+
+def _view(size=SIZE):
+    render2d = NodePath("render2d")
+    map_view = MapView(render2d)
+    lens = PerspectiveLens()
+    setup_lens(lens, size[0] / size[1])
+    return DebugView(render2d, map_view, map_view.font), map_view, lens
+
+
+def _show(frontend, tools, view, map_view, lens, size=SIZE) -> None:
+    manager = frontend.manager
+    view.show(tools.overlay, manager, frontend.view, lens, tools.panel_lines(manager, ["畫面"]), size)
+    map_view.show(manager, size)
+
+
+def _texts(node) -> list[str]:
+    return [n.node().getText() for n in node.findAllMatches("**/+TextNode") if not n.isHidden()]
+
+
+def test_every_phase_has_its_chinese() -> None:
+    assert set(PHASES) == set(TripPhase) and len(set(PHASES.values())) == len(PHASES)
+
+
+def test_everyone_here_is_listed_with_what_blocks_them() -> None:
+    frontend, _ = _crowded()
+    manager = frontend.manager
+    trips = {trip.npc: trip for traffic in manager.traffic.values() for trip in traffic.trips}
+    here = [npc for npc in trips if npc.location == manager.player_location()]
+    people = people_of(manager)
+    assert [person.npc for person in people] == here
+    assert all(PHASES[trips[p.npc].phase] in p.label and p.label.startswith(p.number + " ") for p in people)
+    first, second = people[0], people[1]
+    trips[first.npc].walker.blocked_by, trips[first.npc].walker.blocked_s = PLAYER, 1.26
+    trips[second.npc].walker.blocked_by = first.npc
+    first, second = people_of(manager)[:2]
+    assert first.label.endswith("被玩家擋 1.3 秒") and first.blocked_by == manager.player.rect.center
+    assert f"被 {first.number} 擋" in second.label and second.blocked_by == first.middle
+
+
+@pytest.mark.parametrize("size", [(1280, 720), (2880, 1800)])
+def test_a_name_stands_over_the_head_of_each_one_in_sight_and_clear_of_the_others(size) -> None:
+    frontend, _ = _crowded()
+    manager = frontend.manager
+    manager.player.position.update(440, 430)
+    manager.player.yaw_deg = -100.0
+    frontend.step(0.0, 0)
+    view, _, lens = _view(size)
+    people = people_of(manager)
+    places = view.name_places(people, frontend.view, lens, size)
+    labels = {person.label: person for person in people}
+    shown = {npc.npc_id for npc in frontend.view.shown_npcs(manager.current_scene)}
+    assert len(places) >= 3 and {labels[label].npc.npc_id for label, _, _ in places} <= shown
+    assert len(shown) < len(people)  # those in the stalls are on the map only
+    scale = min(size[0] / 1280, size[1] / 720)
+    for label, x, y in places:
+        node = frontend.view.npcs[labels[label].npc.npc_id]
+        spot = Point2()
+        lens.project(frontend.view.camera.getRelativePoint(node, Point3(0, 0, 1.82)), spot)
+        left, top = (size[0] - 1280 * scale) / 2, (size[1] - 720 * scale) / 2
+        assert x * scale + left == pytest.approx((spot.x + 1) / 2 * size[0], abs=1)
+        assert y * scale + top <= (1 - spot.y) / 2 * size[1] + 1
+    boxes = [pygame.Rect(x - view.names.width(label) / 2, y - 15, view.names.width(label), 18) for label, x, y in places]
+    assert all(box.collidelist(boxes[index + 1:]) == -1 for index, box in enumerate(boxes))
+
+
+def test_the_overlay_shows_everyone_on_a_larger_map_and_takes_them_away_again() -> None:
+    frontend, tools = _crowded()
+    parts = view, map_view, _ = _view()
+    _show(frontend, tools, *parts)
+    people = people_of(frontend.manager)
+    assert map_view.box == LARGE_MAP and not view.on_map.isHidden()
+    assert sorted(_texts(view.on_map)) == sorted(person.number for person in people)
+    assert "畫面" in _texts(view.panel) and any("NPC" in line for line in _texts(view.panel))
+    place = map_view._place
+    left, top, width, height = LARGE_MAP
+    for person in people:  # the whole room is on it, wherever the player is
+        x, y = person.middle
+        assert left < place.getX() + x * map_view.scale < left + width
+        assert top < -place.getZ() + y * map_view.scale < top + height
+    x, y = frontend.manager.player.rect.center
+    assert map_view.arrow.getX() == pytest.approx(place.getX() + x * map_view.scale, abs=1e-3)
+    assert -map_view.arrow.getZ() == pytest.approx(-place.getZ() + y * map_view.scale, abs=1e-3)
+    tools.press("1", frontend.manager)
+    _show(frontend, tools, *parts)
+    assert view.root.isHidden() and view.on_map.isHidden() and map_view.box == MAP
+    assert map_view.arrow.getX() == pytest.approx(MAP[0] + MAP[2] / 2)  # the player in the middle
+
+
+def test_the_overlay_changes_nothing_in_the_game_and_works_on_the_big_map() -> None:
+    frontend, tools = _crowded()
+    parts = _view()
+    before = replay.state(frontend.manager)
+    _show(frontend, tools, *parts)
+    assert replay.state(frontend.manager) == before
+    big = _frontend("male")
+    _show(big, tools, *parts)
+    assert people_of(big.manager) == [] and _texts(parts[0].on_map) == []
+    big.manager.change_character()  # no one is being played
+    _show(big, tools, *parts)
+    assert any("位置 無" in line for line in _texts(parts[0].panel))

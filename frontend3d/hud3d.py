@@ -6,7 +6,8 @@ map (M turns it off and on).
 into Chinese here (``MESSAGES``, ``KEYS``); what NPCs and doors say is
 Chinese already. The map has no people on it and the stall doors always
 shut: who is in which stall, and how long the lines are, is for the player
-to go and see.
+to go and see. With the developer tools (debug3d, A2c) it is larger and
+they draw the NPCs on it.
 """
 
 from __future__ import annotations
@@ -46,6 +47,8 @@ BASE, TEMPORARY, ALARM = (55, 125, 205), (235, 135, 45), (205, 50, 50)
 # The small map: as large as the Pygame view's and as much of the place.
 MAP = (SCREEN_SIZE[0] - 248, SCREEN_SIZE[1] - 188, 240, 180)
 MAP_SCALE = MAP[2] / RESTROOM_VIEW_SIZE[0]
+# A2c: with the developer tools, a whole restroom.
+LARGE_MAP, LARGE_MAP_SCALE = (SCREEN_SIZE[0] - 400, SCREEN_SIZE[1] - 508, 392, 500), 1.0
 OUTSIDE, FLOOR, WALL = (30, 34, 41), (206, 212, 218), (62, 68, 79)
 PARTITION, FIXTURE, DOOR = (118, 126, 138), (164, 172, 182), (150, 98, 58)
 STEPS = ((150, 160, 172), (176, 185, 196))
@@ -139,13 +142,26 @@ class MapView(Layer):
     def __init__(self, render2d, font=None) -> None:
         super().__init__(render2d, "map", 41, font)
         self.on = True
-        self._place = self.root.attachNewNode("place")  # moved under the player
+        self.box, self.scale = MAP, MAP_SCALE
+        self._back = None
+        self._place = self.root.attachNewNode("place", 1)  # moved under the player
         self._drawn: dict[int, object] = {}  # a place's picture, by its map
         self._size: tuple[int, int] | None = None
         self.arrow = None
 
     def toggle(self) -> None:
         self.on = not self.on
+
+    def enlarge(self, large: bool) -> None:
+        box = LARGE_MAP if large else MAP
+        if box != self.box:
+            self.box, self.scale = box, LARGE_MAP_SCALE if large else MAP_SCALE
+            if self.arrow is not None:
+                self._frame()
+
+    def layer(self, name: str):
+        """A node to draw on, over the place, in the place's own px."""
+        return self._place.attachNewNode(name, 1)
 
     def show(self, manager, size: tuple[int, int]) -> None:
         from scenes import RestroomScene
@@ -166,21 +182,38 @@ class MapView(Layer):
         for key, node in self._drawn.items():
             node.show() if key == id(data) else node.hide()
         x, y = player.rect.center
-        self._place.setPos(MAP[0] + MAP[2] / 2 - x * MAP_SCALE, 0, -(MAP[1] + MAP[3] / 2) + y * MAP_SCALE)
+        left, top, width, height = self.box
+        middle = self._middle(data) or (x, y)
+        left, top = left + width / 2 - middle[0] * self.scale, top + height / 2 - middle[1] * self.scale
+        self._place.setPos(left, 0, -top)
+        self.arrow.setPos(left + x * self.scale, 0, -(top + y * self.scale))
         self.arrow.setR(player.yaw_deg + 90)
 
     def _frame(self) -> None:
         from panda3d.core import Point3
 
-        x, y, width, height = MAP
-        back = self.root.attachNewNode("back")
+        for node in (self._back, self.arrow):
+            if node is not None:
+                node.removeNode()
+        x, y, width, height = self.box
+        back = self._back = self.root.attachNewNode("back", 0)
         self.card((x - EDGE_PX, y - EDGE_PX, width + 2 * EDGE_PX, height + 2 * EDGE_PX), PALE, back)
-        self.card(MAP, OUTSIDE, back)
-        self._place.reparentTo(self.root)  # over the back
-        self._place.setScale(MAP_SCALE)
+        self.card(self.box, OUTSIDE, back)
+        self._place.setScale(self.scale)
         self._place.setScissor(self.root, Point3(x, 0, -(y + height)), Point3(x + width, 0, -y))
         self.arrow = self._arrow()
-        self.arrow.setPos(x + width / 2, 0, -(y + height / 2))
+
+    def _middle(self, data) -> tuple[float, float] | None:
+        """Where the large map stays, if all there is to see fits on it
+        (None: it goes with the player)."""
+        rects = [fixture.rect for fixture in data.fixtures] + list(data.partitions)
+        if self.box != LARGE_MAP or not rects:
+            return None
+        left, top = min(r[0] for r in rects), min(r[1] for r in rects)
+        right, bottom = max(r[0] + r[2] for r in rects), max(r[1] + r[3] for r in rects)
+        if (right - left) * self.scale > self.box[2] or (bottom - top) * self.scale > self.box[3]:
+            return None
+        return (left + right) / 2, (top + bottom) / 2
 
     def _arrow(self):
         from panda3d.core import Geom, GeomNode, GeomTriangles, GeomVertexData, GeomVertexFormat, GeomVertexWriter
@@ -196,7 +229,7 @@ class MapView(Layer):
         geom.addPrimitive(triangles)
         node = GeomNode("arrow")
         node.addGeom(geom)
-        arrow = self.root.attachNewNode(node)
+        arrow = self.root.attachNewNode(node, 2)
         arrow.setColor(*(c / 255 for c in PLAYER), 1)
         arrow.setTwoSided(True)
         return arrow

@@ -26,7 +26,8 @@ class MouseLook:
         self._stuck = 0  # frames the pointer stayed at one place off the middle
 
     def hint(self) -> str:
-        return "Esc: menu" if self.works else "drag to look round, Esc: menu"
+        """How to look round (the developer tools' panel)."""
+        return "移動滑鼠" if self.works else "左鍵拖曳"
 
     def _middle(self) -> tuple[int, int]:
         return self.window.getXSize() // 2, self.window.getYSize() // 2
