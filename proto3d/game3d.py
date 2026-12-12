@@ -8,9 +8,9 @@
 Each frame as game.py's: the frame's events to SceneManager.handle_event,
 then turn_view and update with the held keys; render() is never called, the
 3D view reads the state instead (View3D). WASD walk, Shift run, left-drag or
-arrows look, E / L / F at a stall, Esc pause, F12 a screenshot, F5 / F6
-shadows and per-pixel lighting off and on (T1-3); close the
-window to quit. ``--fixed``: every frame 1/60 s (as the debug tools' clock).
+arrows look, E / L / F at a stall, Esc pause, 1 / 2 the shadows and the
+per-pixel lighting off and on (T1-3), 3 a screenshot; close the window to
+quit. ``--fixed``: every frame 1/60 s (as the debug tools' clock).
 """
 
 from __future__ import annotations
@@ -154,9 +154,10 @@ class Game3D:
         thrower.setButtonUpEvent("t1-up")
         base.accept("t1-down", self.frontend.input.press)
         base.accept("t1-up", self.frontend.input.release)
-        base.accept("f12", self.screenshot)
-        base.accept("f5", lambda: self.lighting.set_shadows(not self.lighting.shadows))
-        base.accept("f6", lambda: self.lighting.set_per_pixel(not self.lighting.per_pixel))
+        # Number keys: a laptop may keep F1 to F12 for itself (T1-4).
+        base.accept("1", lambda: self.lighting.set_shadows(not self.lighting.shadows))
+        base.accept("2", lambda: self.lighting.set_per_pixel(not self.lighting.per_pixel))
+        base.accept("3", self.screenshot)
         base.accept("window-event", self._resize)
 
         def text(pos, align, scale=0.05):
@@ -198,7 +199,7 @@ class Game3D:
         self.bottom.setText("\n".join(bottom))
         self.middle.setText(middle)
         stats = frame_stats(self.frame_times)
-        light = f"shadows {'on' if self.lighting.shadows else 'off'} (F5), per-pixel {'on' if self.lighting.per_pixel else 'off'} (F6)"
+        light = f"shadows {'on' if self.lighting.shadows else 'off'} (1), per-pixel {'on' if self.lighting.per_pixel else 'off'} (2)"
         self.corner.setText(f"{self.info['renderer']}\nframe {stats['mean_ms']} ms (p95 {stats['p95_ms']})\n{light}")
         return task.cont
 

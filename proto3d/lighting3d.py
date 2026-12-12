@@ -5,7 +5,7 @@ on, casting shadows (per-pixel lighting: Panda3D's shader generator).
 The key light's shadows come only from what is on that floor: its view is
 an orthographic box from just under the ceiling down to just under the
 floor, round the player, so the floors above (their slabs) never shade it.
-F5 and F6 in the game turn the shadows and the per-pixel lighting off and
+1 and 2 in the game turn the shadows and the per-pixel lighting off and
 on, to compare.
 """
 
