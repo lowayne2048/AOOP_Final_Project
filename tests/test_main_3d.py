@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import inspect
 import sys
 from types import ModuleType
 
 import pytest
 
 import main
+from game import Game
 
 
 @pytest.fixture
@@ -19,7 +21,10 @@ def opened(monkeypatch):
         def run(self) -> None:
             seen.append("run")
 
+    takes = inspect.signature(Game.__init__)
+
     def game(**settings):
+        takes.bind(None, **settings)  # as the real one would be called
         seen.append(("pygame", settings))
         return Window()
 
@@ -55,13 +60,12 @@ def test_the_big_map_and_v5_open_in_3d(opened, options, settings) -> None:
 @pytest.mark.parametrize(
     "options",
     [[], ["--debug"], ["--scenario", "between-aisles"], ["--layout", "V1"], ["--layout", "V4"],
-     ["--map", "--pygame"], ["--layout", "V5", "--pygame"], ["--map", "--pygame", "--speed", "4"]],
+     ["--speed", "4"]],
 )
 def test_everything_else_opens_as_before(opened, options) -> None:
     main.main(options)
     (view, settings), ran = opened
     assert view == "pygame" and ran == "run"
-    assert settings["big_map"] == ("male" if "--map" in options else None)
     assert (settings["layout"].name if settings["layout"] else None) == next((o for o in options if o[:1] == "V"), None)
     assert settings["debug"] == bool(options)
 
@@ -77,3 +81,10 @@ def test_without_panda3d_it_says_what_to_install(opened, monkeypatch) -> None:
     with pytest.raises(SystemExit, match="requirements.txt"):
         main.main(["--map"])
     assert opened == []
+
+
+def test_the_old_first_person_is_gone(opened, capsys) -> None:
+    """A3: an old command says so instead of opening something else."""
+    with pytest.raises(SystemExit):
+        main.main(["--map", "--pygame"])
+    assert "--pygame" in capsys.readouterr().err and opened == []

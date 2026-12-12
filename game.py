@@ -3,9 +3,8 @@ import time
 import pygame
 
 from debug_tools import FRAME_S, DebugTools
-from floor_plan import floor_plan
 from layout_prototypes import LayoutPrototype
-from map_data import HOME_FLOOR, SCREEN_SIZE
+from map_data import SCREEN_SIZE
 from map_renderer import MapRenderer
 from scenarios import Scenario
 from scenes import SceneManager
@@ -46,10 +45,7 @@ class Game:
         speed: int = 1,
         scenario: Scenario | None = None,
         layout: LayoutPrototype | None = None,
-        big_map: str | None = None,
     ) -> None:
-        """``big_map`` (M1b): start at the desk of a boy (\"male\") or a girl
-        (\"female\") on 2F of the big map."""
         pygame.init()
         self.screen = pygame.display.set_mode(SCREEN_SIZE, pygame.RESIZABLE)
         pygame.display.set_caption("Toilet Waiting Simulator")
@@ -66,7 +62,6 @@ class Game:
             rng_seed=seed,
             scenario=scenario,
             layout=layout,
-            floor_plan=floor_plan(HOME_FLOOR) if big_map is not None else None,
         )
         # 07T-2a: developer tools, only when asked for.
         self.debug = DebugTools(seed=seed, speed=speed) if debug else None
@@ -77,20 +72,12 @@ class Game:
                 self.debug.freeze_urgency = True
             self.scene_manager.start_game(scenario.gender)
         if layout is not None:
-            # R1d-1: straight into the layout, in first person, urgency
-            # frozen (key 6 turns it back on).
+            # R1d-1: straight into the layout, urgency frozen (key 6 turns
+            # it back on).
             self.scene_manager.urgency_frozen = True
             if self.debug is not None:
                 self.debug.freeze_urgency = True
-            self.scene_manager.first_person = True
             self.scene_manager.start_game("male")
-        if big_map is not None:
-            # M1b: in first person, urgency frozen (key 6 turns it back on).
-            self.scene_manager.urgency_frozen = True
-            if self.debug is not None:
-                self.debug.freeze_urgency = True
-            self.scene_manager.first_person = True
-            self.scene_manager.start_game(big_map)
         self.running = True
         # R1c: the window's size before the player started dragging its
         # edge, and when they last moved it (None when not resizing).

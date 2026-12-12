@@ -10,11 +10,9 @@ import pygame
 from behavior import EatingBehavior, NormalUseBehavior, SmokingBehavior
 from camera import Camera
 from collision import Bodies
-from fp_camera import DEFAULT_FOV_DEG, DEFAULT_HORIZON, FP_PITCH_LIMIT_DEG, FirstPersonCamera
-from fp_renderer import VIEW_SIZE as FP_VIEW_SIZE, FirstPersonRenderer
+from fp_camera import FP_PITCH_LIMIT_DEG, FirstPersonCamera
 from game_session import Attempt, CharacterSession, FailureReason
 from game_map import GameMap
-from render_geometry import cast_ray
 from layout_prototypes import RUN_SPEED as LAYOUT_RUN_SPEED
 from layout_prototypes import BODIES as LAYOUT_BODIES
 from layout_prototypes import WALK_SPEED as LAYOUT_WALK_SPEED
@@ -98,8 +96,6 @@ STAIR_PITCH_DEG = math.degrees(math.atan(0.5 * FP_RISER / TREAD))
 AUTO_PITCH_DEG_S = 45.0
 MANUAL_PITCH_HOLD_S = 1.5
 # R1b: the top-down map in a corner of the first-person view.
-FP_MINIMAP_SIZE = (240, 180)
-FP_MINIMAP_MARGIN = 8
 
 
 def _held(pressed_keys: Sequence[bool], key: int) -> bool:
@@ -187,12 +183,9 @@ class SceneManager:
         # 07B-3a.2: how long the player has stood where they are (NPCs wait
         # for, rather than go round, someone who just stopped).
         self.player_still_s = 0.0
-        # R1b, debug only (key 7): restrooms are drawn in first person,
-        # looking where the player faces (Player.yaw_deg, R1c).
+        # The player is seen in first person (frontend3d draws it; render()
+        # is the top-down view): moved the way they face (Player.yaw_deg).
         self.first_person = False
-        self.fp_fov_deg = DEFAULT_FOV_DEG
-        self.fp_horizon = DEFAULT_HORIZON
-        self.fp_renderer: FirstPersonRenderer | None = None
         self.current_scene: StartScene | HallwayScene | RestroomScene = StartScene(self)
 
     def handle_event(
@@ -1254,11 +1247,8 @@ class RestroomScene:
             # Prototypes without NPCs: where their lines would stand.
             self._draw_layout_spots()
         self.player.draw(self.surface)
-        if self.manager.first_person:
-            self._draw_first_person(surface)
-        else:
-            surface.fill((0, 0, 0))
-            surface.blit(self.surface, self.view_offset())
+        surface.fill((0, 0, 0))
+        surface.blit(self.surface, self.view_offset())
 
         hint = self.key_hint()
         if hint is not None:
@@ -1311,39 +1301,8 @@ class RestroomScene:
         return FirstPersonCamera(
             self.player.rect.center,
             self.player.yaw_deg,
-            fov_deg=self.manager.fp_fov_deg,
-            columns=FP_VIEW_SIZE[0],
-            horizon=self.manager.fp_horizon,
             pitch_deg=self.player.pitch_deg,
         )
-
-    def _draw_first_person(self, surface: pygame.Surface) -> None:
-        """The first-person view over the whole screen, and the top-down
-        map (already drawn on self.surface) small in the bottom right, with
-        the edges of the view on it."""
-        if self.manager.fp_renderer is None:
-            self.manager.fp_renderer = FirstPersonRenderer()
-        camera = self.fp_camera()
-        self.manager.fp_renderer.draw(surface, self.game_map, camera)
-        segments = self.game_map.render_segments()
-        eye = pygame.Vector2(camera.position)
-        for column in (0, camera.columns - 1):
-            direction = pygame.Vector2(camera.column_direction(column)).normalize()
-            hit = cast_ray(camera.position, direction, segments)
-            reach = hit.distance if hit is not None else 200.0
-            pygame.draw.line(self.surface, (230, 60, 60), eye, eye + direction * reach, 3)
-        minimap = pygame.transform.smoothscale(self._minimap_source(), FP_MINIMAP_SIZE)
-        place = (
-            SCREEN_SIZE[0] - FP_MINIMAP_SIZE[0] - FP_MINIMAP_MARGIN,
-            SCREEN_SIZE[1] - FP_MINIMAP_SIZE[1] - FP_MINIMAP_MARGIN,
-        )
-        surface.blit(minimap, place)
-        pygame.draw.rect(surface, (20, 20, 24), (*place, *FP_MINIMAP_SIZE), 2)
-
-    def _minimap_source(self) -> pygame.Surface:
-        """The top-down map drawn small in the corner of the first-person
-        view: the whole restroom."""
-        return self.surface
 
     @staticmethod
     def view_offset() -> tuple[int, int]:
@@ -1434,9 +1393,8 @@ class FloorScene(RestroomScene):
     """M1b: a whole floor of the big map (floor_plan) in one scene: the
     classrooms, the hallway, both restrooms and the stairwells, walked in
     first person with no scene change. Stalls work as in a restroom (both
-    restrooms' at once: one stall manager for the floor). The top-down map
-    (debug key 7, and in the corner of the first-person view) follows the
-    player. No NPCs yet.
+    restrooms' at once: one stall manager for the floor). ``render`` is the
+    map from above, following the player (frontend3d draws what they see). No NPCs yet.
 
     M2a: every floor, one at a time: the stairs are walked (map_data.Step),
     the player as high as the step they stand on (``elevation``, px over
@@ -1593,7 +1551,3 @@ class FloorScene(RestroomScene):
     def render(self, surface: pygame.Surface) -> None:
         self.surface.set_clip(self._view(SCREEN_SIZE))
         super().render(surface)
-
-    def _minimap_source(self) -> pygame.Surface:
-        view = self._view(RESTROOM_VIEW_SIZE).clip(self.surface.get_rect())
-        return self.surface.subsurface(view)

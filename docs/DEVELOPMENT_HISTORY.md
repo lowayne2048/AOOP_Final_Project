@@ -49,6 +49,35 @@ Windows 把 `.venv/bin/` 換成 `.venv\Scripts\`，`python3` 換成 `python`。�
 | `milestone-pseudo3d` | `pip install pygame==2.6.1` | `python main.py --map`（大地圖），或 `--layout V5`（有 NPC 的廁所，按 7 切換俯視） |
 | `milestone-panda3d` | `pip install -r requirements-3d.txt` | `python -m proto3d.game3d --mouse-look --map male`（大地圖），或不加 `--map male`（有 NPC 的廁所） |
 
+### 展示時快速切回舊版（不用重新安裝）
+
+現在的 `.venv` 就是三個里程碑需要的版本，所以在開發用的電腦上，直接在專案旁邊開一份舊版即可，不需要網路，也不會動到目前的程式：
+
+```bash
+cd ~/AOOP_Final_Project
+git worktree add ../pseudo3d milestone-pseudo3d
+cd ../pseudo3d
+../AOOP_Final_Project/.venv/bin/python main.py --map           # 大地圖：教室、走廊、樓梯
+../AOOP_Final_Project/.venv/bin/python main.py --layout V5     # 有 NPC 的廁所，按 7 切換俯視
+```
+
+看完後移除：
+
+```bash
+cd ~/AOOP_Final_Project
+git worktree remove ../pseudo3d
+```
+
+| 里程碑 | 啟動（在該資料夾內，`python` 指上面的 `.venv`） | Python | Pygame | Panda3D |
+|---|---|---|---|---|
+| `milestone-topdown` | `python main.py`，或 `python main.py --scenario between-aisles` | 3.12.3 | 2.6.1 | 不需要 |
+| `milestone-pseudo3d` | `python main.py --map`，或 `--layout V5` | 3.12.3 | 2.6.1 | 不需要 |
+| `milestone-panda3d` | `python -m proto3d.game3d --mouse-look --map male` | 3.12.3 | 2.6.1 | 1.10.16 |
+
+2026-12-12 移除舊第一人稱（A3a）前，用這個方式實測：表中的指令都能啟動並持續執行；`milestone-pseudo3d` 另外存下畫面，確認大地圖畫得出來。前兩個里程碑是在 WSL 以沒有視窗的模式測的，真正的視窗操作在前一節已經確認過。
+
+舊第一人稱的操作：按住左鍵拖曳或方向鍵轉視角，WASD 移動，Shift 跑；數字鍵 7 切換俯視與第一人稱，8／9 調整視角寬度與水平線。
+
 ## 影片與截圖
 
 都由該里程碑的程式實際執行產生，沒有後製加速（`tools/history_video.py`）。內容都包含男廁（2F）、樓梯、女廁（3F）。
@@ -131,10 +160,14 @@ Windows 把 `.venv/bin/` 換成 `.venv\Scripts\`，`python3` 換成 `python`。�
 2. 每加一種立體物件就要處理一次遮擋；3D 引擎的深度緩衝直接解決。
 3. 下一步需要在第一人稱看到 NPC，假 3D 要從頭做，Panda3D 在試驗時已經完成。
 
+### 4. 移除舊的第一人稱（2026-12-12，A3a）
+
+Panda3D 版有了選單、遊戲資訊與開發工具後，`main` 上的 Pygame 第一人稱就移除了（約 700 行），避免兩套畫面長期並行。俯視版保留，NPC 與遊戲規則沒有改動：兩條重播路線的逐幀結果與移除前相同。之後要看舊畫面，用上面的里程碑還原。
+
 模擬與畫面分開，是能在短時間內換掉畫面的關鍵。完整比較見 `docs/T2_ENGINE_REPORT.md`。
 
 ## 維護規則
 
 - 三個 `milestone-*` tag 不移動、不刪除。
-- A3 移除舊的第一人稱前，先重新還原一次 `milestone-pseudo3d` 並確認能啟動。
+- 舊的第一人稱已在 A3a 移除（移除前已重新還原 `milestone-pseudo3d` 並確認能啟動），只能從 tag 還原。
 - 之後有重要階段時，在這份文件補上日期、選擇、問題與結果。

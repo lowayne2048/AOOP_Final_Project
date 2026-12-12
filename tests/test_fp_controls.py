@@ -1,18 +1,18 @@
 """R1c: first-person controls: the player's facing, WASD relative to it,
 turning (left-button drag, arrow keys), the facing on arrival, running in a
-restroom, the view settings (debug keys 8 and 9) and the window's shape."""
+restroom and the window's shape."""
 
 import pygame
 import pytest
 
-from debug_tools import FRAME_S, DebugTools
-from fp_camera import FP_FOV_CHOICES, FP_HORIZON_CHOICES, FP_PITCH_LIMIT_DEG, FirstPersonCamera
+from debug_tools import FRAME_S
+from fp_camera import FP_PITCH_LIMIT_DEG
 from game import MIN_WINDOW_SIZE, aspect_locked_size
 from game_map import GameMap
 from map_data import HALLWAY_MAP, MENS_RESTROOM_MAP, STALL_WALL_X
 from map_renderer import MapRenderer
 from player import Player
-from scenes import FP_DRAG_DEG_PER_PX, FP_DRAG_MAX_REL_PX, FP_PITCH_DEG_S, GameState, SceneManager
+from scenes import FP_DRAG_DEG_PER_PX, FP_DRAG_MAX_REL_PX, FP_PITCH_DEG_S, FP_TURN_DEG_S, GameState, SceneManager
 
 
 @pytest.fixture(autouse=True)
@@ -168,6 +168,20 @@ def test_a_sudden_jump_of_the_pointer_is_ignored() -> None:
     assert manager.player.yaw_deg > -90
 
 
+def test_the_arrow_keys_turn_the_first_person_view_only() -> None:
+    manager = _game(first_person=False)
+    manager.turn_view(1.0, _keys(RIGHT=True))
+    assert manager.player.yaw_deg == -90
+
+    manager.first_person = True
+    start = manager.player.position.copy()
+    manager.turn_view(1.0, _keys(RIGHT=True))
+
+    assert manager.player.yaw_deg == pytest.approx(-90 + FP_TURN_DEG_S)
+    assert manager.player.yaw_deg != pytest.approx(-90)
+    assert manager.player.position == start
+
+
 def test_turning_wraps_round() -> None:
     manager = _game()
     for _ in range(13):
@@ -282,79 +296,7 @@ def test_walking_into_a_restroom_looks_straight_ahead() -> None:
     assert manager.player.pitch_deg == 0
 
 
-def test_looking_up_lowers_the_horizon_and_looking_down_raises_it() -> None:
-    level = FirstPersonCamera((0, 0), horizon=0.42)
-    up = FirstPersonCamera((0, 0), horizon=0.42, pitch_deg=20)
-    down = FirstPersonCamera((0, 0), horizon=0.42, pitch_deg=-20)
-
-    assert level.horizon_row(180) == pytest.approx(180 * 0.42)
-    assert up.horizon_row(180) - level.horizon_row(180) == pytest.approx(level.focal * 0.36397, rel=1e-4)
-    assert level.horizon_row(180) - down.horizon_row(180) == pytest.approx(level.focal * 0.36397, rel=1e-4)
-
-
-def test_looking_down_shows_the_floor_in_front() -> None:
-    manager = _game()
-    player = manager.player
-    # As test_a_higher_horizon_shows_more_floor: facing the top wall, 226
-    # px off, its foot about 81 rows under the horizon.
-    player.position.update(300 - player.width // 2, 300 - player.height // 2)
-    surface = pygame.Surface((1280, 720))
-    manager.fp_fov_deg = 70.0
-    manager.fp_horizon = 0.5
-    seen = {}
-    for pitch in (0.0, -20.0):
-        player.pitch_deg = pitch
-        manager.render(surface)
-        renderer = manager.fp_renderer
-        horizon = round(manager.current_scene.fp_camera().horizon_row(180))
-        floor = renderer._backgrounds[horizon]
-        seen[pitch] = renderer.view.get_at((160, 160)) == floor.get_at((160, 160))
-
-    assert seen == {0.0: False, -20.0: True}
-
-
 # --- View settings and the window ------------------------------------------------
-
-
-def test_keys_8_and_9_go_round_the_view_settings() -> None:
-    manager = _game()
-    tools = DebugTools()
-
-    # R1c.1: the user's choice is the default.
-    assert (manager.fp_fov_deg, manager.fp_horizon) == (80.0, 0.42)
-    fovs = [manager.fp_fov_deg]
-    horizons = [manager.fp_horizon]
-    for _ in range(3):
-        assert tools.handle_key(pygame.K_8, manager)
-        assert tools.handle_key(pygame.K_9, manager)
-        fovs.append(manager.fp_fov_deg)
-        horizons.append(manager.fp_horizon)
-
-    def round_from(choices, first):
-        start = choices.index(first)
-        return [choices[(start + step) % len(choices)] for step in range(len(choices) + 1)]
-
-    assert fovs == round_from(FP_FOV_CHOICES, 80.0)
-    assert horizons == round_from(FP_HORIZON_CHOICES, 0.42)
-
-
-def test_a_higher_horizon_shows_more_floor() -> None:
-    manager = _game()
-    player = manager.player
-    # Facing the top wall, 226 px off: its foot is at about the horizon
-    # row + 81 of the 180 rows.
-    player.position.update(300 - player.width // 2, 300 - player.height // 2)
-    surface = pygame.Surface((1280, 720))
-    seen = {}
-    manager.fp_fov_deg = 70.0  # the view the rows above were worked out for
-    for horizon in (0.5, 0.35):
-        manager.fp_horizon = horizon
-        manager.render(surface)
-        renderer = manager.fp_renderer
-        floor = renderer._backgrounds[round(180 * horizon)]
-        seen[horizon] = renderer.view.get_at((160, 160)) == floor.get_at((160, 160))
-
-    assert seen == {0.5: False, 0.35: True}
 
 
 @pytest.mark.parametrize(

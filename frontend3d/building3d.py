@@ -25,7 +25,7 @@ from map_data import FP_FLOOR_HEIGHT, FP_PARTITION_HEIGHTS, RectData
 from frontend3d.scene3d import Box, box_color, fixture_heights, scene_from_boxes
 from frontend3d.world3d import floor_height
 
-# What the Pygame renderer draws in place of what it cannot (fp_renderer):
+# What the old Pygame first person drew in place of what it could not:
 # the floor's and the ceiling's edges, the other floors' slab fronts and
 # walls, the walls on up past the ceiling, the sky over the roof's parapets.
 PYGAME_ONLY = frozenset({"stair_edge", "ceiling_edge", "front_slab", "shaft_wall", "shaft_wall_top", "open_sky"})
@@ -39,7 +39,7 @@ FLOOR_TOP = 2.0  # px: the slab's top, the floor's color; the rest the ceiling's
 GROUND = (-40.0, -3.0)
 GROUND_REACH = 2000
 GROUND_COLOR = (118, 126, 108)
-SKY_COLOR = (170, 206, 236)  # fp_renderer.WALL_COLORS["sky"]
+SKY_COLOR = (170, 206, 236)  # colors3d.WALL_COLORS["sky"]
 
 
 @dataclass(frozen=True)

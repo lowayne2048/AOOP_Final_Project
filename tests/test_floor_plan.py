@@ -1,8 +1,7 @@
 """M1b: one floor of the big map (floor_plan) and playing on it (FloorScene):
 the sizes the user gave, the order of the rooms, the women's restroom, the
 classrooms and stairs, every stall reachable from the desk, starting at the
-desk, walking from it into a stall and winning, the first-person view only
-leaving out what is not seen, and ``main.py --map``."""
+desk, walking from it into a stall and winning, and ``main.py --map``."""
 
 import math
 
@@ -30,7 +29,6 @@ from floor_plan import (
     floor_location,
     floor_plan,
 )
-from fp_renderer import CULL_CELL, CULL_DISTANCE, FirstPersonRenderer, _FaceIndex
 from game_map import GameMap
 from layout_prototypes import BODIES, LAYOUTS_BY_NAME
 from main import parse_args
@@ -257,34 +255,15 @@ def test_a_classroom_has_windows_cut_through_both_long_walls(plan) -> None:
     assert any(sky[1] + sky[3] <= 0 and sky[2] >= plan.map.walkable_bounds[2] for sky in plan.map.sky)
 
 
-def test_a_window_is_seen_through_but_not_walked_through(plan) -> None:
-    from fp_camera import FirstPersonCamera
-
+def test_a_window_is_not_walked_through(plan) -> None:
+    # (Seen through: frontend3d/tests/test_building3d.py.)
     game_map = GameMap(plan.map, StallManager(plan.location_id, plan.map.stalls, any_restroom=True))
     hallway_wall = plan.classrooms[0][1] + plan.classrooms[0][3]
     gap_x, gap_width = _window_gaps(plan, hallway_wall)[2]
     middle = gap_x + gap_width // 2
-    # Not walked through.
     body = pygame.Rect(0, 0, 24, 24)
     body.midtop = (middle, hallway_wall)
     assert game_map.blocks(body)
-    # From the hallway, looking in at the middle of the window: past the
-    # wall, at eye height, is the classroom (a far wall), not this wall.
-    eye = FirstPersonCamera((middle, hallway_wall + 14 + 60), -90)
-    view = _view(game_map, eye)
-    shut = _view(GameMap(_shut_windows(plan.map), game_map.stall_manager), eye)
-    assert view != shut
-    # And from inside, the sky through the outer wall.
-    room = plan.classrooms[2]
-    out_x, out_width = _window_gaps(plan, 0)[7]
-    look_out = FirstPersonCamera((out_x + out_width // 2, 120), -90)
-    renderer = FirstPersonRenderer()
-    renderer.draw(pygame.Surface((1280, 720)), game_map, look_out)
-    from fp_renderer import WALL_COLORS
-
-    assert room[0] <= out_x < room[0] + room[2]
-    horizon = int(look_out.horizon_row(180))
-    assert tuple(renderer.view.get_at((140, horizon)))[:3] == WALL_COLORS["sky"]
 
 
 def test_a_classroom_door_is_as_high_as_the_windows_with_a_vent_over_it(plan) -> None:
@@ -306,49 +285,6 @@ def test_a_classroom_door_is_as_high_as_the_windows_with_a_vent_over_it(plan) ->
         body = pygame.Rect(0, 0, 24, 24)
         body.center = (gap_x + gap_width // 2, hallway_wall + 7)
         assert not game_map.blocks(body)  # walked through
-    # Seen: from in the classroom, 5 m off, the doorway has a top.
-    from fp_camera import FirstPersonCamera
-    from dataclasses import replace
-
-    gap_x, gap_width = doors[5]
-    eye = FirstPersonCamera((gap_x + gap_width // 2, hallway_wall - 250), 90)
-    open_top = GameMap(replace(plan.map, scenery=()), game_map.stall_manager)
-    assert _view(game_map, eye) != _view(open_top, eye)
-
-
-def test_the_top_of_the_parapet_has_no_spikes(plan) -> None:
-    # M1b.1: the sky stood on the parapet's far face, so that face was drawn
-    # in some columns and not in others: one-column spikes along its top.
-    from fp_camera import FirstPersonCamera
-    from fp_renderer import WALL_COLORS
-
-    game_map = GameMap(plan.map, StallManager(plan.location_id, plan.map.stalls, any_restroom=True))
-    room = plan.classrooms[3]
-    y = room[1] + room[3] + 14 + HALLWAY_WIDTH // 2
-    sky = WALL_COLORS["sky"]
-    for yaw in (150, 130, 30):
-        renderer = FirstPersonRenderer()
-        renderer.draw(pygame.Surface((1280, 720)), game_map, FirstPersonCamera((room[0] + 100, y), yaw))
-        view = renderer.view
-        tops = []
-        for column in range(view.get_width()):
-            rows = [row for row in range(view.get_height()) if tuple(view.get_at((column, row)))[:3] == sky]
-            tops.append(rows[-1] + 1 if rows else None)
-        spikes = [
-            column for column in range(1, len(tops) - 1)
-            if None not in tops[column - 1:column + 2]
-            and tops[column] < tops[column - 1] - 1 and tops[column] < tops[column + 1] - 1
-        ]
-        assert sum(t is not None for t in tops) > 50, yaw
-        assert spikes == [], (yaw, spikes)
-
-
-def _shut_windows(data):
-    """The map with its window gaps walled up again."""
-    from dataclasses import replace
-
-    sills = tuple(f.rect for f in data.fixtures if f.kind == "window_sill")
-    return replace(data, walls=data.walls + sills)
 
 
 def test_a_classroom_has_its_blackboard_desks_and_two_doors(plan) -> None:
@@ -525,82 +461,16 @@ def test_walking_from_the_desk_into_a_stall_and_using_it_wins(plan, monkeypatch)
     assert manager.state is GameState.SUCCESS
 
 
-# --- The first-person view ---------------------------------------------------------
-
-
-def _view(game_map: GameMap, camera, monkeypatch=None) -> bytes:
-    renderer = FirstPersonRenderer()
-    renderer.draw(pygame.Surface((320, 180)), game_map, camera)
-    return pygame.image.tobytes(renderer.view, "RGB")
-
-
-def test_leaving_faces_out_never_changes_a_restroom_view(monkeypatch) -> None:
-    from fp_camera import FirstPersonCamera
-
-    layout = LAYOUTS_BY_NAME["V5"]
-    game_map = GameMap(layout.map, StallManager.from_map_data(layout.map))
-    room = pygame.Rect(layout.room)
-    for x, y, yaw in [(room.centerx, room.bottom - 40, -90), (room.left + 30, room.top + 200, 0),
-                      (room.right - 40, room.centery, 180), (room.centerx, room.top + 150, 90)]:
-        camera = FirstPersonCamera((x, y), yaw)
-        culled = _view(game_map, camera)
-        with monkeypatch.context() as patched:
-            patched.setattr(_FaceIndex, "near", lambda self, cam: [s for _, s in sorted([*self.long, *(f for faces in self.cells.values() for f in faces)], key=lambda e: e[0])])
-            everything = _view(game_map, camera)
-        assert culled == everything
-
-
-def test_on_a_floor_far_and_unseen_faces_are_left_out(plan) -> None:
-    from fp_camera import FirstPersonCamera
-
-    game_map = GameMap(plan.map, StallManager(plan.location_id, plan.map.stalls, any_restroom=True))
-    index = _FaceIndex(game_map.static_render_segments)
-    every = len(index.long) + sum(len(faces) for faces in index.cells.values())
-    seat = plan.player_seat(4)
-    ahead = index.near(FirstPersonCamera(seat, 180))
-    behind = index.near(FirstPersonCamera(seat, 0))
-    assert len(ahead) < every / 2 and len(behind) < every / 2
-    reach = CULL_DISTANCE + 1.5 * CULL_CELL * math.sqrt(2)
-    for faces, yaw in ((ahead, 180), (behind, 0)):
-        for segment in faces:
-            if segment.length <= CULL_CELL:
-                assert math.dist(segment.a, seat) < reach
-                # Nothing well behind the player (beyond the cell margin).
-                assert (segment.a[0] - seat[0]) * math.cos(math.radians(yaw)) > -1.5 * CULL_CELL * math.sqrt(2)
-    # Not the desks right in front.
-    desks_ahead = [s for s in ahead if s.fixture == "desk" and s.a[0] < seat[0] and abs(s.a[1] - seat[1]) < 100]
-    assert desks_ahead
-
-
 # --- Starting it -------------------------------------------------------------------
 
 
 def test_main_map_starts_the_big_map() -> None:
     assert parse_args(["--map"]).map == "male"
     assert parse_args(["--map", "female"]).map == "female"
-    assert parse_args(["--map"]).debug
+    assert not parse_args(["--map"]).debug  # A3: the 3D view's tools only when asked for
     assert parse_args([]).map is None
     with pytest.raises(SystemExit):
         parse_args(["--map", "--layout", "V5"])
-
-
-def test_the_hallway_ceiling_is_3_2_m_and_the_sky_shows_over_the_parapet(plan) -> None:
-    from dataclasses import replace
-
-    from fp_camera import FirstPersonCamera
-    from fp_renderer import WALL_COLORS
-
-    hallway_y = plan.classrooms[0][1] + plan.classrooms[0][3] + 14 + HALLWAY_WIDTH // 2
-    stalls = StallManager(plan.location_id, plan.map.stalls, any_restroom=True)
-    looking_out = FirstPersonCamera((2000, hallway_y), 90)  # at the parapet
-    view = FirstPersonRenderer()
-    view.draw(pygame.Surface((320, 180)), GameMap(plan.map, stalls), looking_out)
-    # Over the parapet (1.3 m, under the eyes), up to the ceiling: sky.
-    assert view.view.get_at((160, 60))[:3] == WALL_COLORS["sky"]
-    looking_in = FirstPersonCamera((2000, hallway_y), -90)  # at the classroom wall
-    higher = _view(GameMap(plan.map, stalls), looking_in)
-    lower = _view(GameMap(replace(plan.map, ceiling_height=None), stalls), looking_in)
-    assert higher != lower
 
 
 def test_a_floor_moved_moves_its_sky_and_keeps_its_ceiling(plan) -> None:
@@ -610,71 +480,3 @@ def test_a_floor_moved_moves_its_sky_and_keeps_its_ceiling(plan) -> None:
     assert moved.steps == tuple(s.translated(30, 40) for s in plan.map.steps) != ()
     assert moved.lifted == tuple(b.translated(30, 40) for b in plan.map.lifted) != ()  # M2b
     assert moved.ceiling_height == plan.map.ceiling_height
-
-
-def test_leaving_faces_out_never_changes_what_is_seen_on_a_floor(plan, monkeypatch) -> None:
-    # Wherever all that can be seen is nearer than CULL_DISTANCE: in the
-    # classroom, looking out of its door, in the restroom.
-    from fp_camera import FirstPersonCamera
-
-    game_map = GameMap(plan.map, StallManager(plan.location_id, plan.map.stalls, any_restroom=True))
-    seat = plan.player_seat(4)
-    room = plan.classrooms[3]
-    hallway_y = room[1] + room[3] + 14 + HALLWAY_WIDTH // 2
-    mens = plan.restrooms[0]
-    cameras = [
-        FirstPersonCamera(seat, yaw) for yaw in (180, 0, 90, -90, 135, -45)
-    ] + [
-        FirstPersonCamera((room[0] + 60, hallway_y), -100),  # into the front door
-        FirstPersonCamera((mens[0] + 200, mens[1] + 250), -90),
-        FirstPersonCamera((mens[0] + 200, mens[1] + 250), 170),
-    ]
-    every = lambda self, camera: [
-        s for _, s in sorted([*self.long, *(f for faces in self.cells.values() for f in faces)], key=lambda e: e[0])
-    ]
-    for camera in cameras:
-        culled = _view(game_map, camera)
-        with monkeypatch.context() as patched:
-            patched.setattr(_FaceIndex, "near", every)
-            everything = _view(game_map, camera)
-        assert culled == everything, (camera.position, camera.yaw_deg)
-
-
-def test_a_face_partly_in_view_and_near_enough_is_never_left_out(plan) -> None:
-    # Whatever hides it: the index only leaves out what is surely not seen.
-    import random
-    from math import hypot, radians, tan
-
-    from fp_camera import FirstPersonCamera
-    from fp_renderer import CULL_DISTANCE
-
-    game_map = GameMap(plan.map, StallManager(plan.location_id, plan.map.stalls, any_restroom=True))
-    index = _FaceIndex(game_map.static_render_segments)
-    faces = [face for _, face in index.long] + [
-        face for cell in index.cells.values() for _, face in cell
-    ]
-    width, height = plan.map.walkable_bounds[2], plan.map.walkable_bounds[3]
-    rng = random.Random(7)
-    checked = 0
-    for _ in range(120):
-        camera = FirstPersonCamera(
-            (rng.uniform(0, width), rng.uniform(0, height)), rng.uniform(-180, 180)
-        )
-        half = tan(radians(camera.fov_deg) / 2)
-        kept = {id(face) for face in index.near(camera)}
-        for face in faces:
-            points = [
-                (face.a[0] + (face.b[0] - face.a[0]) * t, face.a[1] + (face.b[1] - face.a[1]) * t)
-                for t in (0.0, 0.25, 0.5, 0.75, 1.0)
-            ]
-            seen = False
-            for point in points:
-                lateral, depth = camera.to_camera(point)
-                near = hypot(point[0] - camera.position[0], point[1] - camera.position[1])
-                if depth > 1.0 and abs(lateral) <= depth * half and near <= CULL_DISTANCE:
-                    seen = True
-                    break
-            if seen:
-                checked += 1
-                assert id(face) in kept, (camera.position, camera.yaw_deg, face)
-    assert checked > 10_000

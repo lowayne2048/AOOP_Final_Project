@@ -19,12 +19,10 @@ cannot keep up, time runs slower rather than skipping.
 from __future__ import annotations
 
 import itertools
-import time
 from typing import TYPE_CHECKING
 
 import pygame
 
-from fp_camera import FP_FOV_CHOICES, FP_HORIZON_CHOICES
 from map_data import is_hallway
 from npc_trip import TripPhase
 from restroom_layout import NpcLayout
@@ -68,12 +66,6 @@ _SPOT = (40, 160, 90)
 _GAP = (230, 140, 20)
 _TEXT = (20, 20, 20)
 _PANEL = (255, 255, 255)
-
-
-def _next(choices: tuple[float, ...], current: float) -> float:
-    """The choice after ``current``, round to the first."""
-    index = choices.index(current) if current in choices else -1
-    return choices[(index + 1) % len(choices)]
 
 
 class DebugClock:
@@ -128,9 +120,6 @@ class DebugTools:
         self.overlay = True
         self.freeze_urgency = False
         self._font: pygame.font.Font | None = None
-        # Drawn frames per second, smoothed (R1b).
-        self.fps = 0.0
-        self._last_draw: float | None = None
 
     def handle_key(self, key: int, manager: SceneManager) -> bool:
         """Act on a debug key; True if it was one (the game ignores it)."""
@@ -147,12 +136,6 @@ class DebugTools:
         elif key == pygame.K_6:
             self.freeze_urgency = not self.freeze_urgency
             manager.urgency_frozen = self.freeze_urgency
-        elif key == pygame.K_7:
-            manager.first_person = not manager.first_person
-        elif key == pygame.K_8:
-            manager.fp_fov_deg = _next(FP_FOV_CHOICES, manager.fp_fov_deg)
-        elif key == pygame.K_9:
-            manager.fp_horizon = _next(FP_HORIZON_CHOICES, manager.fp_horizon)
         else:
             return False
         return True
@@ -160,11 +143,6 @@ class DebugTools:
     # --- Drawing ------------------------------------------------------------
 
     def draw(self, surface: pygame.Surface, manager: SceneManager) -> None:
-        now = time.perf_counter()
-        if self._last_draw is not None and now > self._last_draw:
-            current = 1 / (now - self._last_draw)
-            self.fps = current if self.fps == 0 else self.fps * 0.9 + current * 0.1
-        self._last_draw = now
         if not self.overlay:
             return
         if self._font is None:
@@ -296,18 +274,8 @@ class DebugTools:
             f"seed={self.seed}  place={location}",
             f"overlaps now={overlaps}  pass-throughs={passes}",
             "urgency FROZEN" if self.freeze_urgency else "urgency running",
-            "1 overlay 2 pause 3 step 4/5 speed 6 urgency 7 first person 8 fov 9 horizon",
+            "1 overlay 2 pause 3 step 4/5 speed 6 urgency",
         ]
-        if manager.first_person:
-            renderer = manager.fp_renderer
-            drawn = renderer.last_draw_ms if renderer is not None else 0.0
-            yaw = manager.player.yaw_deg if manager.player is not None else 0.0
-            pitch = manager.player.pitch_deg if manager.player is not None else 0.0
-            lines.insert(
-                -1,
-                f"first person  yaw={yaw:6.1f}  pitch={pitch:5.1f}  fov={manager.fp_fov_deg:.0f}  "
-                f"horizon={manager.fp_horizon:.2f}  fps={self.fps:5.1f}  view {drawn:4.1f} ms",
-            )
         if manager.scenario is not None:
             lines.insert(0, f"scenario: {manager.scenario.name}")
         width = max(self._font.size(line)[0] for line in lines) + 12

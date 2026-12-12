@@ -206,11 +206,10 @@ python main.py --seed 3 --speed 4   # 從 4 倍速開始（會自動開啟開發
 python main.py --list-scenarios     # 列出固定情境（07T-2b）
 python main.py --scenario between-aisles --speed 2   # 從固定情境開始（會自動開啟開發工具）
 python main.py --list-layouts       # 列出男廁布局原型（R1d）
-python main.py --layout V5          # 站在 2F 男廁布局 V5 的入口，Panda3D 第一人稱，看得到 NPC 排隊（便意凍結）。V1～V4 是比較用的原型，用舊畫面、沒有 NPC
+python main.py --layout V5          # 站在 2F 男廁布局 V5 的入口，Panda3D 第一人稱，看得到 NPC 排隊（便意凍結）。V1～V4 是比較用的原型，俯視畫面、沒有 NPC
 python main.py --map               # 大地圖（開發中），Panda3D 第一人稱：1F～3F 與 4F 頂樓，男生從 2F 第 4 班座位出發，走到男廁鎖門過關；兩端樓梯間可走上下樓（便意凍結、還沒有 NPC）
 python main.py --map female        # 同上，女生從第 3 班座位出發、走到女廁
 python main.py --layout V5 --debug   # 3D 版加開發工具（--map 也可以；--speed 2|4|8 也會開啟）
-python main.py --map --pygame      # 用舊的 Pygame 第一人稱（--layout V5 也可以）
 python main.py --map --mouse-speed 1.5   # 3D 版滑鼠轉視角的速度（1 是預設，越大越快）
 python main.py --map --no-mouse-look   # 3D 版改用按住左鍵拖曳轉視角
 python main.py --help               # 列出所有選項
@@ -225,8 +224,6 @@ python main.py --help               # 列出所有選項
 | 3 | 暫停時前進一幀 |
 | 4／5 | 變慢／變快（×1、×2、×4、×8） |
 | 6 | 凍結便意（不會失敗） |
-| 7 | 廁所裡切換第一人稱畫面（原型，R1b、R1c）：按住滑鼠左鍵左右拖曳或方向鍵 ← → 轉向，上下拖曳或 ↑ ↓ 往上、往下看（最多 35°），WASD 依視角移動（W 前進、A／D 左右平移），Shift 跑；右下角為俯視小地圖（紅線是視野邊緣），除錯顯示多一行朝向、視角設定、FPS 與畫面繪製時間。走廊維持俯視與地圖方向移動 |
-| 8／9 | 第一人稱的水平視角（70°／80°／90°）／視線水平線高度（畫面 50%／42%／35%，越高越像略微低頭），試用後定案 |
 
 除錯顯示：每個 NPC 頭上的編號與狀態（`QUE` 排隊、`STL` 走向隔間、`EXT` 走向出口等），藍線是路線、橘線是繞路、紅線連到擋住它的人並標出卡住秒數，紅框表示正在穿過別人；廁所裡另有上下行走道（灰線）、隊伍位置（綠點）與隊伍讓出的空隙（橘圈）；V5 另有隊伍佔用的空間（黃框）與 NPC 被擋時用 A* 找到的路（紫線，R1d-3c）；V5 的白圈不是除錯顯示，正常畫面也有。左下角顯示時間、速度、種子、目前重疊數與累計穿過次數。
 
@@ -272,7 +269,7 @@ python main.py --help               # 列出所有選項
 | `scenarios.py` | NPC 固定情境（開發工具與自動檢查用） |
 | `scenes.py` | 場景管理（開始、走廊、廁所）與遊戲狀態 |
 | `map_data.py`、`game_map.py`、`map_renderer.py`、`camera.py` | 地圖資料、碰撞、繪圖、走廊鏡頭 |
-| `render_geometry.py`、`fp_camera.py`、`fp_renderer.py` | 第一人稱原型：牆段與射線、相機與投影、廁所第一人稱畫面 |
+| `render_geometry.py`、`fp_camera.py` | 牆段與射線（測試檢查視線）、第一人稱鏡頭的位置與朝向 |
 | `restroom_layout.py` | NPC 在廁所走與排的幾何（隊伍、走道、出入口），地圖座標、方向跟著設施、可平移；V5 的「從隊尾排隊」路線 |
 | `tail_join_traffic.py` | V5 的 NPC 人流（照動線圖：觀察點選隔間、從隊尾排隊、從隊伍之間出去） |
 | `walk_grid.py`、`queue_space.py`、`routing_walker.py` | V5 的 NPC 被擋時用 A* 找另一條路（格子、隊伍佔用空間、何時重找） |
@@ -308,7 +305,7 @@ python main.py --help               # 列出所有選項
 - [ ] 美術與音效
 - [ ] 按鍵與使用隔間流程的正式版
 - [x] 樓梯與其他樓層（玩家可跨樓層，NPC 尚未跨樓層）
-- [x] 第一人稱畫面原型（廁所內，開發工具數字鍵 7）
+- [x] 第一人稱畫面（先用 Pygame 做原型，後來改用 Panda3D；舊版見 `docs/DEVELOPMENT_HISTORY.md`）
 - [x] 男廁布局原型 V1～V5，選定 V5
 - [x] V5 的 NPC 人流、A* 繞路、玩家白圈排隊、擠入式插隊
 - [ ] 大地圖（廁所、走廊、教室、樓梯連成一張地圖，不用過場）

@@ -7,7 +7,6 @@ import pygame
 import pytest
 
 import map_data
-from fp_renderer import FIXTURE_COLORS
 from game_map import GameMap
 from layout_prototypes import (
     BODIES,
@@ -366,23 +365,6 @@ def test_the_top_down_view_marks_where_the_lines_would_stand() -> None:
     assert (90, 120, 150) in ring
 
 
-def test_a_window_is_seen_in_daylight_however_far() -> None:
-    layout = LAYOUTS_BY_NAME["V4"]
-    manager, scene = _start(layout)
-    manager.first_person = True
-    manager.fp_fov_deg, manager.fp_horizon = 80.0, 0.42
-    left, top, _, _ = layout.room
-    # The one in the open corner, not inside a stall.
-    window = min(_fixtures(layout, "window"), key=lambda rect: rect.x)
-    manager.player.position.update(window.centerx - 12, top + 200 - 12)
-    manager.player.yaw_deg = -90.0
-
-    scene.render(pygame.Surface(map_data.SCREEN_SIZE))
-
-    column = [manager.fp_renderer.view.get_at((160, row))[:3] for row in range(90)]
-    assert FIXTURE_COLORS["window"] in column
-
-
 # --- main.py -----------------------------------------------------------------------------
 
 
@@ -438,34 +420,6 @@ def test_the_player_walks_at_real_speed_only_inside_a_layout() -> None:
     plain.start_game("male")
     plain.enter_restroom_directly("mens")
     assert (plain.player.speed, plain.player.run_speed) == (220, 360)
-
-
-def test_partitions_and_doors_leave_gaps_above_and_below() -> None:
-    """Looking at a stall door from the aisle: door at eye level, the
-    stall behind it seen above the door and under it."""
-    layout = LAYOUTS_BY_NAME["V4"]
-    manager, scene = _start(layout)
-    manager.first_person = True
-    manager.fp_fov_deg, manager.fp_horizon = 80.0, 0.42
-    stall = layout.map.stalls[1]
-    x, y = stall.interaction_point
-    # 1.5 m from the door, so all of it is in view.
-    manager.player.position.update(x - 12, y + 130 - 12)
-    manager.player.yaw_deg = -90.0
-
-    scene.render(pygame.Surface(map_data.SCREEN_SIZE))
-    view = manager.fp_renderer.view
-    column = [view.get_at((160, row))[:3] for row in range(180)]
-
-    def brown(color) -> bool:  # a door, however it is shaded
-        return color[0] > color[2] + 30
-
-    door = [row for row, color in enumerate(column) if brown(color)]
-    assert door
-    assert min(door) > 0 and max(door) < 179
-    assert door == list(range(min(door), max(door) + 1))
-    assert not brown(column[min(door) - 2])
-    assert not brown(column[max(door) + 2])
 
 
 # --- R1d-1.2 ----------------------------------------------------------------------------

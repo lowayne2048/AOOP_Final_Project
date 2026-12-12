@@ -227,3 +227,82 @@ def test_the_whole_building_has_every_floor_with_both_staircases_open() -> None:
     gx, gy, gw, gh = ground.rect
     assert gx < region[0] and gy < region[1] and gx + gw > region[0] + region[2] and gy + gh > region[1] + region[3]
     assert sum(b.kind.startswith("desk") for b in boxes) == 3 * 6 * 36  # every classroom on every floor
+
+
+# --- A3: what is seen through the building (were tests of the old first person) ----
+
+
+def _seen(boxes, start, direction) -> tuple[str, float] | None:
+    """The kind of the first box a look from ``start`` (map x, y, height)
+    along ``direction`` meets and how far off; None: out to the sky."""
+    best = None
+    for box in boxes:
+        x, y, width, height = box.rect
+        enter, leave = 0.0, float("inf")
+        for at, way, low, high in zip(start, direction, (x, y, box.low), (x + width, y + height, box.high)):
+            if way == 0:
+                if not low < at < high:
+                    break
+                continue
+            near, far = sorted(((low - at) / way, (high - at) / way))
+            enter, leave = max(enter, near), min(leave, far)
+            if enter >= leave:
+                break
+        else:
+            if leave > 0 and (best is None or enter < best[1]):
+                best = (box.kind, enter)
+    return best
+
+
+@pytest.fixture(scope="module")
+def building():
+    from frontend3d.building3d import building_boxes
+
+    return building_boxes()
+
+
+def _openings(plan, wall_y) -> list[tuple[int, int]]:
+    """The windows (middle x, width) in the wall whose sills are at ``wall_y``."""
+    sills = [f.rect for f in plan.map.fixtures if f.kind == "window_sill" and f.rect[1] <= wall_y < f.rect[1] + f.rect[3]]
+    return [(x + width // 2, width) for x, _, width, _ in sills]
+
+
+def test_a_classroom_window_is_seen_through_over_its_sill_and_under_its_lintel(building) -> None:
+    plan, base = floor_plan(2), floor_height(2)
+    room = plan.classrooms[2]
+    for wall_y, inside in ((room[1] + room[3] + 5, True), (room[1] - 5, False)):
+        windows = [w for w in _openings(plan, wall_y) if room[0] < w[0] < room[0] + room[2]]
+        assert len(windows) == (2 if inside else 3)
+        for middle, width in windows:
+            x = middle + width // 4 + 3  # beside the frame's upright
+            start_y = wall_y + 60 if inside else room[1] + 5  # (a desk stands farther in)
+            looks = {h: _seen(building, (x, start_y, base + h), (0, -1, 0)) for h in (20, 80, 150)}
+            assert looks[20][0] == "window_sill" and looks[150][0] == "window_lintel"
+            if inside:  # in from the hallway: on into the room (or out of it again)
+                assert looks[80] is None or looks[80][1] > looks[20][1] + 100
+            else:
+                assert looks[80] is None  # out to the sky
+
+
+def test_a_classroom_doorway_is_open_up_to_its_header_with_a_vent_over_it(building) -> None:
+    plan, base = floor_plan(2), floor_height(2)
+    wall_y = plan.classrooms[0][1] + plan.classrooms[0][3]
+    headers = [f.rect for f in plan.map.scenery if f.kind == "door_header"]
+    doors = [r for r in headers if any(room[0] <= r[0] < room[0] + room[2] for room in plan.classrooms) and r[1] >= wall_y - 1]
+    assert len(doors) == 12
+    for x, _, width, _ in doors:
+        at = x + width // 4 + 1  # beside the vent's upright
+        looks = {h: _seen(building, (at, wall_y + 60, base + h), (0, -1, 0)) for h in (80, 119, 122, 135, 150)}
+        assert looks[122][0] == "door_header" and looks[150][0] == "window_lintel"
+        for h in (80, 119, 135):
+            assert looks[h] is None or looks[h][1] > looks[122][1] + 50, (x, h, looks[h])
+
+
+def test_the_hallway_has_its_ceiling_at_3_2_m_and_the_sky_over_the_parapet(building) -> None:
+    plan, base = floor_plan(2), floor_height(2)
+    hallway_y = plan.classrooms[0][1] + plan.classrooms[0][3] + 14 + 75
+    eye = (2000, hallway_y, base + 80)
+    assert _seen(building, eye, (0, 0, 1)) == ("ceiling", 3.2 * 50 - 80)
+    assert _seen(building, (*eye[:2], base + 40), (0, 1, 0))[0] == "parapet"
+    assert _seen(building, eye, (0, 1, 0)) is None  # over it, at eye level
+    assert _seen(building, eye, (0, 1, 0.5)) is None  # and up, past the ceiling's edge

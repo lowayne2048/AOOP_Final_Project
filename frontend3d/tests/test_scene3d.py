@@ -98,3 +98,21 @@ def test_each_door_panel_stands_where_the_stall_door_is(game, data, angle) -> No
         assert set(drawn) == expected, (stall_id, angle)
         assert scene.root.getRelativePoint(panel, Point3(0, 0, local_high.z)).z == pytest.approx(high / 50)
         door._angle_deg = 0.0
+
+
+def test_partitions_and_doors_leave_gaps_above_and_below(game, data) -> None:
+    """A3 (was a test of the old first person): over and under them there is
+    nothing between the aisle and the stall; at eye level there is."""
+    scene = build_scene(data, game.current_scene.game_map.stall_manager, merge=False)
+    ceiling = next(b for b in scene.boxes if b.kind == "ceiling").low
+    for stall in data.stalls:
+        panel = scene.doors[stall.stall_id].node
+        low, high = panel.getTightBounds(scene.root)
+        assert 0.1 < low.z < 0.3 and 1.7 < high.z < ceiling / 50 - 0.3
+        x, y, width, height = stall.door_rect
+        over = [b for b in scene.boxes if b.kind not in ("floor", "ceiling", "partition_foot")
+                and b.rect[0] < x + width and x < b.rect[0] + b.rect[2] and b.rect[1] < y + height and y < b.rect[1] + b.rect[3]]
+        assert over == []
+    for box in scene.boxes:
+        if box.kind == "partition":
+            assert 0 < box.low < 15 and 85 < box.high < ceiling - 15

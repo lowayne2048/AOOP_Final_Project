@@ -5,8 +5,7 @@ partitions and stall doors at FP_PARTITION_HEIGHTS, fixtures, scenery and
 steps at FP_FIXTURE_HEIGHTS (another floor's, map_data.Lifted, raised by
 its lift); the floor and the ceiling are slabs over all of it. Static boxes
 are merged by color (one node each); each stall door is a node of its own
-(DoorView), placed from StallDoor.corners. Colors are the first-person
-prototype's (no real materials in T1-1).
+(DoorView), placed from StallDoor.corners. Colors: colors3d.
 """
 
 from __future__ import annotations
@@ -15,13 +14,13 @@ from dataclasses import dataclass, field
 
 from panda3d.core import NodePath
 
-import fp_renderer
 from map_data import FP_CEILING_HEIGHT, FP_FIXTURE_HEIGHTS, FP_PARTITION_HEIGHTS, MapData, RectData
+from frontend3d.colors3d import FIXTURE_COLOR, FIXTURE_COLORS, WALL_COLORS
 from frontend3d.geometry import box_node
 from frontend3d.world3d import PX_PER_M, box_corners, panel_placement
 from render_geometry import _exit_face
 
-# Drawing tricks of the Pygame renderer with no thing behind them.
+# Drawing tricks of the old Pygame first person with no thing behind them.
 NOT_THINGS = frozenset({"stair_edge", "ceiling_edge"})
 # Not darkened by the light (daylight, the way out).
 UNLIT = frozenset({"window", "open_sky", "exit", "sky"})
@@ -57,13 +56,13 @@ class Scene3D:
 
 
 def fixture_heights(kind: str) -> tuple[float, float]:
-    return FP_FIXTURE_HEIGHTS.get(kind, (0, 30))  # as fp_renderer._heights
+    return FP_FIXTURE_HEIGHTS.get(kind, (0, 30))
 
 
 def _color(kind: str) -> tuple[int, int, int]:
-    if kind in fp_renderer.WALL_COLORS:
-        return fp_renderer.WALL_COLORS[kind]
-    return fp_renderer.FIXTURE_COLORS.get(kind, fp_renderer.FIXTURE_COLOR)
+    if kind in WALL_COLORS:
+        return WALL_COLORS[kind]
+    return FIXTURE_COLORS.get(kind, FIXTURE_COLOR)
 
 
 def collect_boxes(data: MapData) -> list[Box]:
@@ -198,7 +197,7 @@ class DoorView:
             "door_panel",
             (-length / 2, -thickness / 2, low),
             (length / 2, thickness / 2, high),
-            _rgba(fp_renderer.WALL_COLORS["door"]),
+            _rgba(WALL_COLORS["door"]),
         )
         self.node.attachNewNode(panel)
         self.sync()

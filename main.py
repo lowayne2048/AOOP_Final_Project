@@ -9,7 +9,7 @@ from debug_tools import SPEEDS
 from layout_prototypes import LAYOUTS_BY_NAME, list_layouts
 from scenarios import SCENARIOS, SCENARIOS_BY_NAME
 
-# A1: the layout played in Panda3D (V1 to V4 stay in Pygame, as they were).
+# A1: the layout played in Panda3D (V1 to V4: from above, in Pygame).
 LAYOUT_3D = "V5"
 
 
@@ -48,7 +48,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default=None,
         metavar="NAME",
         help="R1d: start in a candidate men's restroom layout: V5 in 3D with "
-        "NPCs, V1-V4 in Pygame with none; see --list-layouts",
+        "NPCs, V1-V4 from above with none; see --list-layouts",
     )
     parser.add_argument(
         "--list-layouts",
@@ -63,12 +63,6 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default=None,
         help="M1b: start at your desk on 2F of the big map (a whole floor in "
         "one map, in 3D, no NPCs yet); male or female",
-    )
-    parser.add_argument(
-        "--pygame",
-        action="store_true",
-        help="A1: --map and --layout V5 in the old Pygame first person "
-        "instead of Panda3D",
     )
     parser.add_argument(
         "--no-mouse-look",
@@ -91,15 +85,13 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     starts = [name for name in ("layout", "scenario", "map") if getattr(args, name) is not None]
     if len(starts) > 1:
         parser.error(f"--{starts[0]} and --{starts[1]} cannot be used together")
-    args.in_3d = not args.pygame and (args.map is not None or args.layout == LAYOUT_3D)
-    # A2c: in 3D the tools are there only when asked for.
-    args.tools_in_3d = args.in_3d and (args.debug or args.speed != 1)
+    args.in_3d = args.map is not None or args.layout == LAYOUT_3D
+    # In 3D the tools are there only when asked for (A2c).
     args.debug = (
         args.debug
         or args.speed != 1
         or args.scenario is not None
-        or args.layout is not None
-        or args.map is not None
+        or (args.layout is not None and not args.in_3d)
     )
     return args
 
@@ -119,13 +111,12 @@ def play_in_3d(args: argparse.Namespace) -> None:
         import panda3d.core  # noqa: F401
     except ImportError:
         raise SystemExit(
-            "The 3D view needs Panda3D: python -m pip install -r requirements.txt\n"
-            "(or add --pygame for the old first person)"
+            "The 3D view needs Panda3D: python -m pip install -r requirements.txt"
         ) from None
     from frontend3d.game3d import Game3D
 
     Game3D(args.layout, args.seed, big_map=args.map, mouse_look=args.mouse_look,
-           mouse_speed=args.mouse_speed, debug=args.tools_in_3d, speed=args.speed).run()
+           mouse_speed=args.mouse_speed, debug=args.debug, speed=args.speed).run()
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -151,7 +142,6 @@ def main(argv: Sequence[str] | None = None) -> None:
         speed=args.speed,
         scenario=scenario,
         layout=layout,
-        big_map=args.map,
     ).run()
 
 

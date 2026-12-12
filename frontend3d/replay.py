@@ -14,7 +14,7 @@ staircase up to 3F and down to 1F, turning on the landings and running a
 flight.
 The game's way turns it into what pygame would give game.py (its own table
 of keys, not input3d's): KEYDOWN / KEYUP, MOUSEBUTTONDOWN and MOUSEMOTION,
-held keys; and draws each frame (Pygame first person) as game.py does, so a
+held keys; and draws each frame (from above) as game.py does, so a
 render() that changed the game would show here.
 """
 

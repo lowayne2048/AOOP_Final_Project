@@ -1,4 +1,4 @@
-"""T1-1: Panda3D's camera as the first-person prototype's (fp_camera):
+"""T1-1: Panda3D's camera, looking as FirstPersonCamera (fp_camera) says:
 80 degrees across, eye level 42 % of the way down the view."""
 
 from __future__ import annotations

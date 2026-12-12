@@ -418,7 +418,7 @@ def _stair_parts(x: int, top: int, bottom: int, floor: int) -> _StairParts:
 
     # The floor's edge (drawn as the floor), all along the flights' front:
     # past it only what is above its line is seen; and the ceiling's
-    # (fp_renderer.FLOOR_EDGES).
+    # (the old first person's; not built in 3D).
     edge = (x, flights_bottom, STAIR_WIDTH, 1)
     parts.steps.append(Step("stair_edge", edge))
     if floor != ROOF:
@@ -469,8 +469,7 @@ def _stair_parts(x: int, top: int, bottom: int, floor: int) -> _StairParts:
 def _shaft_lines(x: int, top: int, bottom: int) -> list[RectData]:
     """M2b: the walls round a staircase, open from floor to floor (as far as
     the flights' front: over the landing at the hallway is the floor
-    above): each inside its wall, its face on the wall's (fp_renderer.
-    FLUSH_FACES)."""
+    above): each inside its wall, its face on the wall's."""
     flights_bottom = bottom - LANDING
     return [
         (x, top - 1, STAIR_WIDTH, 1),

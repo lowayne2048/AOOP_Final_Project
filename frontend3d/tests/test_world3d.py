@@ -62,6 +62,6 @@ def test_eye_level_is_42_percent_down_the_view_across_80_degrees() -> None:
     point = Point2()
     assert lens.project(Point3(0, 10, 0), point)  # straight ahead at eye level
     assert (1 - point.y) / 2 == pytest.approx(0.42, abs=1e-6)
-    # 40 degrees to the side is the view's edge (as fp_camera's focal).
+    # 40 degrees to the side is the view's edge.
     assert lens.project(Point3(10 * math.tan(math.radians(40)), 10, 0), point)
     assert point.x == pytest.approx(1.0, abs=1e-5)
