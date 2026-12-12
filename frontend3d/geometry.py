@@ -23,11 +23,13 @@ _FACES = (
 
 
 def box_node(
-    name: str, low: tuple[float, float, float], high: tuple[float, float, float], color: Color, rises: tuple[float, float] = (0.0, 0.0)
+    name: str, low: tuple[float, float, float], high: tuple[float, float, float], color: Color,
+    rises: tuple[float, float] = (0.0, 0.0), sides: dict[tuple[int, int, int], Color] | None = None,
 ) -> GeomNode:
     """An axis-aligned box from corner ``low`` to corner ``high``; M2b-2:
     its bottom and its top are as much higher at the end at the larger y as
-    ``rises`` says (the sides stay upright)."""
+    ``rises`` says (the sides stay upright); M1c-5: ``sides``, the faces
+    (by which way they face) with a color of their own."""
     corners = [
         (
             high[0] if i & 1 else low[0],
@@ -44,6 +46,7 @@ def box_node(
     tint = GeomVertexWriter(data, "color")
     triangles = GeomTriangles(Geom.UHStatic)
     for face, (direction, indexes) in enumerate(_FACES):
+        paint = (sides or {}).get(direction, color)
         if direction[2]:  # square to the slope
             rise = rises[direction[2] > 0]
             length = hypot(run, rise)
@@ -51,7 +54,7 @@ def box_node(
         for index in indexes:
             vertex.addData3(*corners[index])
             normal.addData3(*direction)
-            tint.addData4(*color)
+            tint.addData4(*paint)
         first = face * 4
         triangles.addVertices(first, first + 1, first + 2)
         triangles.addVertices(first, first + 2, first + 3)

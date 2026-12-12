@@ -13,7 +13,7 @@ from frontend3d.world3d import PX_PER_M, to_world
 
 # Not seen by the ceiling's light, or the lamps would cast shadows under them.
 NO_SHADOW = BitMask32.bit(SHADOW_CAMERA_BIT)
-ALUMINIUM: Rgb = (196, 202, 208)
+ALUMINIUM: Rgb = (214, 222, 226)
 # Which way whoever reads something looks (a TextNode's heading).
 NORTH, EAST, WEST = 0, -90, 90
 

@@ -1,5 +1,6 @@
-"""T1-3: the light: ambient, a soft light from one side (walls shade apart),
-and a key light straight down from the ceiling of the floor the player is
+"""T1-3: the light: ambient, soft lights from two sides (walls shade apart;
+M1c-5: none of them dark), one up from the floor (M1c-5: the ceilings), and
+a key light straight down from the ceiling of the floor the player is
 on, casting shadows (per-pixel lighting: Panda3D's shader generator).
 
 The key light's shadows come only from what is on that floor: its view is
@@ -13,9 +14,14 @@ from __future__ import annotations
 
 from frontend3d.world3d import PX_PER_M
 
-AMBIENT = (0.42, 0.42, 0.44, 1)
-FILL = (0.32, 0.32, 0.30, 1)
-KEY = (0.55, 0.55, 0.52, 1)
+# M1c-5: a bright day: warm where the light falls, a little blue in the
+# shade. The colors (colors3d) are nearly what is seen on a wall.
+AMBIENT = (0.71, 0.715, 0.74, 1)
+# The walls facing the map's down and left (a classroom's windows and its
+# blackboard) the brightest, then the other two.
+FILLS = (((-40, -18, 0), (0.31, 0.30, 0.27, 1)), ((140, -18, 0), (0.21, 0.20, 0.19, 1)))
+BOUNCE = (0.22, 0.21, 0.17, 1)  # up from the floor
+KEY = (0.35, 0.33, 0.28, 1)
 SHADOW_SIZE = 2048
 SHADOW_AREA_M = 30.0  # the key light's view across, round the player
 UNDER_CEILING_M = 0.02
@@ -34,15 +40,18 @@ class Lighting:
         self.render = render
         ambient = render.attachNewNode(AmbientLight("ambient"))
         ambient.node().setColor(AMBIENT)
-        fill = render.attachNewNode(DirectionalLight("fill"))
-        fill.node().setColor(FILL)
-        fill.setHpr(35, -50, 0)
+        fills = []
+        for hpr, color in (*FILLS, ((0, 90, 0), BOUNCE)):
+            fill = render.attachNewNode(DirectionalLight("fill"))
+            fill.node().setColor(color)
+            fill.setHpr(*hpr)
+            fills.append(fill)
         key = render.attachNewNode(DirectionalLight("ceiling"))
         key.node().setColor(KEY)
         key.setHpr(0, -90, 0)  # straight down
         key.node().setCameraMask(BitMask32.bit(SHADOW_CAMERA_BIT))
         self.key = key
-        for light in (ambient, fill, key):
+        for light in (ambient, *fills, key):
             render.setLight(light)
         self.shadows = self.per_pixel = None
         self.set_per_pixel(per_pixel)

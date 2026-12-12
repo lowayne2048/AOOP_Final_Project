@@ -73,10 +73,11 @@ def new_game(layout: str | None = "V5", seed: int | None = None, big_map: str | 
 
 
 def use_sky(base) -> None:
-    """The sky as the view's background (out of the windows, over the roof)."""
-    from frontend3d.building3d import SKY_COLOR
+    """The sky behind everything (out of the windows, over the roof)."""
+    from frontend3d.surroundings3d import HORIZON, hang_sky
 
-    base.setBackgroundColor(*(c / 255 for c in SKY_COLOR), 1)
+    base.setBackgroundColor(*(c / 255 for c in HORIZON), 1)
+    hang_sky(base)
 
 
 class Frontend:
@@ -146,8 +147,10 @@ class Game3D:
         use_sky(base)
         setup_lens(base.camLens, size[0] / size[1])
         from frontend3d.lighting3d import Lighting
+        from frontend3d.outline3d import Outline
 
         self.lighting = Lighting(base.render)
+        self.outline = Outline(base)
         self.info = driver_info(base)
         no_input_method(base.win)
         self.mouse_look = MouseLook(base.win, pointer_can_be_moved()) if mouse_look else None
@@ -329,6 +332,7 @@ def report(route: str = "stairs", shadows: bool = True, per_pixel: bool = True, 
     from frontend3d import replay
     from frontend3d.camera3d import place_camera, setup_lens
     from frontend3d.lighting3d import Lighting
+    from frontend3d.outline3d import Outline
     from frontend3d.world3d import floor_height
 
     manager = replay.start_route(route)
@@ -336,6 +340,7 @@ def report(route: str = "stairs", shadows: bool = True, per_pixel: bool = True, 
     setup_lens(base.camLens, size[0] / size[1])
     use_sky(base)
     lighting = Lighting(base.render, shadows=shadows, per_pixel=per_pixel)
+    Outline(base)
     frontend = Frontend(manager, base.render, base.camera, lighting)
     frontend.input.pointer(replay.POINTER_START)
     engine = base.graphicsEngine

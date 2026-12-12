@@ -297,6 +297,7 @@ FP_FIXTURE_HEIGHTS = {
     # (1.3 m, as the hallway's) and a low wall (1.1 m) along its front.
     "stair_parapet": (0, 65),
     "roof_guard": (0, 57.5),
+    "roof_parapet": (0, 65),  # M1c-5: along the roof's edges
     # M2b-2: the staircase's outer side, open over a parapet 1.3 m high as
     # the hallway's: level along the landings, along the flights a slope
     # (FP_FIXTURE_RISES) over the line of the nosings; down to the flight's

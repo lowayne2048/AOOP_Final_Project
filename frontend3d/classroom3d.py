@@ -22,6 +22,7 @@ from panda3d.core import NodePath
 from floor_plan import CEILING, CLASSROOM_DOOR, DOOR_LEAF, WALL, WINDOW_WIDTH, DoorLeaf, FloorPlan, class_name
 from frontend3d.geometry import Rgb
 from frontend3d.shapes3d import ALUMINIUM, EAST, NO_SHADOW, WEST, Glazed, Shapes, pale, plain, write
+from frontend3d.sunlight3d import sunlight
 from frontend3d.world3d import PX_PER_M, floor_height
 from map_data import FP_FIXTURE_HEIGHTS, Fixture, RectData
 
@@ -33,16 +34,16 @@ REPLACED = frozenset(
     }
 )
 
-WOOD, WOOD_EDGE = (206, 164, 106), (160, 118, 70)
-STEEL, STEEL_DARK = (158, 168, 182), (122, 132, 148)
+WOOD, WOOD_EDGE = (214, 172, 116), (190, 144, 90)
+STEEL, STEEL_DARK = (166, 182, 194), (128, 146, 160)
 RUBBER: Rgb = (62, 64, 70)
-BOARD: Rgb = (44, 88, 70)
+BOARD: Rgb = (56, 108, 84)
 CHALKS: tuple[Rgb, ...] = ((246, 246, 242), (246, 246, 242), (240, 214, 110), (236, 160, 160))
-PODIUM, PODIUM_DARK = (190, 148, 98), (150, 112, 72)
-LOCKER, LOCKER_DOOR, LOCKER_GAP = (172, 182, 192), (188, 198, 208), (112, 120, 132)
-DOOR, DOOR_EDGE, DOOR_FRAME = (150, 182, 198), (120, 150, 168), (108, 134, 152)
+PODIUM, PODIUM_DARK = (212, 166, 110), (176, 130, 82)
+LOCKER, LOCKER_DOOR, LOCKER_GAP = (178, 194, 202), (200, 214, 220), (120, 136, 148)
+DOOR, DOOR_EDGE, DOOR_FRAME = (140, 186, 196), (114, 162, 174), (104, 148, 162)
 FELT: Rgb = (116, 148, 116)
-CURTAIN, CURTAIN_FOLD = (232, 224, 204), (210, 200, 178)
+CURTAIN, CURTAIN_FOLD = (250, 240, 214), (232, 216, 180)
 LAMP: Rgb = (236, 238, 240)
 GLOW: Rgb = (255, 255, 248)
 PAPER: Rgb = (248, 248, 244)
@@ -124,6 +125,7 @@ class Classroom(Glazed):
         self._notice_board()
         self._lamps()
         self._clock_and_speaker()
+        sunlight(self).reparentTo(self.node)  # M1c-5
         self.node.attachNewNode(self.solid.node())
         lamps = self.node.attachNewNode("overhead")
         lamps.attachNewNode(self.overhead.node())

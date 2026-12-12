@@ -118,8 +118,8 @@ STAIR_PARAPET_RUN = round(12 * TREAD)
 STORE_DOOR = round(0.8 * PX_PER_M)
 STORE_DOOR_JAMB = 4
 # M1c-1 (the user): the ground floor's hallway has no parapet: past its edge
-# a walkway as high, 3 m wide, then brick planters 1.5 m deep, which close
-# the walkway's and the hallway's ends too. What grows in them: garden3d.
+# a walkway as high, 3 m wide, then a brick planter 1.5 m deep. What grows
+# in it: garden3d.
 WALKWAY_WIDTH = 3 * PX_PER_M
 PLANTER = round(1.5 * PX_PER_M)
 PLANTER_EDGE = 5
@@ -226,7 +226,8 @@ def floor_plan(floor: int) -> FloorPlan:
 
 def _roof() -> FloorPlan:
     """M2b: the roof, over the top floor: nothing on it but the staircases'
-    ways down (and the parapets round them), the sky over it."""
+    ways down (and the parapets round them) and a parapet round its edge,
+    the sky over it."""
     below = _Floor(max(FLOORS)).build()
     steps: list[Step] = []
     fixtures: list[Fixture] = []
@@ -236,6 +237,19 @@ def _roof() -> FloorPlan:
         steps += parts.steps
         fixtures += parts.fixtures
         scenery += parts.scenery
+    # M1c-5 (the user): a parapet along its edges, but for where the
+    # staircases are open at the building's ends (over their own).
+    _, _, width, depth = below.map.walkable_bounds
+    _, top, _, stairs_depth = below.stairwells[0]
+    start = top + stairs_depth - LANDING
+    fixtures += [
+        Fixture("roof_parapet", rect)
+        for rect in (
+            (WALL, depth - PARAPET[0], width - 2 * WALL, PARAPET[0]),
+            (0, 0, width, WALL),
+            *((end, y, WALL, until - y) for end in (0, width - WALL) for y, until in ((WALL, top - WALL), (start, depth))),
+        )
+    ]
     data = MapData(
         name="",
         background=(196, 196, 190),
@@ -318,8 +332,7 @@ class _Floor:
         starts = _parapet_starts(self.bottom)
         garden: tuple[Fixture, ...] = ()
         if on_ground:
-            # No way down beside the right staircase: as far as the store room.
-            garden = self.outside(width, (starts[0], stairwells[1][1] + LANDING + FP_STORE))
+            garden = self.outside(width)
         else:
             self.fixtures.append(
                 Fixture("parapet", (WALL, self.parapet_top, width - 2 * WALL, PARAPET[0]), "Parapet")
@@ -376,19 +389,14 @@ class _Floor:
         things += [Fixture("hallway_lamp", _round(middle, lamp_y, *HALLWAY_LAMP)) for middle in sorted(middles)]
         return tuple(things)
 
-    def outside(self, width: int, starts: tuple[int, int]) -> tuple[Fixture, ...]:
+    def outside(self, width: int) -> tuple[Fixture, ...]:
         """M1c-1: past the ground floor's hallway: the walkway and the
-        planters round it: along it, and at the building's ends from
-        ``starts`` (y) on (they reach out past the map's bounds there).
-        Returns what grows and stands in them (FloorPlan.garden)."""
+        planter along it (M1c-5, the user: none across the hallway's ends,
+        open to the grounds; the player stops at the map's edge, unseen).
+        Returns what grows and stands in it (FloorPlan.garden)."""
         front = self.parapet_top + WALKWAY_WIDTH
         self.scenery.append(Fixture("walkway", (0, self.parapet_top, width, WALKWAY_WIDTH)))
-        left, right = WALL - PLANTER, width - WALL
-        beds = (
-            (left, front, right + PLANTER - left, PLANTER),
-            (left, starts[0], PLANTER, front - starts[0]),
-            (right, starts[1], PLANTER, front - starts[1]),
-        )
+        beds = ((0, front, width, PLANTER),)
         for bed in beds:
             x, y, w, h = bed
             inside = (x + PLANTER_EDGE, y + PLANTER_EDGE, w - 2 * PLANTER_EDGE, h - 2 * PLANTER_EDGE)

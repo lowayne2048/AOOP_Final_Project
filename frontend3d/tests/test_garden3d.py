@@ -85,10 +85,8 @@ def test_the_building_is_built_with_the_garden_and_brick_planters() -> None:
     assert scene.root.findAllMatches("**/garden").getNumPaths() == 1
     bricks = scene.groups["brick"]
     assert bricks.hasTexture() and bricks.getTexture().getName() == "bricks"
-    # Whole, though they reach out past the map.
     planters = [b for b in scene.boxes if b.kind == "planter"]
     assert [b.rect for b in planters] == [f.rect for f in PLAN.map.fixtures if f.kind == "planter"]
-    assert min(b.rect[0] for b in planters) < 0
 
 
 def test_the_upper_floors_end_at_their_parapets() -> None:

@@ -25,6 +25,7 @@ from floor_plan import (
     LANDING,
     MAP_FLOORS,
     PARAPET,
+    ROOF,
     STAIR_WALL,
     WALL,
     FloorPlan,
@@ -36,8 +37,10 @@ from frontend3d.hallway3d import Hallway
 from frontend3d.garden3d import garden_mesh
 from frontend3d.restroom3d import build_restrooms
 from frontend3d.restroom3d import drawn_here as drawn_in_restroom
-from frontend3d.scene3d import Box, box_color, fixture_heights, fixture_rises, scene_from_boxes
-from frontend3d.world3d import floor_height
+from frontend3d import colors3d
+from frontend3d.scene3d import Box, box_color, fixture_heights, fixture_rises, group_of, scene_from_boxes
+from frontend3d.surroundings3d import town
+from frontend3d.world3d import floor_height, to_world
 
 # Every floor but the ground floor has the landing halfway down (and the wall
 # across the well and the parapet on it): it is the floor below's landing halfway up, built
@@ -48,10 +51,13 @@ FLOOR_TOP = 2.0  # px: the slab's top, the floor's color; the rest the ceiling's
 # parapets), just under the ground floor's floor; 40 m out every way.
 GROUND = (-40.0, -3.0)
 GROUND_REACH = 2000
-GROUND_COLOR = (118, 126, 108)
+GROUND_COLOR = (150, 186, 108)
 # M1c-1: they have ground of their own, no slab.
 OUTSIDE = frozenset({"walkway", "planter"})
-SKY_COLOR = (170, 206, 236)  # colors3d.WALL_COLORS["sky"]
+STEPS = ("stair_up_", "stair_down_", "landing_")
+PARAPETS = frozenset(
+    {"parapet", "stair_parapet_up", "stair_parapet_down", "stair_parapet_landing", "stair_parapet_landing_down"}
+)
 
 
 @dataclass(frozen=True)
@@ -230,14 +236,18 @@ def building_boxes(plans=None) -> list[FloorBox]:
 
 def build_building(plans=None, merge: bool = True, **options):
     """T1-2b: the building's static scene (no stall doors: view3d)."""
-    options.setdefault("color", building_color)
     plans = plans or {floor: floor_plan(floor) for floor in MAP_FLOORS}
+    ground = plans[min(FLOORS)]
+    options.setdefault("color", lambda box: building_color(box, ground))
     boxes = [
         box for box in building_boxes(plans)
         if box.floor not in plans
         or not (drawn_here(plans[box.floor], box.kind, box.rect) or drawn_in_restroom(plans[box.floor], box.kind, box.rect))
     ]
-    scene = scene_from_boxes(boxes, merge, name="building", **options)
+    scene = scene_from_boxes(
+        boxes, merge, name="building", group_for=lambda box: building_group(ground, box),
+        sides=lambda box: inner_sides(ground, box), **options
+    )
     for plan in plans.values():
         for classroom in build_classrooms(plan):  # M1c-2
             classroom.reparentTo(scene.root)
@@ -247,8 +257,37 @@ def build_building(plans=None, merge: bool = True, **options):
             Hallway(plan).node.reparentTo(scene.root)
         if plan.garden:  # M1c-1
             scene.root.attachNewNode(garden_mesh(plan.garden).node())
+    (x, y, width, depth) = next(box.rect for box in boxes if box.kind == "ground")
+    (left, back, _), (right, front, _) = to_world(x, y + depth, 0), to_world(x + width, y, 0)
+    town((left, back, right, front)).reparentTo(scene.root)  # M1c-5
     return scene
 
 
-def building_color(box) -> tuple[int, int, int]:
+def building_color(box, plan: FloorPlan) -> tuple[int, int, int]:
+    if box.kind == "floor":
+        if box.floor == ROOF:
+            return colors3d.ROOF
+        if building_group(plan, box) == "terrazzo":
+            return colors3d.TERRAZZO
     return GROUND_COLOR if box.kind == "ground" else box_color(box)
+
+
+def building_group(plan: FloorPlan, box) -> str:
+    """M1c-5 (the user): terrazzo in the hallways and on the stairs (and
+    before them), tiles in the rooms."""
+    if box.kind == "floor" and box.floor != ROOF:
+        x, y, width, _ = box.rect
+        (_, top, _, depth) = plan.stairwells[0]
+        on_stairs = any(left <= x + width / 2 <= left + wide for left, _, wide, _ in plan.stairwells)
+        return "terrazzo" if y >= top + depth or on_stairs else "floor"
+    return "terrazzo" if box.kind.startswith(STEPS) else group_of(box.kind)
+
+
+def inner_sides(plan: FloorPlan, box) -> dict:
+    """M1c-5 (the user): a parapet's side towards the building is cement."""
+    if box.kind not in PARAPETS:
+        return {}
+    x, _, width, _ = box.rect
+    if width > WALL:  # along the hallway
+        return {(0, 1, 0): colors3d.CEMENT}
+    return {(1, 0, 0) if x < plan.map.walkable_bounds[2] / 2 else (-1, 0, 0): colors3d.CEMENT}

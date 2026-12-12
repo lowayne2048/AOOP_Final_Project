@@ -73,6 +73,7 @@ FIXTURE_COLORS = {
     "stair_parapet_landing": (150, 156, 164),
     "stair_parapet_landing_down": (150, 156, 164),
     "roof_guard": (110, 116, 124),
+    "roof_parapet": (150, 156, 164),
     "planter": (104, 140, 92),  # M1c-1
     # M1b.1: a classroom window, seen from above as a pane in the wall.
     "window_sill": (205, 232, 245),

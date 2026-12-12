@@ -30,15 +30,15 @@ from render_geometry import _exit_face
 UNLIT = frozenset({"window", "exit", "sky"})
 SLAB = 2.0  # px: the floor's and the ceiling's thickness
 EXIT_DEPTH = 1.0  # px: the way out, a thin lit panel on the edge
-FLOOR_COLOR = (150, 156, 150)
-CEILING_COLOR = (150, 156, 164)
+FLOOR_COLOR = (188, 184, 171)
+CEILING_COLOR = (255, 251, 242)
 # T1-3: floors in a group of their own, tiled (TILE_M square tiles, grout
 # lines between), the texture laid by world position (no texture
 # coordinates in the boxes).
 TILE_M = 0.3
 TILE_PX = 64
 GROUT_PX = 3
-GROUT = 0.72  # how dark the grout is (the tile 1.0, times the floor's color)
+GROUT = 0.84  # how dark the grout is (the tile 1.0, times the floor's color)
 # M1c-1: a planter's bricks, laid the same way on its sides: two courses in
 # the texture, the second half a brick on. Times the color of the mortar.
 BRICK_M = (0.22, 0.073)  # with its mortar
@@ -113,6 +113,54 @@ def collect_boxes(data: MapData) -> list[Box]:
 
 def _rgba(color: tuple[int, int, int]) -> tuple[float, float, float, float]:
     return (color[0] / 255, color[1] / 255, color[2] / 255, 1.0)
+
+
+_terrazzo = None
+TERRAZZO_PX, TERRAZZO_M = 256, 0.6  # a tile of it
+CHIPS = 900  # of stone, in a tile
+
+
+def terrazzo_texture():
+    """M1c-5: pale grey ground smooth, chips of stone all over it, a fine
+    joint along two of its edges."""
+    global _terrazzo
+    if _terrazzo is None:
+        from random import Random
+
+        from panda3d.core import PNMImage, SamplerState, Texture
+
+        random = Random("terrazzo")
+        size = TERRAZZO_PX
+        image = PNMImage(size, size, 3)
+        image.fill(0.97, 0.97, 0.97)
+        for _ in range(CHIPS):
+            x, y, shade = random.randrange(size), random.randrange(size), random.choice((0.80, 0.86, 0.91, 1.0))
+            warm = random.choice((0.0, 0.0, 0.03))
+            for dx in range(random.randint(1, 3)):
+                for dy in range(random.randint(1, 3)):
+                    image.setXel((x + dx) % size, (y + dy) % size, shade, shade - warm, shade - 2 * warm)
+        for a in range(size):
+            for b in range(2):
+                image.setXel(a, b, 0.80, 0.80, 0.80)
+                image.setXel(b, a, 0.80, 0.80, 0.80)
+        _terrazzo = Texture("terrazzo")
+        _terrazzo.load(image)
+        _terrazzo.setWrapU(SamplerState.WM_repeat)
+        _terrazzo.setWrapV(SamplerState.WM_repeat)
+        _terrazzo.setMinfilter(SamplerState.FT_linear_mipmap_linear)
+        _terrazzo.setAnisotropicDegree(8)
+    return _terrazzo
+
+
+def lay_terrazzo(group: NodePath) -> None:
+    """M1c-5: by world position: flat and up the front of a step."""
+    from panda3d.core import LMatrix4, TexGenAttrib, TextureStage, TransformState
+
+    stage = TextureStage.getDefault()
+    group.setTexture(stage, terrazzo_texture())
+    group.setTexGen(stage, TexGenAttrib.MWorldPosition)
+    each = 1 / TERRAZZO_M
+    group.setTexTransform(stage, TransformState.makeMat(LMatrix4(each, 0, 0, 0, 0, each, 0, 0, 0, each, 0, 0, 0, 0, 0, 1)))
 
 
 def group_of(kind: str) -> str:
@@ -217,14 +265,17 @@ def box_color(box: Box) -> tuple[int, int, int]:
     return {"floor": FLOOR_COLOR, "ceiling": CEILING_COLOR}.get(box.kind) or _color(box.kind)
 
 
-def scene_from_boxes(boxes: list[Box], merge: bool = True, color=box_color, name: str = "map") -> Scene3D:
+def scene_from_boxes(
+    boxes: list[Box], merge: bool = True, color=box_color, name: str = "map", group_for=None, sides=None
+) -> Scene3D:
     """Static boxes under a new root (attach it to render), merged by light
     setting unless ``merge`` is False (one node each); ``color(box)`` gives
-    each its color."""
+    each its color. M1c-5: ``group_for(box)``: its group, if not its kind's;
+    ``sides(box)``: the faces with a color of their own (geometry.box_node)."""
     root = NodePath(name)
     scene = Scene3D(root, list(boxes))
     for box in scene.boxes:
-        group_name = group_of(box.kind)
+        group_name = group_for(box) if group_for else group_of(box.kind)
         group = scene.groups.get(group_name)
         if group is None:
             group = scene.groups[group_name] = root.attachNewNode(group_name)
@@ -234,10 +285,13 @@ def scene_from_boxes(boxes: list[Box], merge: bool = True, color=box_color, name
                 lay_tiles(group)
             if group_name == "brick":
                 lay_bricks(group)
+            if group_name == "terrazzo":
+                lay_terrazzo(group)
             group.attachNewNode("boxes")  # merged below, under the group's light setting
         low, high = box_corners(box.rect, box.low, box.high)
         rises = (box.rises[0] / PX_PER_M, box.rises[1] / PX_PER_M)
-        group.find("boxes").attachNewNode(box_node(box.kind, low, high, _rgba(color(box)), rises))
+        own = {way: _rgba(paint) for way, paint in sides(box).items()} if sides else None
+        group.find("boxes").attachNewNode(box_node(box.kind, low, high, _rgba(color(box)), rises, own))
     if merge:
         for group in scene.groups.values():
             group.find("boxes").flattenStrong()

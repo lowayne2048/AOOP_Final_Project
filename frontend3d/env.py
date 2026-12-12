@@ -28,6 +28,7 @@ def configure(
     settings = [
         f"window-title {title}",
         f"win-size {size[0]} {size[1]}",
+        "textures-power-2 none",  # M1c-5: the picture outline3d draws on is the window's size
         "sync-video #f",  # frame times as the game draws them, not the screen's rate
         "audio-library-name null",  # no OSS device under WSLg (sound: later)
         "notify-level-device fatal",  # no /dev/input under WSLg (gamepads)

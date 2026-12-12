@@ -215,9 +215,10 @@ def test_under_the_ground_floors_flight_up_is_open_as_far_as_the_store_room() ->
     assert FP_FIXTURE_HEIGHTS["store"][1] > eye  # the flight's underside there
 
 
-def test_out_of_the_ground_floors_hallway_as_far_as_the_planters() -> None:
+def test_out_of_the_ground_floors_hallway_as_far_as_the_planter() -> None:
     # M1c-1: no parapet there: over the hallway's edge onto the walkway, to
-    # the planters along it and at both its ends; the view from above too.
+    # the planter along it; M1c-5: at its ends to the map's edge, nothing
+    # there; the view from above too.
     manager = _game()
     scene = manager.current_scene
     player = manager.player
@@ -225,7 +226,7 @@ def test_out_of_the_ground_floors_hallway_as_far_as_the_planters() -> None:
     _walk(manager, [(STAIRS.down_x, STAIRS.front), (STAIRS.down_x, STAIRS.back), (STAIRS.up_x, STAIRS.back),
                     (STAIRS.up_x, STAIRS.front), (STAIRS.up_x, STAIRS.hallway)])
     assert scene.floor == 1
-    front, left, _ = [pygame.Rect(f.rect) for f in scene.plan.map.fixtures if f.kind == "planter"]
+    (front,) = [pygame.Rect(f.rect) for f in scene.plan.map.fixtures if f.kind == "planter"]
     outside = front.top - 40
     _walk(manager, [(STAIRS.up_x, outside)])
     assert player.rect.top > floor_plan(2).map.walkable_bounds[3]  # past where the upper floors end
@@ -234,7 +235,7 @@ def test_out_of_the_ground_floors_hallway_as_far_as_the_planters() -> None:
     body = player.rect.copy()
     body.bottom = front.top
     assert not blocked(body) and blocked(body.move(0, 1))
-    body.midleft = (left.right, outside)
+    body.midleft = (0, outside)
     assert not blocked(body) and blocked(body.move(-1, 0))
     assert scene.surface.get_height() >= scene.plan.map.walkable_bounds[3]
 

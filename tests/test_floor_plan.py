@@ -14,14 +14,15 @@ from floor_plan import (
     CLASSROOM_DOOR,
     CLASSROOM_DOOR_INSET,
     COLUMNS,
+    FLIGHT,
     HALLWAY_WIDTH,
-    SKY_GAP,
-    PARAPET,
+    LANDING,
     MAP_FLOORS,
+    PARAPET,
     PLAYER_SEAT,
     ROOF,
     ROWS,
-    FLIGHT,
+    SKY_GAP,
     STAIR_WIDTH,
     TREADS,
     WELL,
@@ -519,13 +520,18 @@ def test_the_buildings_ends_are_open_over_parapets_that_follow_the_stairs(floor)
     for strip_x, stairs_x, way in ((7, left, "up"), (width - 7, right, "down")):
         walls = [w for w in plan.map.walls if w[0] <= strip_x < w[0] + w[2]]
         assert max(w[1] + w[3] for w in walls) == top  # as far as the stairs' back
-        # Along the hallway and the landing in front of the stairs (M1c-1:
-        # on the ground floor a planter, not a parapet).
-        level = 22 if floor == min(FLOORS) else high
-        for y in (bottom - 1, bottom - 80, top + depth, top + depth - 50):
+        # Along the hallway and the landing in front of the stairs (M1c-5:
+        # on the ground floor nothing, open to the grounds; the planter's
+        # end farthest out).
+        level = None if floor == min(FLOORS) else high
+        assert _top_at(plan, strip_x, bottom - 1) == (22 if floor == min(FLOORS) else high)
+        for y in (bottom - 80, top + depth, top + depth - 50):
             assert _top_at(plan, strip_x, y) == level
         assert _top_at(plan, strip_x, top + 30) == 90 + high  # the landing at the back
         profile = [_top_at(plan, strip_x, y) for y in range(top, bottom + 1)]
+        if floor == min(FLOORS):  # as far as the flight (the store room)
+            profile = profile[: profile.index(None)]
+            assert len(profile) > LANDING
         assert None not in profile  # no gap
         if way == "down" and floor == min(FLOORS):
             continue  # no flight down (the floor above's parapet is over the store room)
@@ -544,8 +550,6 @@ def test_the_buildings_ends_are_open_over_parapets_that_follow_the_stairs(floor)
             )
             assert over == pytest.approx(high, abs=1), step  # (treads are whole px)
         if way == "up":  # no step anywhere, from the hallway up to the landing
-            if floor == min(FLOORS):
-                profile = profile[: slopes[0].rect[1] + slopes[0].rect[3] - top]  # as far as the planter
             climbs = [a - b for a, b in zip(profile, profile[1:])]
             assert max(climbs) == pytest.approx(7.5 / 13.5) and min(climbs) >= 0
 
@@ -575,9 +579,9 @@ def test_the_ground_floor_has_a_store_room_with_a_small_blue_door_under_both_sta
         assert not any("store" in f.kind for f in (*floor_plan(floor).map.fixtures, *floor_plan(floor).map.scenery))
 
 
-def test_the_ground_floor_is_open_to_a_walkway_with_planters_round_it() -> None:
-    # M1c-1 (the user): no parapet on 1F; 3 m out brick planters, closing
-    # the walkway's and the hallway's ends too.
+def test_the_ground_floor_is_open_to_a_walkway_with_a_planter_along_it() -> None:
+    # M1c-1 (the user): no parapet on 1F; 3 m out a brick planter. M1c-5
+    # (the user): none across the walkway's and the hallway's ends.
     plan = floor_plan(min(FLOORS))
     upper = floor_plan(2)
     edge = upper.map.walkable_bounds[3] - PARAPET[0]  # the hallway's
@@ -585,12 +589,12 @@ def test_the_ground_floor_is_open_to_a_walkway_with_planters_round_it() -> None:
     assert not _fixtures(plan, "parapet") and len(_fixtures(upper, "parapet")) == 3
     (walkway,) = [f.rect for f in plan.map.scenery if f.kind == "walkway"]
     assert walkway == (0, edge, width, 3 * PX_PER_M)
-    front, left, right = [pygame.Rect(f.rect) for f in _fixtures(plan, "planter")]
+    (front,) = [pygame.Rect(f.rect) for f in _fixtures(plan, "planter")]
     assert front.top == edge + 3 * PX_PER_M and front.height == 1.5 * PX_PER_M and front.bottom == bottom
-    assert left.right == 14 and right.left == width - 14 and left.bottom == right.bottom == front.top
-    assert front.left == left.left and front.right == right.right
-    # Nothing in the way between the hallway's wall and the planters.
-    open_floor = pygame.Rect(14, edge - HALLWAY_WIDTH, width - 28, front.top - edge + HALLWAY_WIDTH)
+    assert front.left == 0 and front.right == width
+    # Nothing in the way between the hallway's wall and the planter, out to
+    # both ends.
+    open_floor = pygame.Rect(0, edge - HALLWAY_WIDTH, width, front.top - edge + HALLWAY_WIDTH)
     solid = (*plan.map.walls, *(f.rect for f in plan.map.fixtures))
     assert open_floor.collidelist([pygame.Rect(r) for r in solid]) == -1
     for floor in MAP_FLOORS[1:]:
@@ -614,9 +618,16 @@ def test_nobody_walks_out_at_the_buildings_ends(floor) -> None:
     data = floor_plan(floor).map
     _, _, width, bottom = data.walkable_bounds
     solid = [pygame.Rect(r) for r in (*data.walls, *(f.rect for f in data.fixtures))]
-    for x in (0, 13, width - 14, width - 1):
-        for y in range(bottom):
-            assert any(r.collidepoint(x, y) for r in solid), (x, y)
+    if floor == min(FLOORS):
+        # M1c-5: open to the grounds; the map's edge stops whoever walks out.
+        game_map, top = GameMap(data), bottom - PARAPET[0] - 2 * PX_PER_M
+        assert not game_map.blocks(pygame.Rect(0, top, 24, 24))
+        assert game_map.blocks(pygame.Rect(-1, top, 24, 24))
+        assert game_map.blocks(pygame.Rect(width - 23, top, 24, 24))
+    else:
+        for x in (0, 13, width - 14, width - 1):
+            for y in range(bottom):
+                assert any(r.collidepoint(x, y) for r in solid), (x, y)
     for x in range(0, width, 7):  # along the hallway's outside
         assert any(r.collidepoint(x, bottom - 1) for r in solid), x
 
@@ -633,7 +644,19 @@ def test_the_roof_has_only_the_stairs_and_the_sky() -> None:
     assert not any(s.kind.startswith("stair_up") for s in roof.map.steps)
     assert sum(1 for s in roof.map.steps if s.kind.startswith("stair_down")) == 2 * TREADS
     kinds = {f.kind for f in roof.map.fixtures}
-    assert {"stair_parapet", "roof_guard"} <= kinds
+    assert {"stair_parapet", "roof_guard", "roof_parapet"} <= kinds
+    # M1c-5 (the user): a parapet all round its edge, 1.3 m high, but over
+    # the flights at the building's ends (they have their own).
+    assert FP_FIXTURE_HEIGHTS["roof_parapet"] == (0, 1.3 * PX_PER_M)
+    solid = [pygame.Rect(f.rect) for f in roof.map.fixtures]
+    _, _, width, bottom = roof.map.walkable_bounds
+    (_, top, _, depth), _ = roof.stairwells
+    for x in range(0, width, 7):
+        for y in (3, bottom - 3):
+            assert any(r.collidepoint(x, y) for r in solid), (x, y)
+    for y in (*range(top), *range(top + depth - LANDING, bottom)):
+        for x in (3, width - 3):
+            assert any(r.collidepoint(x, y) for r in solid), (x, y)
     with pytest.raises(ValueError):
         floor_plan(ROOF + 1)
 

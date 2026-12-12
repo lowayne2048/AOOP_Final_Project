@@ -40,16 +40,16 @@ REPLACED = frozenset(
 # The doors by whose restroom it is, so one sees at once which one this is
 # (they change sides from floor to floor); the boards between them the same.
 DOORS: dict[str, Rgb] = {"mens": (150, 188, 218), "womens": (236, 172, 186)}
-BOARD, BOARD_EDGE = (238, 230, 210), (196, 202, 208)
+BOARD, BOARD_EDGE = (246, 238, 220), (206, 214, 218)
 STEEL, STEEL_DARK = (190, 196, 204), (120, 126, 136)
 CHINA, CHINA_INSIDE, WATER = (246, 248, 250), (228, 234, 238), (190, 214, 226)
-COUNTER: Rgb = (206, 198, 186)
-TILES: Rgb = (232, 226, 212)
-TILE_TRIM: Rgb = (132, 168, 176)
-FLOOR: Rgb = (150, 152, 154)
+COUNTER: Rgb = (222, 212, 194)
+TILES: Rgb = (244, 240, 230)
+TILE_TRIM: Rgb = (132, 186, 190)
+FLOOR: Rgb = (192, 200, 200)
 PAPER: Rgb = (252, 252, 250)
-MIRROR: Rgb = (192, 212, 222)
-CEILING_TILE, CEILING_BAR, GLOW = (226, 228, 228), (250, 250, 250), (255, 255, 248)
+MIRROR: Rgb = (196, 222, 232)
+CEILING_TILE, CEILING_BAR, GLOW = (250, 248, 242), (224, 222, 214), (255, 255, 248)
 SOAP: Rgb = (240, 196, 110)
 
 LOW, HIGH = FP_PARTITION_HEIGHTS  # the boards', 0.16 to 2.2 m
@@ -536,9 +536,9 @@ class Restroom(Glazed):
         columns, rows = int(width // CEILING_GRID), int(depth // CEILING_GRID)
         left, top = x + (width - columns * CEILING_GRID) / 2, y + (depth - rows * CEILING_GRID) / 2
         for column in range(columns + 1):
-            under(solid, left + column * CEILING_GRID - 0.5, y, 1, depth, HUNG - 0.3, CEILING_BAR)
+            under(solid, left + column * CEILING_GRID - 0.5, y, 1, depth, HUNG - 0.1, CEILING_BAR)
         for row in range(rows + 1):
-            under(solid, x, top + row * CEILING_GRID - 0.5, width, 1, HUNG - 0.3, CEILING_BAR)
+            under(solid, x, top + row * CEILING_GRID - 0.5, width, 1, HUNG - 0.1, CEILING_BAR)
         wide, deep = LAMP_TILES
         self.lamps = [(column, row) for row in range(1, rows - 1, 4) for column in (2, columns - 3)]
         for column, row in self.lamps:

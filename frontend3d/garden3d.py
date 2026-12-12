@@ -27,12 +27,12 @@ GRASS_PER_M2, FLOWERS_PER_M2 = 42, 13
 GRASS_HEIGHT = (0.16, 0.32)
 BLADE = 0.04  # half a blade's width at its foot
 
-LEAVES: tuple[Rgb, ...] = ((96, 150, 84), (108, 164, 92), (84, 138, 78))
-SHRUB: Rgb = (92, 152, 78)
-BUSH: Rgb = (86, 140, 82)
-GRASS: tuple[Rgb, ...] = ((74, 124, 66), (88, 140, 74), (64, 110, 62))
+LEAVES: tuple[Rgb, ...] = ((118, 178, 84), (136, 194, 96), (102, 164, 82))
+SHRUB: Rgb = (104, 170, 84)
+BUSH: Rgb = (110, 168, 88)
+GRASS: tuple[Rgb, ...] = ((92, 152, 70), (110, 170, 80), (80, 136, 66))
 FLOWERS: tuple[Rgb, ...] = ((244, 214, 72), (248, 226, 104), (246, 244, 236))
-BARK: Rgb = (136, 112, 90)
+BARK: Rgb = (156, 124, 94)
 BOARD, BOARD_FRAME, BOARD_FOOT = (238, 238, 234), (150, 156, 164), (150, 156, 164)
 PAPERS: tuple[Rgb, ...] = ((250, 250, 246), (246, 226, 150), (190, 216, 236), (240, 190, 180))
 

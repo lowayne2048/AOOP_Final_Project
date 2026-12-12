@@ -345,7 +345,7 @@ def test_the_hallways_ends_are_open_to_the_sky_over_the_parapet(building) -> Non
     for floor in FLOORS:
         base = floor_height(floor)
         for x, way in ((300, -1), (plan.map.walkable_bounds[2] - 300, 1)):
-            low = ((60, None), (15, "planter")) if floor == min(FLOORS) else ((60, "parapet"),)  # M1c-1
+            low = ((60, None), (15, None)) if floor == min(FLOORS) else ((60, "parapet"),)  # M1c-5
             for height, met in ((80, None), (160 - 2, None), *low):
                 seen = _seen(building, (x, HALLWAY, base + height), (way, 0, 0))
                 assert (seen and seen[0]) == met, (floor, x, height, seen)

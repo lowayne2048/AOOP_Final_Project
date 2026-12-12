@@ -77,11 +77,11 @@ def test_the_womens_and_the_mens_signs_differ(hallway) -> None:
         (sign,) = [thing for thing in plan.hallway if thing.kind == kind]
         x, _, width, _ = sign.rect
         mine = [row[2] for p, row in zip(_on_map(hallway.plates), hallway.plates.rows) if x - 1 <= p[0] <= x + width + 1]
-        assert set(mine) == {color, hallway3d.WHITE}
+        assert set(mine) == {color, hallway3d.PLATE}  # M1c-5: on white
         for side in (-1, 1):  # the figure on both
             middle = x + width / 2
             assert [p for p, row in zip(_on_map(hallway.plates), hallway.plates.rows)
-                    if row[2] == hallway3d.WHITE and 1 < (p[0] - middle) * side < 2]
+                    if row[2] == color and 1 < (p[0] - middle) * side < 2]
 
 
 def test_the_lamps_are_on_the_ceiling_and_cast_no_shadow(hallway) -> None:
