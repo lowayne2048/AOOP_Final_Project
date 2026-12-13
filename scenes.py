@@ -19,6 +19,7 @@ from layout_prototypes import WALK_SPEED as LAYOUT_WALK_SPEED
 from layout_prototypes import SPEED_SCALE as LAYOUT_SPEED_SCALE
 from layout_prototypes import LayoutPrototype
 from floor_plan import FLIGHT, MAP_FLOORS, STAIR_WALL, TREAD, FloorPlan, floor_plan
+from floor_traffic import FloorTraffic
 from hud import (
     GameOverAction,
     GameOverPanel,
@@ -131,8 +132,8 @@ class SceneManager:
     ) -> None:
         self.renderer = renderer
         # M1b: a whole floor of the big map to play on instead of the
-        # hallway and restrooms (no NPCs on it yet); the player starts at
-        # their desk.
+        # hallway and restrooms (M4: with NPCs of its own); the player
+        # starts at their desk.
         self.floor_plan = floor_plan
         self.debug_stalls = debug_stalls
         # R1d-1: a candidate layout standing in for the player's men's
@@ -153,6 +154,9 @@ class SceneManager:
         self.traffic: dict[str, RestroomTraffic] = {}
         # Collision maps of restrooms not on screen, to settle their doors.
         self._restroom_game_maps: dict[str, GameMap] = {}
+        # M4-1: on the big map, the floor each hallway and restroom is on
+        # (one map, where everyone is in everyone's way).
+        self._spaces: dict[str, str] = {}
         self.hud = UrgencyHUD()
         self.pause_menu = PauseMenu()
         self.game_over_panel = GameOverPanel()
@@ -418,6 +422,7 @@ class SceneManager:
         self.stall_managers.clear()
         self.traffic.clear()
         self._restroom_game_maps.clear()
+        self._spaces.clear()
         self.character_session.attempts_started += 1
         self.attempt = Attempt(self.character_session.attempts_started)
         self.urgency = UrgencySystem()
@@ -440,7 +445,7 @@ class SceneManager:
         self._bumping = set()
         self._bump_cooldowns = {}
         self.player_still_s = 0.0
-        if self.npc_traffic:
+        if self.npc_traffic and self.floor_plan is None:
             self._start_npc_traffic(
                 populate=self.scenario is None or self.scenario.background
             )
@@ -456,6 +461,8 @@ class SceneManager:
             self.enter_restroom_directly(self.layout.room_id)
         if self.floor_plan is not None:
             self._start_at_desk(self.floor_plan)
+            if self.npc_traffic:
+                self._start_floor_traffic()
 
     def _start_at_desk(self, plan: FloorPlan) -> None:
         """M1b: at the player's desk on a floor of the big map, facing the
@@ -523,6 +530,7 @@ class SceneManager:
         self.stall_managers.clear()
         self.traffic.clear()
         self._restroom_game_maps.clear()
+        self._spaces.clear()
         self.character_session = None
         self.attempt = None
         self.failure_reason = None
@@ -700,6 +708,49 @@ class SceneManager:
             traffic.populate_initial()
         self.traffic[stall_manager.restroom_id] = traffic
 
+    def _start_floor_traffic(self) -> None:
+        """M4-1: the NPCs of every restroom of the big map, each floor one
+        place (the home floor first, as _start_npc_traffic)."""
+        scene = self.current_scene
+        assert isinstance(scene, FloorScene)
+        for floor in (HOME_FLOOR, *(floor for floor in FLOORS if floor != HOME_FLOOR)):
+            plan = scene.plans[floor]
+            stalls = scene.maps[floor].stall_manager
+            assert stalls is not None
+            self.stall_managers[plan.location_id] = stalls
+            self._restroom_game_maps[plan.location_id] = scene.maps[floor]
+            self._spaces[hallway_id(floor)] = plan.location_id
+            rooms = {room.room_id: room for room in plan.npc_restrooms}
+            for kind in RESTROOM_KINDS:
+                room = rooms[restroom_id(kind, floor)]
+                part = stalls.only(room.room_id, room.map.gender)
+                traffic = FloorTraffic(
+                    room,
+                    part,
+                    Random(self.rng.randrange(2**32)),
+                    traffic_settings(room.room_id),
+                    bodies=LAYOUT_BODIES,
+                    speed_scale=LAYOUT_SPEED_SCALE,
+                )
+                traffic.populate_initial()
+                self.traffic[room.room_id] = traffic
+                self._restroom_game_maps[room.room_id] = GameMap(room.map, part)
+                self._spaces[room.room_id] = plan.location_id
+
+    def space_of(self, location: str | None) -> str | None:
+        """M4-1: the place ``location`` is part of: its floor on the big
+        map, otherwise itself."""
+        return self._spaces.get(location, location)  # type: ignore[arg-type]
+
+    def traffic_at(self, location: str | None) -> list[RestroomTraffic]:
+        """M4-1: the traffic of every restroom at ``location``: the one it
+        is, or both on a floor of the big map."""
+        return [
+            traffic
+            for restroom, traffic in self.traffic.items()
+            if location in (restroom, self.space_of(restroom))
+        ]
+
     def _update_restrooms(self, dt: float) -> None:
         """Keep every restroom running, including the ones not on screen."""
         if dt <= 0:
@@ -717,7 +768,7 @@ class SceneManager:
                 update_stall_doors(game_map, dt, self.npc_door_context(restroom_id))
         bodies = self.bodies()
         for restroom_id, traffic in self.traffic.items():
-            player_here = shown is not None and shown.restroom_id == restroom_id
+            player_here = shown is not None and shown.restroom_id == self.space_of(restroom_id)
             traffic.update_player(
                 self.player.rect.center
                 if player_here and self.player is not None
@@ -735,21 +786,27 @@ class SceneManager:
         restroom_id: str,
     ) -> tuple[list[pygame.Rect], set[Stall]]:
         """NPC bodies in a restroom, and the stall doors NPCs hold open."""
-        traffic = self.traffic.get(restroom_id)
-        if traffic is None:
-            return [], set()
-        return traffic.restroom_rects(), traffic.doors_held_open()
+        rects: list[pygame.Rect] = []
+        held: set[Stall] = set()
+        for traffic in self.traffic_at(restroom_id):
+            rects += traffic.restroom_rects()
+            held |= traffic.doors_held_open()
+        return rects, held
 
     def take_player_notices(self, restroom_id: str) -> list[str]:
         """Things NPCs did to the player in a restroom since last asked."""
-        traffic = self.traffic.get(restroom_id)
-        return [] if traffic is None else traffic.take_player_notices()
+        return [
+            notice
+            for traffic in self.traffic_at(restroom_id)
+            for notice in traffic.take_player_notices()
+        ]
 
     def all_npcs(self) -> list[NPC]:
         return [npc for traffic in self.traffic.values() for npc in traffic.npcs]
 
     def npcs_at(self, location: str) -> list[NPC]:
-        return [npc for npc in self.all_npcs() if npc.location == location]
+        place = self.space_of(location)
+        return [npc for npc in self.all_npcs() if self.space_of(npc.location) == place]
 
     def npc_rects(self, location: str) -> list[pygame.Rect]:
         """Bodies of every NPC at ``location`` (the player cannot walk
@@ -810,6 +867,9 @@ class SceneManager:
             maps[hallway.location] = hallway.game_map
         for restroom_id in self.traffic:
             maps[restroom_id] = self._restroom_game_map(restroom_id)
+        for part, whole in self._spaces.items():
+            if part not in self.traffic:  # M4-1: the hallways of the big map
+                maps[part] = self._restroom_game_map(whole)
         return Bodies(
             walkers.keys(),
             self.player_location(),
@@ -817,6 +877,7 @@ class SceneManager:
             walkers.get,
             maps,
             player_still_s=self.player_still_s,
+            spaces=self._spaces,
         )
 
     def _restroom_game_map(self, restroom_id: str) -> GameMap:
@@ -831,10 +892,12 @@ class SceneManager:
         return game_map
 
     def visible_npcs(self, location: str) -> list[NPC]:
+        places = [location, *(part for part, whole in self._spaces.items() if whole == location)]
         return [
             npc
             for traffic in self.traffic.values()
-            for npc in traffic.visible_npcs(location)
+            for place in places
+            for npc in traffic.visible_npcs(place)
         ]
 
     @staticmethod
@@ -1226,8 +1289,8 @@ class RestroomScene:
 
     def render(self, surface: pygame.Surface) -> None:
         self.renderer.draw(self.surface, self.game_map)
-        traffic = self.manager.traffic.get(self.stall_manager.restroom_id)
-        if traffic is not None:
+        traffics = self.traffics()
+        for traffic in traffics:
             # R1d-3c-2d: where the player may line up, on the floor.
             for spot in traffic.player_spots():
                 self.renderer.draw_player_spot(self.surface, spot, PLAYER_SPOT_RADIUS)
@@ -1236,14 +1299,14 @@ class RestroomScene:
         if (
             own_stall is not None
             and own_stall.occupant is not None
-            and own_stall.occupant.location == self.stall_manager.restroom_id
+            and self.is_here(own_stall.occupant)
             and own_stall.occupant not in npcs
         ):
             # Whoever shares the player's stall is always in plain sight.
             npcs.append(own_stall.occupant)
         for npc in npcs:
             self.renderer.draw_npc(self.surface, npc.rect, npc.gender)
-        if traffic is None and self.manager.is_layout_room(self.stall_manager.restroom_id):
+        if not traffics and self.manager.is_layout_room(self.stall_manager.restroom_id):
             # Prototypes without NPCs: where their lines would stand.
             self._draw_layout_spots()
         self.player.draw(self.surface)
@@ -1330,6 +1393,15 @@ class RestroomScene:
         """The stall the player is standing inside, if any."""
         return self.stall_manager.stall_containing(self.player.rect.center)
 
+    def traffics(self) -> list[RestroomTraffic]:
+        """The NPC traffic of this restroom (M4-1: of every restroom on
+        this floor of the big map); none without NPCs."""
+        return self.manager.traffic_at(self.stall_manager.restroom_id)
+
+    def is_here(self, npc: NPC) -> bool:
+        """Whether ``npc`` is in this scene."""
+        return self.manager.space_of(npc.location) == self.stall_manager.restroom_id
+
     def is_reserved_by_player(self, stall: Stall) -> bool:
         """Whether no NPC may take this stall because of the player.
 
@@ -1337,18 +1409,20 @@ class RestroomScene:
         or stand at the door of with nobody lined up ahead.
         """
         center = self.player.rect.center
-        traffic = self.manager.traffic.get(self.stall_manager.restroom_id)
+        traffic = next(
+            (traffic for traffic in self.traffics() if traffic.restroom_id == stall.restroom_id), None
+        )
         if traffic is None:
             return stall.is_inside(center) or stall.is_near_interaction_point(center)
         return traffic.player_reserves(stall, center)
 
     def queue_place(self) -> int | None:
         """The player's place in a stall line (1 = next), if in one."""
-        traffic = self.manager.traffic.get(self.stall_manager.restroom_id)
-        if traffic is None:
-            return None
-        place = traffic.player_place()
-        return None if place is None else place[1] + 1
+        for traffic in self.traffics():
+            place = traffic.player_place()
+            if place is not None:
+                return place[1] + 1
+        return None
 
     USE_FAILURE_MESSAGES = {
         ResultCode.STALL_UNAVAILABLE: "This stall can't be used now.",
@@ -1394,7 +1468,8 @@ class FloorScene(RestroomScene):
     classrooms, the hallway, both restrooms and the stairwells, walked in
     first person with no scene change. Stalls work as in a restroom (both
     restrooms' at once: one stall manager for the floor). ``render`` is the
-    map from above, following the player (frontend3d draws what they see). No NPCs yet.
+    map from above, following the player (frontend3d draws what they see).
+    M4-1: every floor's restrooms have NPCs (floor_traffic).
 
     M2a: every floor, one at a time: the stairs are walked (map_data.Step),
     the player as high as the step they stand on (``elevation``, px over

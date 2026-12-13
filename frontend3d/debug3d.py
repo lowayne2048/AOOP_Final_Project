@@ -70,7 +70,7 @@ def people_of(manager) -> list[Person]:
     for traffic in manager.traffic.values() if location is not None else ():
         for trip in traffic.trips:
             npc, walker = trip.npc, trip.walker
-            if npc.location != location:
+            if manager.space_of(npc.location) != location:
                 continue
             number = npc.npc_id.rsplit("-", 1)[-1]
             label, blocker, place = f"{number} {PHASES[trip.phase]}", walker.blocked_by, None
@@ -258,13 +258,11 @@ class DebugView(Layer):
         def box(segs, color, x, y, width, height) -> None:
             line(segs, color, ((x, y), (x + width, y), (x + width, y + height), (x, y + height), (x, y)))
 
-        data = getattr(getattr(manager.current_scene, "game_map", None), "data", None)
-        ways = getattr(data, "npc_layout", None)
-        traffic = manager.traffic.get(manager.player_location())
-        if ways is not None:
-            for points in ways.polylines():
+        for traffic in manager.traffic_at(manager.player_location()):
+            if getattr(traffic.ways, "polylines", None) is None:
+                continue
+            for points in traffic.ways.polylines():
                 line(thin, LANE, points)
-        if ways is not None and traffic is not None:
             space = getattr(traffic, "queue_space", None)
             for rect in space.rects() if space is not None else ():
                 box(thin, SPACE, *rect)

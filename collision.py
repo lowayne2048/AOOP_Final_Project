@@ -57,7 +57,13 @@ class Bodies:
         walker_of: Callable[[NPC], NPCWalker | None] | None = None,
         maps: Mapping[str, GameMap] | None = None,
         player_still_s: float = math.inf,
+        spaces: Mapping[str, str] | None = None,
     ) -> None:
+        """M4-1, ``spaces``: locations that are parts of one and the same
+        place (a floor of the big map: its hallway and restrooms), each
+        with that place's name; people at any of them are in each other's
+        way. Any other location is a place of its own."""
+        self._spaces = dict(spaces or {})
         self._npcs = list(npcs)
         self._player_location = player_location
         self._player_rect = player_rect
@@ -66,6 +72,9 @@ class Bodies:
         # 07B-3a.2: how long the player has stood where they are (as long as
         # anyone can tell when nobody says).
         self._player_still_s = player_still_s
+
+    def _place(self, location: str | None) -> str | None:
+        return self._spaces.get(location, location)  # type: ignore[arg-type]
 
     def include(self, npc: NPC) -> None:
         if npc not in self._npcs:
@@ -94,7 +103,7 @@ class Bodies:
     def player_rect_at(self, location: str | None) -> pygame.Rect | None:
         if (
             location is None
-            or location != self._player_location
+            or self._place(location) != self._place(self._player_location)
             or self._player_rect is None
         ):
             return None
@@ -121,8 +130,9 @@ class Bodies:
             return None
         reach = max(rect.width, rect.height) + 2
         x, y = rect.center
+        place = self._place(mover.location)
         for other in self._npcs:
-            if other is mover or other.location != mover.location:
+            if other is mover or self._place(other.location) != place:
                 continue
             # Cheap distance check first: most NPCs are nowhere near.
             if abs(other.position.x - x) > reach or abs(other.position.y - y) > reach:
@@ -155,8 +165,9 @@ class Bodies:
         player = self.player_rect_at(mover.location)
         if player is not None:
             candidates.append((PLAYER, pygame.Vector2(player.center), player))
+        place = self._place(mover.location)
         for other in self._npcs:
-            if other is mover or other.location != mover.location:
+            if other is mover or self._place(other.location) != place:
                 continue
             candidates.append((other, pygame.Vector2(other.position), other.rect))
         for who, centre, other_rect in candidates:
@@ -180,7 +191,8 @@ class Bodies:
 
     def npcs_at(self, location: str | None) -> list[NPC]:
         """Every NPC at ``location`` (R1d-3c)."""
-        return [npc for npc in self._npcs if npc.location == location]
+        place = self._place(location)
+        return [npc for npc in self._npcs if self._place(npc.location) == place]
 
     def blocked_by_map(self, location: str | None, rect: pygame.Rect) -> bool:
         game_map = self._maps.get(location) if location is not None else None
@@ -199,10 +211,11 @@ class Bodies:
         player = self.player_rect_at(location)
         if ignore is PLAYER:
             player = None
+        place = self._place(location)
         others = [
             other.rect
             for other in self._npcs
-            if other is not mover and other is not ignore and other.location == location
+            if other is not mover and other is not ignore and self._place(other.location) == place
         ]
         if player is not None:
             others.append(player)
@@ -227,9 +240,10 @@ class Bodies:
 
     def overlaps_npc(self, mover: NPC) -> bool:
         rect = mover.rect
+        place = self._place(mover.location)
         return any(
             other is not mover
-            and other.location == mover.location
+            and self._place(other.location) == place
             and rect.colliderect(other.rect)
             for other in self._npcs
         )
@@ -240,8 +254,9 @@ class Bodies:
         player = self.player_rect_at(location)
         if player is not None and rect.colliderect(player):
             return False
+        place = self._place(location)
         return not any(
-            other.location == location and rect.colliderect(other.rect)
+            self._place(other.location) == place and rect.colliderect(other.rect)
             for other in self._npcs
         )
 
@@ -258,9 +273,10 @@ class Bodies:
         player = self.player_rect_at(location)
         if player is not None and rect.colliderect(player):
             return True
+        place = self._place(location)
         return any(
             other is not exclude
-            and other.location == location
+            and self._place(other.location) == place
             and rect.colliderect(other.rect)
             and self.velocity_of(other).length_squared() < 1
             for other in self._npcs

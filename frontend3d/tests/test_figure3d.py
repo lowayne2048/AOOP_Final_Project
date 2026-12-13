@@ -190,7 +190,7 @@ def _view(npcs):
 
     traffic = SimpleNamespace(trips=[SimpleNamespace(npc=npc, walker=None) for npc in npcs])
     view = View3D(NodePath("render"), NodePath("camera"), SimpleNamespace(traffic={"mens": traffic}))
-    scene = SimpleNamespace(stall_manager=SimpleNamespace(restroom_id="mens"))
+    scene = SimpleNamespace(stall_manager=SimpleNamespace(restroom_id="mens"), traffics=lambda: [traffic])
     inside: list = []
     view.shown_npcs = lambda scene: list(inside)
     return view, scene, traffic, inside

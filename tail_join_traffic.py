@@ -549,16 +549,16 @@ class TailJoinTraffic(RestroomTraffic):
         if abs(row.across(here) - across) <= 1:
             return [] if last is None else [last]
         if abs(ways.out_lane.offset(here)) <= 1 and not ways.among_the_lines(here):
-            column = ways.out_lane.level_with(row.point(row.along(here), across))
-            return self._from_here(here, [column] if last is None else [column, last])
+            column = ways.up_to(row.point(row.along(here), across), ways.out_lane)
+            return self._from_here(here, [*column] if last is None else [*column, last])
         route: list[Point] = []
         point = here
         if ways.among_the_lines(here):
             gap = self._gap_near(here)
-            route += [gap.level_with(here), gap.start]
-            point = gap.start
+            route += [gap.level_with(here), *ways.down(gap)]
+            point = route[-1]
         route.append(ways.in_lane.level_with(point))
-        route.append(ways.in_lane.level_with(row.point(row.along(point), across)))
+        route += ways.up_to(row.point(row.along(point), across), ways.in_lane)
         if last is not None:
             route.append(last)
         return self._from_here(here, route)
@@ -571,7 +571,7 @@ class TailJoinTraffic(RestroomTraffic):
         route: list[Point] = []
         if ways.among_the_lines(here):
             gap = self._gap_near(here)
-            route += [gap.level_with(here), gap.start]
+            route += [gap.level_with(here), *ways.down(gap)]
         elif abs(ways.out_lane.offset(here)) > 1:
             route.append(ways.out_lane.level_with(here))
         route += [ways.out_lane.start, ways.exit]

@@ -275,6 +275,37 @@ class RestroomLayout:
 
 
 @dataclass(frozen=True)
+class BehindTheWall:
+    """M4-1: the ways to and from lines that stand behind the wall inside
+    the entrance (the women's restroom of the big map: its washbasins are
+    against that wall, facing the first stalls), so that nobody can walk
+    straight up to them from ``in_lane``.
+
+    Both lanes run from beside the end of the wall (their ``start``) in
+    behind it, between the tails of those lines and the washbasins:
+    ``in_lane`` nearer the tails, ``out_lane`` nearer the basins. The way
+    out meets the lines' gaps and comes round the end of the wall nearer to
+    it than the way in does. A column further in than ``limit`` is behind
+    the wall.
+    """
+
+    in_lane: Lane
+    out_lane: Lane
+    limit: Point
+
+    def hides(self, point: Point) -> bool:
+        """Whether the column of the room ``point`` is in is behind the wall."""
+        return self.in_lane.depth(point) > self.in_lane.depth(self.limit)
+
+    def translated(self, dx: float, dy: float) -> BehindTheWall:
+        return BehindTheWall(
+            self.in_lane.translated(dx, dy),
+            self.out_lane.translated(dx, dy),
+            _moved(self.limit, dx, dy),
+        )
+
+
+@dataclass(frozen=True)
 class TailJoinLayout:
     """The ways NPCs take through a restroom whose lines are joined from
     their tails (R1d-3b, V5; the user's flow sketch
@@ -287,7 +318,9 @@ class TailJoinLayout:
     the stall door. Leaving a stall they go down its ``exit_gaps`` lane
     (beside its own line, between it and the next) to ``out_lane`` and
     along it to its start, then out at ``exit``. Each gap runs from where
-    it meets ``out_lane`` (its start) in among the lines.
+    it meets ``out_lane`` (its start) in among the lines. M4-1: lines
+    behind the wall are reached and left by the lanes of ``behind``: their
+    gaps start at its ``out_lane`` instead.
     """
 
     entry: Point
@@ -296,6 +329,7 @@ class TailJoinLayout:
     in_lane: Lane
     out_lane: Lane
     exit_gaps: tuple[tuple[str, Lane], ...]
+    behind: BehindTheWall | None = None
 
     def __post_init__(self) -> None:
         if not self.way_in:
@@ -319,8 +353,27 @@ class TailJoinLayout:
     def among_the_lines(self, point: Point) -> bool:
         """Whether ``point`` is in among the lines (beyond ``out_lane``,
         towards the stall doors), as measured along the gaps."""
-        gap = self.exit_gaps[0][1]
-        return gap.depth(point) > gap.depth(gap.start) + 1
+        first = self.exit_gaps[0][1]
+        foot = min(first.depth(gap.start) for _, gap in self.exit_gaps)
+        return first.depth(point) > foot + 1
+
+    def up_to(self, column: Point, lane: Lane) -> tuple[Point, ...]:
+        """From ``lane`` (``in_lane`` or ``out_lane``) up to the foot of
+        the column of the room ``column`` is in: where to leave the lane,
+        and (M4-1) behind the wall, round its end and along in there."""
+        behind = self.behind
+        if behind is None or not behind.hides(column):
+            return (lane.level_with(column),)
+        start = behind.in_lane.start
+        return (lane.level_with(start), start, behind.in_lane.level_with(column))
+
+    def down(self, gap: Lane) -> tuple[Point, ...]:
+        """From in among the lines down ``gap`` to ``out_lane``."""
+        behind = self.behind
+        if behind is None or abs(behind.out_lane.offset(gap.start)) > 1:
+            return (gap.start,)
+        start = behind.out_lane.start
+        return (gap.start, start, self.out_lane.level_with(start))
 
     def polylines(self) -> tuple[tuple[Point, ...], ...]:
         """The ways, as lines to draw (the debug overlay)."""
@@ -328,7 +381,12 @@ class TailJoinLayout:
             (self.entry, *self.way_in),
             (self.in_lane.start, self.in_lane.end),
             (self.out_lane.end, self.out_lane.start, self.exit),
-            *((gap.end, gap.start) for _, gap in self.exit_gaps),
+            *((gap.end, *self.down(gap)) for _, gap in self.exit_gaps),
+            *(
+                ()
+                if self.behind is None
+                else (self.up_to(self.behind.in_lane.end, self.in_lane),)
+            ),
         )
 
     def translated(self, dx: float, dy: float) -> TailJoinLayout:
@@ -339,6 +397,7 @@ class TailJoinLayout:
             in_lane=self.in_lane.translated(dx, dy),
             out_lane=self.out_lane.translated(dx, dy),
             exit_gaps=tuple((owner, gap.translated(dx, dy)) for owner, gap in self.exit_gaps),
+            behind=None if self.behind is None else self.behind.translated(dx, dy),
         )
 
 

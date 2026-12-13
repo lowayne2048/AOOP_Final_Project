@@ -244,6 +244,11 @@ class RestroomTraffic:
         return self._stall_manager.restroom_id
 
     @property
+    def ways(self) -> NpcLayout:
+        """The ways NPCs take through this restroom."""
+        return self._ways
+
+    @property
     def hallway(self) -> str:
         """The hallway this restroom's NPCs walk."""
         return self._hallway

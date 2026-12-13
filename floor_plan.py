@@ -24,7 +24,8 @@ from dataclasses import dataclass, field
 from math import ceil, cos, floor as round_down, radians, sin
 from random import Random
 
-from layout_prototypes import PX_PER_M, V5_HEIGHT, WALL_THICKNESS, v5_room
+from gender import Gender
+from layout_prototypes import PX_PER_M, V5_HEIGHT, WALL_THICKNESS, v5_room, v5_ways
 from map_data import (
     FLOORS,
     FP_FIXTURE_HEIGHTS,
@@ -39,11 +40,15 @@ from map_data import (
     floor_label,
     restroom_id,
 )
+from restroom_layout import TailJoinLayout
 
 WALL = WALL_THICKNESS  # 0.28 m
 # The rooms along the hallway are this deep inside (9 m).
 ROOM_DEPTH = 9 * PX_PER_M
 HALLWAY_WIDTH = 3 * PX_PER_M
+# M4-1: how far from the hallway's wall NPCs on their way into a restroom (or
+# just out of it) stand in front of its entrance.
+OUTSIDE_STEP = 40
 PARAPET = (10, 65)  # 0.2 m thick, 1.3 m high (map_data FP heights)
 CEILING = round(3.2 * PX_PER_M)
 
@@ -174,6 +179,19 @@ class DoorLeaf:
 
 
 @dataclass(frozen=True)
+class FloorRestroom:
+    """M4-1: one restroom of a floor, for the NPCs who use it: what is in it
+    (``map``: only its own walls, fixtures and stalls, where they are on
+    the floor, with its ways in ``npc_layout``), and where in the hallway
+    people stand about to go in and just out of it."""
+
+    room_id: str
+    map: MapData
+    outside_in: Point
+    outside_out: Point
+
+
+@dataclass(frozen=True)
 class FloorPlan:
     """One floor: its map and where things are on it."""
 
@@ -194,6 +212,8 @@ class FloorPlan:
     door_leaves: tuple[DoorLeaf, ...] = ()
     # M1c-3: what hangs in the hallway (only seen: frontend3d.hallway3d).
     hallway: tuple[Fixture, ...] = ()
+    # M4-1: the same restrooms as ``restrooms``, for their NPCs.
+    npc_restrooms: tuple[FloorRestroom, ...] = ()
 
     @property
     def location_id(self) -> str:
@@ -266,6 +286,15 @@ def _roof() -> FloorPlan:
     return FloorPlan(ROOF, data, (), (), (), below.stairwells)
 
 
+def _overlap(rect: RectData, other: RectData) -> bool:
+    return (
+        rect[0] < other[0] + other[2]
+        and other[0] < rect[0] + rect[2]
+        and rect[1] < other[1] + other[3]
+        and other[1] < rect[1] + rect[3]
+    )
+
+
 def _round(middle: float, y: int, width: int, depth: int) -> RectData:
     """``width`` px round ``middle``, from ``y`` down."""
     return (round(middle - width / 2), y, width, depth)
@@ -280,6 +309,7 @@ class _Floor:
         self.restroom_gaps: list[tuple[int, int]] = []  # in the hallway wall (x, width)
         self.partitions: list[RectData] = []
         self.stalls: list = []
+        self.npc_ways: list[tuple[str, bool, TailJoinLayout]] = []
         # Gaps in the hallway wall (x, width).
         self.openings: list[tuple[int, int]] = []
         # M1b.1: gaps in the outer (top) wall: windows (x, width).
@@ -360,7 +390,33 @@ class _Floor:
             self.floor, data, tuple(classrooms), tuple(seats), tuple(restrooms), tuple(stairwells), garden,
             tuple(leaves),
             self.hallway(classrooms, (left_kind, right_kind), (*stairwells, *restrooms)),
+            tuple(self.npc_restroom(data, area, *ways) for area, ways in zip(restrooms, self.npc_ways)),
         )
+
+    def npc_restroom(self, data: MapData, area: RectData, room_id: str, women: bool, ways: TailJoinLayout) -> FloorRestroom:
+        """M4-1: the part of the floor's map its NPCs walk in."""
+        x, y, width, height = area
+        near = (x - WALL, y - WALL, width + 2 * WALL, height + 2 * WALL)
+
+        def part(rects):
+            return tuple(rect for rect in rects if _overlap(rect, near))
+
+        room = MapData(
+            name="",
+            background=data.background,
+            # With the doorway (the hallway starts at its outer side).
+            walkable_bounds=(x, y, width, height + WALL),
+            walls=part(data.walls),
+            fixtures=tuple(thing for thing in data.fixtures if _overlap(thing.rect, near)),
+            doors=(),
+            spawn=(0, 0),
+            stalls=tuple(stall for stall in data.stalls if stall.restroom_id == room_id),
+            partitions=part(data.partitions),
+            gender=Gender.FEMALE if women else Gender.MALE,
+            npc_layout=ways,
+        )
+        outside_y = self.hallway_top + OUTSIDE_STEP
+        return FloorRestroom(room_id, room, (ways.entry[0], outside_y), (ways.exit[0], outside_y))
 
     def hallway(self, classrooms, kinds: tuple[str, str], ends: tuple[RectData, ...]) -> tuple[Fixture, ...]:
         """M1c-3: the classes' signs on the wall between the front door and
@@ -429,7 +485,7 @@ class _Floor:
         """V5 against the hallway wall, its inside top-left at ``x``
         (M1b.1: as deep as the row; any of the row above it is solid)."""
         top = self.bottom - V5_HEIGHT
-        room, _ = v5_room(
+        room, screen_end = v5_room(
             origin=(x, top),
             mirrored=mirrored,
             room_id=restroom_id(kind, self.floor),
@@ -450,6 +506,8 @@ class _Floor:
         gap = room.entrance_rect()
         self.openings.append((gap[0], gap[2]))
         self.restroom_gaps.append((gap[0], gap[2]))
+        women = kind == "womens"
+        self.npc_ways.append((restroom_id(kind, self.floor), women, v5_ways(room, screen_end, women=women)))
         return (x, top, room.width, room.height)
 
     def classroom(self, x: int) -> tuple[RectData, tuple[Point, ...]]:

@@ -241,7 +241,10 @@ def test_the_overlay_changes_nothing_in_the_game_and_works_on_the_big_map() -> N
     assert replay.state(frontend.manager) == before
     big = _frontend("male")
     _show(big, tools, *parts)
-    assert people_of(big.manager) == [] and _texts(parts[0].on_map) == []
+    # M4-1: the people of both restrooms of the floor (and of no other).
+    here = {npc for room in ("mens", "womens") for npc in big.manager.traffic[room].npcs}
+    assert here and {person.npc for person in people_of(big.manager)} == here
+    assert len(_texts(parts[0].on_map)) == len(here)
     big.manager.change_character()  # no one is being played
     _show(big, tools, *parts)
     assert any("位置 無" in line for line in _texts(parts[0].panel))

@@ -59,6 +59,17 @@ class StallManager:
             raise ValueError("A restroom map must contain stalls for exactly one restroom")
         return cls(restroom_ids.pop(), map_data.stalls, gender=map_data.gender)
 
+    def only(self, restroom_id: str, gender: Gender | None) -> StallManager:
+        """M4-1: the stalls of one of the restrooms on this floor (the very
+        same stalls), for that restroom's NPCs."""
+        part = StallManager(restroom_id, (), gender=gender)
+        part._stalls.update(
+            (stall_id, stall)
+            for stall_id, stall in self._stalls.items()
+            if stall.restroom_id == restroom_id
+        )
+        return part
+
     def get_stall(self, stall_id: str) -> Stall:
         try:
             return self._stalls[stall_id]

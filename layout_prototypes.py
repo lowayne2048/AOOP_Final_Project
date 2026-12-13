@@ -34,7 +34,7 @@ tank, as is usual in Taiwan).
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from gender import Gender
@@ -51,7 +51,7 @@ from map_data import (
     hallway_id,
     restroom_id,
 )
-from restroom_layout import Lane, QueueLine, TailJoinLayout, queue_line_for
+from restroom_layout import BehindTheWall, Lane, QueueLine, TailJoinLayout, queue_line_for
 
 PX_PER_M = 50
 
@@ -151,6 +151,9 @@ SINK_CLEARANCE = 10
 WOMEN_SINK_BASINS = 4
 WOMEN_BASIN_PITCH = 37
 WOMEN_SCREEN_LENGTH = 160
+# M4-1: how far the NPCs' ways behind the women's screen wall keep from the
+# tails of the lines on one side and the washbasins on the other.
+BEHIND_CLEARANCE = 18
 FAUCET = 6
 WINDOW_WIDTH = 32         # 0.64 x 0.48 m, 4:3 across (heights in map_data)
 WINDOW_DEPTH = 3          # stands just off the wall, so it is seen on it
@@ -673,6 +676,10 @@ def v5_room(
     )
     screen_top = height - SCREEN_GAP - SCREEN_THICKNESS
     screen_end = WOMEN_SCREEN_LENGTH if women else bank + STALL_PITCH // 2 - PLAYER_SIZE // 2
+    if mirrored and not women:
+        # M4-1: a man's body is an odd 25 px wide and reaches 1 px further
+        # on its right: clear of the wall up the first line this way too.
+        screen_end -= 1
     room.fixtures.append(
         Fixture("screen_wall", room.rect(0, screen_top, screen_end, SCREEN_THICKNESS), "Screen wall")
     )
@@ -686,6 +693,9 @@ def v5_room(
             pitch=WOMEN_BASIN_PITCH,
         )
         assert WOMEN_SINK_BASINS * WOMEN_BASIN_PITCH + 4 <= screen_end
+        # M4-1: no room between the last line and the side wall to walk up
+        # beside it (someone cutting in): up its other side.
+        room.stalls[:] = [_beside_within(config, room) for config in room.stalls]
     else:
         room.sink("west", height - SCREEN_GAP)
         accessible = screen_top - 4 - RAIL[0] - 10 - ACCESSIBLE_URINAL[0] // 2
@@ -694,24 +704,35 @@ def v5_room(
     return room, screen_end
 
 
+def _beside_within(config: StallConfig, room: _Room) -> StallConfig:
+    line = config.queue
+    assert line is not None
+    x, _ = line.point(line.along(line.head), line.across(line.head) + line.approach_offset)
+    if room.left + PLAYER_SIZE <= x <= room.left + room.width - PLAYER_SIZE:
+        return config
+    return replace(config, queue=replace(line, approach_offset=-line.approach_offset))
+
+
 def _v5() -> LayoutPrototype:
     room, screen_end = v5_room()
     return room.build(
         "V5",
         "V4 with a screen wall inside the entrance: turn right round it to "
         "see the room.",
-        _v5_ways(room, screen_end),
+        v5_ways(room, screen_end),
     )
 
 
-def _v5_ways(room: _Room, screen_end: int) -> TailJoinLayout:
+def v5_ways(room: _Room, screen_end: int, *, women: bool = False) -> TailJoinLayout:
     """R1d-3b: V5's ways for NPCs, after the user's flow sketch
     (docs/art_references/V5動線圖.jpg). In by the right half of the
     entrance and along near the hallway wall, round the end of the screen
     wall to the look point; out down beside one's own line, along nearer
     the screen wall and by the left half of the entrance. The two ways
     along the bottom of the room never meet; going up to a line crosses
-    the way out."""
+    the way out. M4-1: ``women``, the big map's: the lines that stand
+    behind the screen wall, with the washbasins against it, are reached and
+    left round its end (BehindTheWall)."""
     foyer_top = room.height - SCREEN_GAP  # just under the screen wall
     out_v = foyer_top + PLAYER_SIZE
     in_v = room.height - PLAYER_SIZE - 2
@@ -730,7 +751,19 @@ def _v5_ways(room: _Room, screen_end: int) -> TailJoinLayout:
             x = (column + columns[index + 1]) / 2
         else:
             x = column + (column - columns[index - 1]) / 2
+            if not room.left + PLAYER_SIZE <= x <= room.left + room.width - PLAYER_SIZE:
+                # M4-1: the wall is too near (the women's): the gap before it.
+                x = (column + columns[index - 1]) / 2
         gaps.append((config.stall_id, Lane((x, out_y), (x, door_y), WAY_HALF_WIDTH)))
+    behind = _behind_the_screen(room, screen_end, columns, gaps) if women else None
+    if behind is not None:
+        back_y = behind.out_lane.start[1]
+        gaps = [
+            (owner, Lane((gap.start[0], back_y), gap.end, WAY_HALF_WIDTH))
+            if behind.hides(gap.start)
+            else (owner, gap)
+            for owner, gap in gaps
+        ]
     return TailJoinLayout(
         entry=room.point(room.entrance_x + ENTRANCE_WIDTH - quarter, in_v),
         exit=room.point(room.entrance_x + quarter, room.height - PLAYER_SIZE // 2),
@@ -738,6 +771,33 @@ def _v5_ways(room: _Room, screen_end: int) -> TailJoinLayout:
         in_lane=Lane(look, room.point(far, in_v), WAY_HALF_WIDTH),
         out_lane=Lane(exit_foot, room.point(far, out_v), WAY_HALF_WIDTH),
         exit_gaps=tuple(gaps),
+        behind=behind,
+    )
+
+
+def _behind_the_screen(
+    room: _Room, screen_end: int, columns: list[float], gaps: list[tuple[str, Lane]]
+) -> BehindTheWall:
+    """M4-1: in along just under the tails of the lines, out along just
+    above the washbasins; in from the column of the first line clear of the
+    wall, out to the first gap clear of it."""
+    limit = room.point(screen_end + PLAYER_SIZE // 2, 0)
+    sink = next(thing.rect for thing in room.fixtures if thing.kind == "sink")
+    line = room.stalls[0].queue
+    assert line is not None
+    in_y = line.place(line.capacity - 1)[1] + PLAYER_SIZE // 2 + BEHIND_CLEARANCE
+    out_y = sink[1] - BEHIND_CLEARANCE
+    toward = 1 if room.mirrored else -1  # in behind the wall
+
+    def clear(xs: list[float]) -> float:
+        return next(x for x in xs if (x - limit[0]) * toward < 0)
+
+    in_x, out_x = clear(columns), clear([gap.start[0] for _, gap in gaps])
+    last = columns[0]
+    return BehindTheWall(
+        in_lane=Lane((in_x, in_y), (last, in_y), WAY_HALF_WIDTH),
+        out_lane=Lane((out_x, out_y), (last, out_y), WAY_HALF_WIDTH),
+        limit=(limit[0], in_y),
     )
 
 

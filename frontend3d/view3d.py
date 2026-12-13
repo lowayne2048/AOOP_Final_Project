@@ -134,7 +134,7 @@ class View3D:
         restroom_id = scene.stall_manager.restroom_id
         npcs = self.manager.visible_npcs(restroom_id)
         own = scene.current_stall()
-        if own is not None and own.occupant is not None and own.occupant.location == restroom_id and own.occupant not in npcs:
+        if own is not None and own.occupant is not None and scene.is_here(own.occupant) and own.occupant not in npcs:
             npcs.append(own.occupant)
         return npcs
 
@@ -184,11 +184,8 @@ class View3D:
     def _make_ahead(self, scene) -> None:
         """A little each frame, whoever is on the way to this restroom, so
         that nobody has to be made whole in the frame they walk in."""
-        traffic = self.manager.traffic.get(scene.stall_manager.restroom_id)
-        if traffic is None:
-            return
         until = perf_counter() + MAKING_S
-        for trip in traffic.trips:
+        for trip in [trip for traffic in scene.traffics() for trip in traffic.trips]:
             figure = self._figure(trip.npc)
             while figure.node is None:
                 figure.step()
@@ -207,8 +204,7 @@ class View3D:
 
     def player_spots(self, scene) -> list:
         """Where the circles glow (the restroom's traffic, as its render)."""
-        traffic = self.manager.traffic.get(scene.stall_manager.restroom_id)
-        return list(traffic.player_spots()) if traffic is not None else []
+        return [spot for traffic in scene.traffics() for spot in traffic.player_spots()]
 
     def _sync_spots(self, scene) -> None:
         from tail_join_traffic import PLAYER_SPOT_RADIUS

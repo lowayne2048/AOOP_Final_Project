@@ -207,7 +207,7 @@ python main.py --list-scenarios     # 列出固定情境（07T-2b）
 python main.py --scenario between-aisles --speed 2   # 從固定情境開始（會自動開啟開發工具）
 python main.py --list-layouts       # 列出男廁布局原型（R1d）
 python main.py --layout V5          # 站在 2F 男廁布局 V5 的入口，Panda3D 第一人稱，看得到 NPC 排隊（便意凍結）。V1～V4 是比較用的原型，俯視畫面、沒有 NPC
-python main.py --map               # 大地圖（開發中），Panda3D 第一人稱：1F～3F 與 4F 頂樓，男生從 2F 第 4 班座位出發，走到男廁鎖門過關；兩端樓梯間可走上下樓（便意凍結、還沒有 NPC）
+python main.py --map               # 大地圖（開發中），Panda3D 第一人稱：1F～3F 與 4F 頂樓，男生從 2F 第 4 班座位出發，走到男廁鎖門過關；兩端樓梯間可走上下樓（便意凍結）。六間廁所有 NPC 使用與排隊，目前從廁所門口外出現與離開
 python main.py --map female        # 同上，女生從第 3 班座位出發、走到女廁
 python main.py --layout V5 --debug   # 3D 版加開發工具（--map 也可以；--speed 2|4|8 也會開啟）
 python main.py --map --mouse-speed 1.5   # 3D 版滑鼠轉視角的速度（1 是預設，越大越快）
