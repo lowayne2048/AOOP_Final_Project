@@ -7,15 +7,21 @@ floor where the player may line up (as the top-down map's). The static
 scene is built once for each restroom the player is in
 (scene3d.build_scene); on the big map (FloorScene) the whole building,
 every floor's doors (T1-2b).
+
+M4-3: of the NPCs only those the player can see are drawn and move their
+limbs (sight3d), on the other floors too: through a staircase's opening
+whoever is near the stairs.
 """
 
 from __future__ import annotations
 
+import math
 from time import perf_counter
 
+import pygame
 from panda3d.core import OmniBoundingVolume
 
-from frontend3d.building3d import build_building
+from frontend3d.building3d import build_building, stairwell_openings
 from frontend3d.camera3d import place_camera
 from frontend3d.figure3d import Figure
 from frontend3d.geometry import disc_node
@@ -24,6 +30,7 @@ from frontend3d.motion3d import Motion, strike
 from frontend3d.people3d import Facing, person_heading
 from frontend3d.restroom3d import StallDoorView, build_restroom_scene, kind_of
 from frontend3d.scene3d import build_scene
+from frontend3d.sight3d import Sight, in_view
 from frontend3d.world3d import PX_PER_M, floor_height, to_world
 
 SPOT_COLOR = (1.0, 1.0, 1.0, 0.55)  # map_renderer.draw_player_spot: glowing white
@@ -31,6 +38,7 @@ SPOT_GLOW = (1.0, 1.0, 1.0, 0.2)
 SPOT_GLOW_PX = 5
 SPOT_LIFT_PX = 0.4  # over the floor's top
 SHOW_ALL_FRAMES = 3
+GROUND = 1  # the floor of a scene that has only one
 MAKING_S = 0.002  # a frame's time for making the NPCs on their way here
 
 
@@ -47,6 +55,8 @@ class View3D:
         self.figures: dict[str, Figure] = {}  # what each looks like
         self.motions: dict[str, Motion] = {}  # how each moves (motion3d)
         self._whose: dict[str, object] = {}  # npc_id -> its NPC (a new game uses the ids again)
+        self._walls: dict[int, list[pygame.Rect]] = {}  # each floor's, of the scene on screen
+        self._openings: list = []  # of the staircases, between the floors
         self.npc_root = render.attachNewNode("npcs")
         self.spots: list = []  # NodePaths, reused
         self.spot_root = render.attachNewNode("player spots")
@@ -81,12 +91,12 @@ class View3D:
                 self.scene.root.node().clearBounds()
         for door in self.scene.doors.values():
             door.sync()
-        self._sync_npcs(scene, dt)
-        self._sync_spots(scene)
         camera = scene.fp_camera()
         x, y = camera.position
         eye = self.base_height(scene) + camera.eye_height
         place_camera(self.camera, x, y, eye, camera.yaw_deg, camera.pitch_deg)
+        self._sync_npcs(scene, dt)
+        self._sync_spots(scene)
 
     def _rebuild(self, scene) -> None:
         from scenes import FloorScene
@@ -96,12 +106,18 @@ class View3D:
             self.scene = None
         self.built_for = scene
         self._all_shown = 0
+        self._walls, self._openings = {}, []
         if scene is None:
             return
+        plans = scene.plans if isinstance(scene, FloorScene) else {GROUND: None}
+        for floor, plan in plans.items():
+            data = scene.game_map.data if plan is None else plan.map
+            self._walls[floor] = [pygame.Rect(wall) for wall in data.walls]
         if isinstance(scene, FloorScene):
             # T1-2b: the whole building once (a change of floor changes
             # nothing here), every floor's stall doors at its height.
             self.scene = build_building(scene.plans)
+            self._openings = stairwell_openings(scene.plan)
             doors = self.scene.root.attachNewNode("doors")
             for floor, game_map in sorted(scene.maps.items()):
                 for stall_id, stall in game_map.stall_manager.stalls.items():
@@ -128,15 +144,33 @@ class View3D:
         layout = self.manager.layout
         return layout is not None and layout.name == "V5" and scene.game_map.data is layout.map
 
-    def shown_npcs(self, scene) -> list:
-        """Who the restroom shows (as RestroomScene.render: those in plain
-        sight, and whoever shares the player's stall)."""
-        restroom_id = scene.stall_manager.restroom_id
-        npcs = self.manager.visible_npcs(restroom_id)
+    def npcs_about(self, scene) -> dict:
+        """Who might be seen, and on which floor (GROUND: there is only the
+        one): those in plain sight of someone there (as RestroomScene.render)
+        and whoever shares the player's stall; on the big map every floor's."""
+        here = getattr(scene, "floor", GROUND)
+        places = {here: scene.stall_manager.restroom_id}
+        if len(self._walls) > 1:
+            # (A whole floor each, its restrooms too: SceneManager.space_of.)
+            places |= {floor: plan.location_id for floor, plan in scene.plans.items()}
+        npcs = {npc: floor for floor, place in places.items() for npc in self.manager.visible_npcs(place)}
         own = scene.current_stall()
-        if own is not None and own.occupant is not None and scene.is_here(own.occupant) and own.occupant not in npcs:
-            npcs.append(own.occupant)
+        if own is not None and own.occupant is not None and scene.is_here(own.occupant):
+            npcs.setdefault(own.occupant, here)
         return npcs
+
+    def shown_npcs(self, scene) -> dict:
+        """M4-3: those of them the player can see, as the camera is now."""
+        camera = scene.fp_camera()
+        sight = Sight(camera.position, self.base_height(scene) + camera.eye_height, self._walls, self._openings)
+        found = self.camera.find("**/+Camera")
+        # (No window, as in tests: whichever way it looks.)
+        seen = in_view(self.camera, found.node().getLens(), self.render) if found else lambda x, y, base: True
+        return {
+            npc: floor
+            for npc, floor in self.npcs_about(scene).items()
+            if seen(*npc.position, floor_height(floor)) and sight.sees(tuple(npc.position), floor)
+        }
 
     def walkers(self) -> dict:
         """Each NPC's walker (how it moves: NPCWalker.velocity, .faces)."""
@@ -145,32 +179,47 @@ class View3D:
     def _sync_npcs(self, scene, dt: float) -> None:
         from scenes import GameState
 
-        shown = {npc.npc_id: npc for npc in self.shown_npcs(scene)}
+        shown = self.shown_npcs(scene)
         walkers = self.walkers()
-        self._forget_the_gone({npc.npc_id: npc for npc in walkers} | shown)
-        for npc_id, node in self.npcs.items():
-            if npc_id not in shown:
-                node.hide()
-        base = self.base_height(scene)
+        self._forget_the_gone({npc.npc_id: npc for npc in (*walkers, *shown)})
         still = getattr(self.manager, "state", GameState.PLAYING) is not GameState.PLAYING  # caught in their stride
-        for npc_id, npc in shown.items():
+        for npc, walker in walkers.items():
+            if npc in shown:
+                continue
+            node = self.npcs.get(npc.npc_id)
+            if node is not None and not node.isHidden():
+                node.hide()
+            if npc.location is not None:  # which way it stands when it comes into sight
+                self._facing(npc).update(npc, walker, math.inf)
+        for npc, floor in shown.items():
+            npc_id = npc.npc_id
             node = self.npcs.get(npc_id)
             if node is None:
                 node = self.npc_root.attachNewNode(f"npc-{npc_id}")
+                node.hide()
                 self._figure(npc).finish().reparentTo(node)
                 self.npcs[npc_id] = node
-                self.facings[npc_id] = Facing()
                 self.motions[npc_id] = Motion(str(npc.gender), npc_id)
             walker = walkers.get(npc)
-            yaw = self.facings[npc_id].update(npc, walker, dt)
+            yaw = self._facing(npc).update(npc, walker, dt)
             x, y, width, height = npc.rect  # its exact middle (a body may be 25 px wide)
-            figure = self.figures[npc_id]
+            figure, motion = self.figures[npc_id], self.motions[npc_id]
             place = ((x + width / 2) / PX_PER_M, (y + height / 2) / PX_PER_M)
-            strike(figure, self.motions[npc_id].update(place, 0.0 if still else dt, figure.lift, getattr(walker, "faces", None) is not None))
-            node.setPos(*to_world(x + width / 2, y + height / 2, base))
+            if node.isHidden():
+                velocity = getattr(walker, "velocity", None) or (0.0, 0.0)
+                motion.take_up(place, (velocity[0] / PX_PER_M, velocity[1] / PX_PER_M), dt)
+                node.show()
+            strike(figure, motion.update(place, 0.0 if still else dt, figure.lift, getattr(walker, "faces", None) is not None))
+            node.setPos(*to_world(x + width / 2, y + height / 2, floor_height(floor)))
             node.setH(person_heading(yaw))
-            node.show()
         self._make_ahead(scene)
+
+    def _facing(self, npc) -> Facing:
+        facing = self.facings.get(npc.npc_id)
+        if facing is None:
+            facing = self.facings[npc.npc_id] = Facing()
+            self._whose.setdefault(npc.npc_id, npc)
+        return facing
 
     def _figure(self, npc) -> Figure:
         """What this NPC looks like: being made, or finished."""
@@ -182,10 +231,14 @@ class View3D:
         return figure
 
     def _make_ahead(self, scene) -> None:
-        """A little each frame, whoever is on the way to this restroom, so
-        that nobody has to be made whole in the frame they walk in."""
+        """A little each frame, whoever is on the way to this restroom (on
+        the big map: anywhere, this floor's first), so that nobody has to be
+        made whole in the frame they walk in."""
         until = perf_counter() + MAKING_S
-        for trip in [trip for traffic in scene.traffics() for trip in traffic.trips]:
+        traffics = scene.traffics()
+        if len(self._walls) > 1:
+            traffics += [traffic for traffic in self.manager.traffic.values() if traffic not in traffics]
+        for trip in [trip for traffic in traffics for trip in traffic.trips]:
             figure = self._figure(trip.npc)
             while figure.node is None:
                 figure.step()
@@ -200,7 +253,8 @@ class View3D:
                 node.removeNode()
             self.facings.pop(npc_id, None)
             self.motions.pop(npc_id, None)
-            del self.figures[npc_id], self._whose[npc_id]
+            self.figures.pop(npc_id, None)
+            del self._whose[npc_id]
 
     def player_spots(self, scene) -> list:
         """Where the circles glow (the restroom's traffic, as its render)."""

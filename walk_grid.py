@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import heapq
 import math
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
 import pygame
@@ -42,11 +42,6 @@ CUT_OFF_CELLS = 3_000
 SIGHT_STEP = 2
 
 _SQRT2 = math.sqrt(2.0)
-# The eight neighbours: (dx, dy, cost).
-_STEPS = (
-    (1, 0, 1.0), (-1, 0, 1.0), (0, 1, 1.0), (0, -1, 1.0),
-    (1, 1, _SQRT2), (1, -1, _SQRT2), (-1, 1, _SQRT2), (-1, -1, _SQRT2),
-)
 
 
 def _centred(size: tuple[int, int], x: float, y: float) -> pygame.Rect:
@@ -78,10 +73,9 @@ class WalkGrid:
         self.rows = self.bounds.height // CELL
         # Sizes of the body lying along y (walking up or down) and across.
         self.sizes = (body_size(body, False), body_size(body, True))
-        blocked = self.blocked
         self.free: tuple[bytearray, bytearray] = (
-            self._fits(self.sizes[0], blocked),
-            self._fits(self.sizes[1], blocked),
+            self._fits(self.sizes[0]),
+            self._fits(self.sizes[1]),
         )
 
     def blocked(self, rect: pygame.Rect) -> bool:
@@ -116,12 +110,23 @@ class WalkGrid:
                 return False
         return True
 
-    def _fits(self, size: tuple[int, int], blocked: Callable[[pygame.Rect], bool]) -> bytearray:
-        free = bytearray(self.columns * self.rows)
-        for row in range(self.rows):
-            for column in range(self.columns):
-                x, y = self.centre(column, row)
-                free[row * self.columns + column] = not blocked(_centred(size, x, y))
+    def _fits(self, size: tuple[int, int]) -> bytearray:
+        """Every cell where a body of ``size`` is within bounds and clear of
+        the walls: all that is within, but for what each wall shuts (M4-3:
+        not asked cell by cell, 150 ms a body on a floor of the big map)."""
+        columns, rows = self.columns, self.rows
+        free = bytearray(columns * rows)
+        bounds = self.bounds
+        row_of = [bounds.contains(_centred(size, bounds.centerx, self.centre(0, row)[1])) for row in range(rows)]
+        column_of = bytes(
+            bounds.contains(_centred(size, self.centre(column, 0)[0], bounds.centery)) for column in range(columns)
+        )
+        for row in range(rows):
+            if row_of[row]:
+                free[row * columns : (row + 1) * columns] = column_of
+        for wall in self.walls:
+            for cells in self._rows_touching(wall, size):
+                free[cells.start : cells.stop] = bytes(len(cells))
         return free
 
     def centre(self, column: int, row: int) -> Point:
@@ -142,6 +147,11 @@ class WalkGrid:
     ) -> Iterable[int]:
         """The cells where a body of ``size`` centred there would overlap
         ``rect`` (pygame's rule: touching edges do not overlap)."""
+        for cells in self._rows_touching(rect, size):
+            yield from cells
+
+    def _rows_touching(self, rect: pygame.Rect, size: tuple[int, int]) -> Iterable[range]:
+        """``cells_touching``, a row of cells at a time."""
         width, height = size
         # A body centred on integer cx spans [cx - width // 2, cx - width // 2 + width).
         low_x = rect.left - width + width // 2
@@ -152,10 +162,10 @@ class WalkGrid:
         last_column = min(self.columns - 1, math.ceil((high_x - self.bounds.left - CELL // 2) / CELL) - 1)
         first_row = max(0, math.floor((low_y - self.bounds.top - CELL // 2) / CELL) + 1)
         last_row = min(self.rows - 1, math.ceil((high_y - self.bounds.top - CELL // 2) / CELL) - 1)
-        for row in range(first_row, last_row + 1):
-            base = row * self.columns
-            for column in range(first_column, last_column + 1):
-                yield base + column
+        if first_column <= last_column:
+            for row in range(first_row, last_row + 1):
+                base = row * self.columns
+                yield range(base + first_column, base + last_column + 1)
 
 
 @dataclass
@@ -191,6 +201,16 @@ class Obstacles:
     def open(self, index: int, lying: int) -> bool:
         return bool(self.grid.free[lying][index]) and not self.shut[lying][index]
 
+    def all_open(self) -> tuple[bytes, bytes, bytes]:
+        """M4-3: ``open`` of every cell at once, for a search: lying along
+        y, across, and either way."""
+        size = len(self.cost)
+        lying = [
+            int.from_bytes(free, "little") & ~int.from_bytes(shut, "little")
+            for free, shut in zip(self.grid.free, self.shut)
+        ]
+        return tuple(cells.to_bytes(size, "little") for cells in (*lying, lying[0] & lying[1]))  # type: ignore[return-value]
+
 
 def find_path(
     obstacles: Obstacles, start: Point, goal: Point, start_lying: int | None = None
@@ -205,7 +225,12 @@ def find_path(
     will do): a step along x needs it across, along y the other way, as the
     body turns when walking (body_shape), and it turns only where it fits
     both ways (R1d-3c-1.1: in a narrow corner it cannot); a step on the
-    slant must fit either way and clear both corners it cuts."""
+    slant must fit either way and clear both corners it cuts.
+
+    M4-3: the loop is written out (a search took 25 to 45 ms, now a third):
+    the same steps, and the same way found, as asking ``open`` of each. No
+    body fits with its centre in a cell on the edge of the bounds, so a
+    cell it stands in has all eight neighbours."""
     grid = obstacles.grid
     start_cell = grid.cell_of(start)
     goal_cell = grid.cell_of(goal)
@@ -216,7 +241,8 @@ def find_path(
     goal_index = goal_cell[1] * columns + goal_cell[0]
     if not (obstacles.open(goal_index, 0) or obstacles.open(goal_index, 1)):
         return None
-    if _cut_off(obstacles, start_cell, goal_index):
+    opens = obstacles.all_open()
+    if _cut_off(grid, opens, start_cell, goal_index):
         return None
     gx, gy = goal_cell
 
@@ -225,19 +251,12 @@ def find_path(
         dy = abs(index // columns - gy)
         return (dx + dy) + (_SQRT2 - 2) * min(dx, dy)
 
-    def can_turn(index: int, to: int) -> bool:
-        if abs(index % columns - start_cell[0]) <= 1 and abs(index // columns - start_cell[1]) <= 1:
-            # Whatever stands at the start is being stepped away from: only
-            # walls and fixtures stop the turn.
-            return bool(grid.free[to][index])
-        return obstacles.open(index, to)
-
     rows = grid.rows
     # A state is a cell and how the body lies there: index * 2 + lying. It
     # sets off to a cell centre next to it that it can walk straight to
     # (it rarely stands right on one).
     lyings = (0, 1) if start_lying is None else (start_lying,)
-    best: dict[int, float] = {}
+    starts: dict[int, float] = {}
     for dr in (-1, 0, 1):
         for dc in (-1, 0, 1):
             c, r = start_cell[0] + dc, start_cell[1] + dr
@@ -253,87 +272,113 @@ def find_path(
                 if grid.free[lying][index] and _straight(grid, start, centre, lying):
                     state = index * 2 + lying
                     cost = math.dist(start, centre) / CELL
-                    best[state] = min(best.get(state, math.inf), cost)
-    if not best:
+                    starts[state] = min(starts.get(state, math.inf), cost)
+    if not starts:
         return None
+    # Where it may turn to lie the other way: where that is open, and next
+    # to the start wherever walls and fixtures let it (whatever else stands
+    # there is being stepped away from).
+    turns = [bytearray(opens[0]), bytearray(opens[1])]
+    for r in range(max(0, start_cell[1] - 1), min(rows, start_cell[1] + 2)):
+        for c in range(max(0, start_cell[0] - 1), min(columns, start_cell[0] + 2)):
+            for lying in (0, 1):
+                turns[lying][r * columns + c] = grid.free[lying][r * columns + c]
+    along, across, either = opens
+    weight = [1.0 + extra for extra in obstacles.cost]
+    best = [math.inf] * (2 * columns * rows)
+    for state, cost in starts.items():
+        best[state] = cost
+    closed = bytearray(2 * columns * rows)
     came_from: dict[int, int] = {}
-    open_list = [(cost + estimate(state // 2), cost, state) for state, cost in best.items()]
+    open_list = [(cost + estimate(state // 2), cost, state) for state, cost in starts.items()]
     heapq.heapify(open_list)
+    push, pop = heapq.heappush, heapq.heappop
     expansions = 0
-    closed: set[int] = set()
     while open_list:
-        _, so_far, state = heapq.heappop(open_list)
-        if state in closed:
+        _, so_far, state = pop(open_list)
+        if closed[state]:
             continue
-        index, lying = divmod(state, 2)
+        index = state >> 1
         if index == goal_index:
             return _states_to_points(grid, came_from, state, goal)
-        closed.add(state)
+        closed[state] = 1
         expansions += 1
         if expansions > MAX_EXPANSIONS:
             return None
-        moves: list[tuple[int, float]] = []
-        column, row = index % columns, index // columns
-        for dx, dy, length in _STEPS:
-            c, r = column + dx, row + dy
-            if not (0 <= c < columns and 0 <= r < rows):
-                continue
-            nxt = r * columns + c
-            if dx == 0 or dy == 0:
-                # Along an axis the body lies square to it, turning here
-                # first if it lay the other way.
-                then = 1 if dy == 0 else 0
-                ok = (then == lying or can_turn(index, then)) and obstacles.open(nxt, then)
-            else:
-                # On the slant it keeps lying as it did (body_shape), which
-                # may not be as the search had it once the way is pulled
-                # straight: there it must fit either way (and clear both
-                # corners it cuts).
-                then = lying
-                ok = all(
-                    obstacles.open(cell, either)
-                    for cell in (nxt, row * columns + c, r * columns + column)
-                    for either in (0, 1)
-                )
-            if ok:
-                moves.append((nxt * 2 + then, so_far + length * (1.0 + obstacles.cost[nxt])))
-        for nxt_state, cost in moves:
-            if nxt_state in closed or cost >= best.get(nxt_state, math.inf):
-                continue
-            best[nxt_state] = cost
-            came_from[nxt_state] = state
-            heapq.heappush(open_list, (cost + estimate(nxt_state // 2), cost, nxt_state))
+        lying = state & 1
+        # (the cell, the state there, how long the step is)
+        moves = []
+        right, left, down, up = index + 1, index - 1, index + columns, index - columns
+        # Along an axis the body lies square to it, turning here first if it
+        # lay the other way.
+        if lying or turns[1][index]:
+            if across[right]:
+                moves.append((right, right * 2 + 1, 1.0))
+            if across[left]:
+                moves.append((left, left * 2 + 1, 1.0))
+        if not lying or turns[0][index]:
+            if along[down]:
+                moves.append((down, down * 2, 1.0))
+            if along[up]:
+                moves.append((up, up * 2, 1.0))
+        # On the slant it keeps lying as it did (body_shape), which may not
+        # be as the search had it once the way is pulled straight: there it
+        # must fit either way (and clear both corners it cuts).
+        if either[right]:
+            if either[down] and either[down + 1]:
+                moves.append((down + 1, down * 2 + 2 + lying, _SQRT2))
+            if either[up] and either[up + 1]:
+                moves.append((up + 1, up * 2 + 2 + lying, _SQRT2))
+        if either[left]:
+            if either[down] and either[down - 1]:
+                moves.append((down - 1, down * 2 - 2 + lying, _SQRT2))
+            if either[up] and either[up - 1]:
+                moves.append((up - 1, up * 2 - 2 + lying, _SQRT2))
+        for nxt, nxt_state, length in moves:
+            cost = so_far + length * weight[nxt]
+            if cost < best[nxt_state] and not closed[nxt_state]:
+                best[nxt_state] = cost
+                came_from[nxt_state] = state
+                push(open_list, (cost + estimate(nxt), cost, nxt_state))
     return None
 
 
-def _cut_off(obstacles: Obstacles, start_cell: tuple[int, int], goal_index: int) -> bool:
+def _cut_off(
+    grid: WalkGrid, opens: tuple[bytes, bytes, bytes], start_cell: tuple[int, int], goal_index: int
+) -> bool:
     """Whether the goal is shut off from the start: working back from it by
     the steps a search may take (into a cell along x only open to a body
     lying across, along y to one lying the other way, on the slant to one
     lying either way; turning and corners left out, so never fewer), the
     cells run out within CUT_OFF_CELLS before coming next to the start.
     False if not known."""
-    grid = obstacles.grid
-    columns, rows = grid.columns, grid.rows
+    columns = grid.columns
+    along, across, either = opens
     sc, sr = start_cell
+    # (The goal, and so every cell worked back from, is open: no cell on
+    # the edge, as in find_path.)
+    near_start = {
+        r * columns + c
+        for r in range(sr - 1, sr + 2)
+        for c in range(sc - 1, sc + 2)
+        if 0 <= c < columns and 0 <= r < grid.rows
+    }
     seen = {goal_index}
     todo = [goal_index]
     while todo:
         index = todo.pop()
-        across = obstacles.open(index, 1)
-        along = obstacles.open(index, 0)
-        column, row = index % columns, index // columns
-        for dx, dy, _ in _STEPS:
-            if not (across if dy == 0 else along if dx == 0 else across and along):
-                continue
-            c, r = column - dx, row - dy
-            if not (0 <= c < columns and 0 <= r < rows):
-                continue
-            if abs(c - sc) <= 1 and abs(r - sr) <= 1:
+        came_from: tuple[int, ...] = ()
+        if across[index]:
+            came_from = (index - 1, index + 1)
+        if along[index]:
+            came_from += (index - columns, index + columns)
+        if either[index]:
+            came_from += (index - columns - 1, index - columns + 1, index + columns - 1, index + columns + 1)
+        for came in came_from:
+            if came in near_start:
                 # The start's own cells are set off from whatever is there.
                 return False
-            came = r * columns + c
-            if came not in seen and (obstacles.open(came, 0) or obstacles.open(came, 1)):
+            if came not in seen and (along[came] or across[came]):
                 seen.add(came)
                 todo.append(came)
         if len(seen) > CUT_OFF_CELLS:

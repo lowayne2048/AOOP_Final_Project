@@ -192,7 +192,7 @@ def _view(npcs):
     view = View3D(NodePath("render"), NodePath("camera"), SimpleNamespace(traffic={"mens": traffic}))
     scene = SimpleNamespace(stall_manager=SimpleNamespace(restroom_id="mens"), traffics=lambda: [traffic])
     inside: list = []
-    view.shown_npcs = lambda scene: list(inside)
+    view.shown_npcs = lambda scene: dict.fromkeys(inside, 1)
     return view, scene, traffic, inside
 
 

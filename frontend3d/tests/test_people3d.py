@@ -137,7 +137,7 @@ def test_people_in_the_game_face_the_way_their_walkers_go() -> None:
                 checked += 1
     assert checked >= 20
     # The way the game makes it face, when it does (NPCWalker.faces).
-    npc = view.shown_npcs(frontend.manager.current_scene)[0]
+    npc = next(iter(view.shown_npcs(frontend.manager.current_scene)))
     walkers[npc].faces = (0.0, 1.0) if not npc.lies_across else (-1.0, 0.0)
     view.sync(1.0)
     expected = 90.0 if not npc.lies_across else 180.0

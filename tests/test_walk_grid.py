@@ -264,3 +264,114 @@ def test_knowing_a_goal_shut_off_never_loses_a_way(seed, monkeypatch) -> None:
     found = [find_path(obstacles, *case) for case in cases]
     monkeypatch.setattr(walk_grid, "CUT_OFF_CELLS", 0)
     assert found == [find_path(obstacles, *case) for case in cases]
+
+
+# --- M4-3: the grid and the search worked out faster, the same -------------------------
+
+
+@pytest.mark.parametrize("body", [(25, 13), (20, 14), (24, 24)])
+def test_the_grid_is_free_just_where_a_body_would_be_clear_of_everything(body) -> None:
+    from floor_plan import floor_plan
+
+    room = floor_plan(1).npc_restrooms[1].map
+    walls = [pygame.Rect(wall) for wall in (*room.walls, *room.partitions, *(thing.rect for thing in room.fixtures))]
+    grid = WalkGrid(pygame.Rect(room.walkable_bounds), body, walls)
+    for lying in (0, 1):
+        for index in range(grid.columns * grid.rows):
+            rect = pygame.Rect((0, 0), grid.sizes[lying])
+            row, column = divmod(index, grid.columns)
+            rect.center = grid.centre(column, row)
+            assert bool(grid.free[lying][index]) is not grid.blocked(rect)
+            if row in (0, grid.rows - 1) or column in (0, grid.columns - 1):
+                assert not grid.free[lying][index]  # (what find_path counts on)
+
+
+def _least_cost(obstacles: Obstacles, start_cell, goal_cell) -> float | None:
+    """What the cheapest way from cell to cell costs, by the rules of
+    ``find_path``, asking ``open`` of every step (no estimate, no tables)."""
+    import heapq
+
+    grid = obstacles.grid
+    columns = grid.columns
+
+    def opens(cell, lying) -> bool:
+        return obstacles.open(cell[1] * columns + cell[0], lying)
+
+    def turns(cell, lying) -> bool:
+        near = max(abs(cell[0] - start_cell[0]), abs(cell[1] - start_cell[1])) <= 1
+        return bool(grid.free[lying][cell[1] * columns + cell[0]]) if near else opens(cell, lying)
+
+    if not (opens(goal_cell, 0) or opens(goal_cell, 1)):
+        return None
+    best = {}
+    # (It sets off straight to a cell next to it, whoever stands there.)
+    todo = [
+        (pygame.Vector2(dx, dy).length(), (start_cell[0] + dx, start_cell[1] + dy), lying)
+        for dx in (-1, 0, 1)
+        for dy in (-1, 0, 1)
+        for lying in (0, 1)
+        if grid.free[lying][(start_cell[1] + dy) * columns + start_cell[0] + dx]
+        and grid.walks_clear(grid.centre(*start_cell), grid.centre(start_cell[0] + dx, start_cell[1] + dy), lying)
+    ]
+    heapq.heapify(todo)
+    while todo:
+        so_far, cell, lying = heapq.heappop(todo)
+        if (cell, lying) in best:
+            continue
+        best[cell, lying] = so_far
+        if cell == goal_cell:
+            return so_far
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                there = (cell[0] + dx, cell[1] + dy)
+                if (dx, dy) == (0, 0) or not (0 <= there[0] < columns and 0 <= there[1] < grid.rows):
+                    continue
+                if dx and dy:
+                    then = lying
+                    ok = all(opens(c, way) for c in (there, (there[0], cell[1]), (cell[0], there[1])) for way in (0, 1))
+                else:
+                    then = 1 if dx else 0
+                    ok = (then == lying or turns(cell, then)) and opens(there, then)
+                if ok:
+                    length = 2**0.5 if dx and dy else 1.0
+                    extra = obstacles.cost[there[1] * columns + there[0]]
+                    heapq.heappush(todo, (so_far + length * (1.0 + extra), there, then))
+    return None
+
+
+def test_a_search_finds_the_cheapest_way_there_is() -> None:
+    """The steps ``find_path`` really took (not pulled straight) cost what
+    the cheapest way costs."""
+    rng = random.Random(5)
+    found = 0
+    room = pygame.Rect(0, 0, 120, 120)  # (narrow: where it turns matters)
+    for _ in range(250):
+        spots = lambda count: [(rng.randrange(0, 110), rng.randrange(0, 110)) for _ in range(count)]  # noqa: E731
+        grid = _grid([(*spot, rng.choice((6, 30)), rng.choice((6, 30))) for spot in spots(3)], bounds=room)
+        obstacles = Obstacles(grid)
+        for spot in spots(3):
+            obstacles.shut_rect(pygame.Rect(spot, rng.choice(((27, 15), (15, 27)))))
+        for spot in spots(5):
+            obstacles.add_cost(pygame.Rect(spot, (40, 40)), rng.choice((0.2, 0.5, 1.0, LINE_COST)))
+        cells = [(rng.randrange(3, grid.columns - 3), rng.randrange(3, grid.rows - 3)) for _ in range(2)]
+        start, goal = (grid.centre(*cell) for cell in cells)
+        if cells[0] == cells[1] or not all(grid.free[lying][cells[0][1] * grid.columns + cells[0][0]] for lying in (0, 1)):
+            continue
+        least = _least_cost(obstacles, *cells)
+        way = find_path(obstacles, start, goal)
+        assert (way is None) == (least is None)
+        if way is None:
+            continue
+        found += 1
+        cost, here = 0.0, cells[0]
+        for point in way:
+            there = grid.cell_of(point)
+            step = max(abs(there[0] - here[0]), abs(there[1] - here[1]))
+            assert step <= 1
+            extra = obstacles.cost[there[1] * grid.columns + there[0]]
+            if point is way[0]:  # (setting off)
+                extra = 0.0
+            cost += pygame.Vector2(here).distance_to(there) * (1.0 + extra)
+            here = there
+        assert cost == pytest.approx(least)
+    assert found >= 20

@@ -73,6 +73,15 @@ class Motion:
         scale)."""
         return 2 * sum(self.leg) * size * sin(radians(self.swing_deg()))
 
+    def take_up(self, place: tuple[float, float], velocity: tuple[float, float], dt: float) -> None:
+        """M4-3: in sight from now on, standing at ``place`` or walking there
+        at ``velocity`` (m/s): in the middle of its walk, not setting off."""
+        speed = (velocity[0] ** 2 + velocity[1] ** 2) ** 0.5
+        moving = speed > MOVING_M_S
+        self.walking, self.speed = (1.0, speed) if moving else (0.0, 0.0)
+        self.sideways = 0.0
+        self.last = (place[0] - velocity[0] * dt, place[1] - velocity[1] * dt)
+
     def update(self, place: tuple[float, float], dt: float, size: float = 1.0, sideways: bool = False) -> Pose:
         """``place``: where it stands now (m)."""
         covered = 0.0
