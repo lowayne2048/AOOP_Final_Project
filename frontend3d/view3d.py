@@ -23,6 +23,7 @@ from panda3d.core import OmniBoundingVolume
 
 from frontend3d.building3d import build_building, stairwell_openings
 from frontend3d.camera3d import place_camera
+from frontend3d.desks3d import Desks
 from frontend3d.figure3d import Figure
 from frontend3d.geometry import disc_node
 from frontend3d.looks3d import look_of
@@ -58,6 +59,7 @@ class View3D:
         self._walls: dict[int, list[pygame.Rect]] = {}  # each floor's, of the scene on screen
         self._openings: list = []  # of the staircases, between the floors
         self.npc_root = render.attachNewNode("npcs")
+        self.desks = Desks(render.attachNewNode("desks"))  # M4-4
         self.spots: list = []  # NodePaths, reused
         self.spot_root = render.attachNewNode("player spots")
         self.spot_root.setLightOff(1)
@@ -106,6 +108,7 @@ class View3D:
             self.scene = None
         self.built_for = scene
         self._all_shown = 0
+        self.desks.clear()
         self._walls, self._openings = {}, []
         if scene is None:
             return
@@ -161,16 +164,17 @@ class View3D:
 
     def shown_npcs(self, scene) -> dict:
         """M4-3: those of them the player can see, as the camera is now."""
+        seen = self.sight(scene)
+        return {npc: floor for npc, floor in self.npcs_about(scene).items() if seen(tuple(npc.position), floor)}
+
+    def sight(self, scene):
+        """``seen(point, floor)``: whether the player sees anyone there."""
         camera = scene.fp_camera()
         sight = Sight(camera.position, self.base_height(scene) + camera.eye_height, self._walls, self._openings)
         found = self.camera.find("**/+Camera")
         # (No window, as in tests: whichever way it looks.)
         seen = in_view(self.camera, found.node().getLens(), self.render) if found else lambda x, y, base: True
-        return {
-            npc: floor
-            for npc, floor in self.npcs_about(scene).items()
-            if seen(*npc.position, floor_height(floor)) and sight.sees(tuple(npc.position), floor)
-        }
+        return lambda point, floor: seen(*point, floor_height(floor)) and sight.sees(point, floor)
 
     def walkers(self) -> dict:
         """Each NPC's walker (how it moves: NPCWalker.velocity, .faces)."""
@@ -187,8 +191,13 @@ class View3D:
         shown = self.shown_npcs(scene)
         walkers = self.walkers()
         seats = self.seats()
-        self._forget_the_gone({npc.npc_id: npc for npc in (*walkers, *shown)})
         still = getattr(self.manager, "state", GameState.PLAYING) is not GameState.PLAYING  # caught in their stride
+        floor_ways = getattr(self.manager, "floor_ways", None)
+        if floor_ways:
+            made = {npc: self.figures.get(npc_id) for npc_id, npc in self._whose.items()}
+            self.desks.sync(floor_ways, 0.0 if still else dt, self.sight(scene), made.get, {npc.looks_like for npc in walkers})
+        rising = {npc: at for traffic in self.manager.traffic.values() if hasattr(traffic, "getting_up") for npc, at in traffic.getting_up().items()}
+        self._forget_the_gone({npc.npc_id: npc for npc in (*walkers, *shown)})
         for npc, walker in walkers.items():
             if npc in shown:
                 continue
@@ -213,6 +222,11 @@ class View3D:
             x, y, width, height = npc.rect  # its exact middle (a body may be 25 px wide)
             figure, motion = self.figures[npc_id], self.motions[npc_id]
             place = ((x + width / 2) / PX_PER_M, (y + height / 2) / PX_PER_M)
+            if npc in rising:
+                facing.target = facing.shown = self.desks.place_rising(node, npc, motion, rising[npc][0], floor, rising[npc][1])
+                motion.last = place
+                node.show()
+                continue
             if node.isHidden():
                 velocity = getattr(walker, "velocity", None) or (0.0, 0.0)
                 motion.take_up(place, (velocity[0] / PX_PER_M, velocity[1] / PX_PER_M), dt, seat)
@@ -235,6 +249,10 @@ class View3D:
 
     def _figure(self, npc) -> Figure:
         """What this NPC looks like: being made, or finished."""
+        if npc.looks_like is not None:
+            figure = self.figures[npc.npc_id] = self.desks.sitter(npc.looks_like).figure
+            self._whose[npc.npc_id] = npc
+            return figure
         figure = self.figures.get(npc.npc_id)
         if figure is None:
             shoulders, depth = npc.body if npc.body is not None else npc.rect.size
@@ -261,7 +279,10 @@ class View3D:
         """Whoever is back in class (or of the game before) is not kept."""
         for npc_id in [npc_id for npc_id, npc in self._whose.items() if present.get(npc_id) is not npc]:
             node = self.npcs.pop(npc_id, None)
+            figure = self.figures.get(npc_id)
             if node is not None:
+                if figure is not None and figure.node is not None and figure.node.getParent() == node:
+                    figure.node.detachNode()  # (at its desk by now, it may be)
                 node.removeNode()
             self.facings.pop(npc_id, None)
             self.motions.pop(npc_id, None)

@@ -8,10 +8,14 @@ are parts of the same floor, where everyone is in everyone's way).
 
 M4-2: an NPC comes from a seat of its class and goes back to it
 (classroom_ways: the ways through the classrooms and along the hallway,
-shared by both restrooms of the floor). It stands up, and is gone again,
+shared by both restrooms of the floor). It stands up
 only while the player does not see that seat: one who would be seen setting
-off comes from another class instead, and one back at its seat stands there
-until nobody looks. A classroom door is walked one way at a time.
+off comes from another class instead.
+
+M4-4 (classmates): in the player's class those who go are the pupils sitting
+there, of the NPC's gender and personality, seen or not; it takes them a
+moment to get up (GET_UP_S), and the chair is empty until they are back.
+Back at its seat everyone sits down: the trip ends there. A classroom door is walked one way at a time.
 """
 
 from __future__ import annotations
@@ -23,6 +27,7 @@ from random import Random
 import pygame
 
 from body_shape import Body
+from classmates import GET_UP_S
 from classroom_ways import LANE_SPREAD, FloorWays, Gate, Seat, seat_order
 from floor_plan import FloorRestroom
 from floor_walker import FloorWalker
@@ -95,6 +100,7 @@ class FloorTraffic(TailJoinTraffic):
         # hallway's lanes each keeps to (px from its middle).
         self._seats: dict[NPCTrip, Seat] = {}
         self._lines: dict[NPCTrip, float] = {}
+        self._rising: dict[NPCTrip, float] = {}  # for how long they have been getting up
         layout = restroom.map.npc_layout
         assert layout is not None
         super().__init__(
@@ -136,9 +142,11 @@ class FloorTraffic(TailJoinTraffic):
 
     def _step_out_of_classroom(self, trip: NPCTrip) -> bool:
         """Up from a seat the player does not see, of its class or else of
-        another; with none, it stays seated for now."""
-        for seat in self._seats_to_try(trip):
-            if self._floor.sees(seat.spot):
+        another; with none, it stays seated for now. A classmate of the
+        player's may be seen."""
+        for seat in self._seats_to_try(trip, leaving=True):
+            mate = self._floor.seated.get(seat)
+            if mate is None and self._floor.sees(seat.spot):
                 continue
             route = self._route_out(trip, seat.spot, self._standing(trip))
             if route is None or not self._place_if_free(trip, self.hallway, seat.spot):
@@ -147,17 +155,33 @@ class FloorTraffic(TailJoinTraffic):
             trip.waypoints = route
             trip.class_number = seat.class_number
             self._sit(trip, seat)
+            if mate is not None:
+                del self._floor.seated[seat]
+                trip.npc.looks_like = mate
+                self._rising[trip] = 0.0
             return True
         return False
 
-    def _seats_to_try(self, trip: NPCTrip) -> Iterator[Seat]:
-        """One free seat of its class, one of every other; then the rest."""
+    def getting_up(self) -> dict[NPC, tuple[Seat, float]]:
+        """Who is getting up, from where, for how long already."""
+        return {trip.npc: (self._seats[trip], since) for trip, since in self._rising.items()}
+
+    def _seats_to_try(self, trip: NPCTrip, leaving: bool = False) -> Iterator[Seat]:
+        """One free seat of its class, one of every other; then the rest.
+        ``leaving``: in the player's class, those someone like it sits in."""
         order = self._own_random(trip)
         others = [number for number in self._floor.classrooms if number != trip.class_number]
         order.shuffle(others)
         rest = []
         for number in (trip.class_number, *others):
-            seats = self._floor.free_seats(number)
+            if leaving and number == self._floor.home:
+                seats = [
+                    seat
+                    for seat, mate in self._floor.seated.items()
+                    if seat.class_number == number and type(mate) is type(trip.npc)
+                ]
+            else:
+                seats = self._floor.free_seats(number)
             order.shuffle(seats)
             yield from seats[:1]
             rest += seats[1:]
@@ -179,7 +203,17 @@ class FloorTraffic(TailJoinTraffic):
         trip.waypoints = [self._ways.entry]
         return trip
 
+    def update(self, dt: float, *args, **kwargs) -> None:
+        super().update(dt, *args, **kwargs)
+        self._floor.let_go()
+
     def _step_to_restroom(self, trip: NPCTrip, dt: float, is_reserved: StallFilter) -> None:
+        if trip in self._rising:
+            self._rising[trip] += dt
+            if self._rising[trip] < GET_UP_S:
+                trip.walker.wait()  # type: ignore[attr-defined]
+                return
+            del self._rising[trip]
         if trip.npc.location != self.hallway or self._may_walk(trip):
             super()._step_to_restroom(trip, dt, is_reserved)
 
@@ -213,12 +247,10 @@ class FloorTraffic(TailJoinTraffic):
             return
         if trip.walk(dt, self._bodies) or self._at_seat(trip):
             trip.waypoints = []
-            here = (trip.npc.position.x, trip.npc.position.y)
-            if not self._floor.sees(here):
-                trip.npc.location = None
-                self._trips.remove(trip)
-                self._floor.taken.discard(self._seats.pop(trip))
-                del self._lines[trip]
+            trip.npc.location = None
+            self._trips.remove(trip)
+            self._floor.sit_down(self._seats.pop(trip), trip.npc)
+            del self._lines[trip]
 
     def _at_seat(self, trip: NPCTrip) -> bool:
         """Held up right at its seat, someone standing there."""

@@ -10,6 +10,7 @@ import pygame
 
 from behavior import EatingBehavior, NormalUseBehavior, SmokingBehavior
 from camera import Camera
+from classmates import classmates
 from classroom_ways import FloorGround, FloorWays
 from collision import Bodies
 from fp_camera import FP_PITCH_LIMIT_DEG, FirstPersonCamera
@@ -160,6 +161,8 @@ class SceneManager:
         # M4-1: on the big map, the floor each hallway and restroom is on
         # (one map, where everyone is in everyone's way).
         self._spaces: dict[str, str] = {}
+        # M4-4: each floor's classrooms and who sits there (the big map).
+        self.floor_ways: dict[int, FloorWays] = {}
         # M4-2: what is in the way in each floor's hallway and classrooms.
         self._grounds: dict[str, FloorGround] = {}
         self.hud = UrgencyHUD()
@@ -720,6 +723,7 @@ class SceneManager:
         place (the home floor first, as _start_npc_traffic)."""
         scene = self.current_scene
         assert isinstance(scene, FloorScene)
+        self.floor_ways = {}
         for floor in (HOME_FLOOR, *(floor for floor in FLOORS if floor != HOME_FLOOR)):
             plan = scene.plans[floor]
             stalls = scene.maps[floor].stall_manager
@@ -728,6 +732,10 @@ class SceneManager:
             self._restroom_game_maps[plan.location_id] = scene.maps[floor]
             self._spaces[hallway_id(floor)] = plan.location_id
             ways = FloorWays(plan, partial(self.player_sees, floor))
+            self.floor_ways[floor] = ways
+            if floor == HOME_FLOOR and self.player is not None and self.player.class_number is not None:
+                ways.home = self.player.class_number
+                ways.seated = classmates(ways.classrooms[ways.home].seats, floor, self._own_random())
             turns = DoorTurns(ways.gates)
             self._grounds[hallway_id(floor)] = ways.ground
             rooms = {room.room_id: room for room in plan.npc_restrooms}
@@ -748,6 +756,12 @@ class SceneManager:
                 self.traffic[room.room_id] = traffic
                 self._restroom_game_maps[room.room_id] = GameMap(room.map, part)
                 self._spaces[room.room_id] = plan.location_id
+
+    def _own_random(self) -> Random:
+        """Other random numbers for this game, the game's left as they are."""
+        peek = Random()
+        peek.setstate(self.rng.getstate())
+        return Random(f"own {peek.random()}")
 
     def player_sees(self, floor: int, person: tuple[float, float]) -> bool:
         """M4-2: whether the player sees someone standing at ``person`` on

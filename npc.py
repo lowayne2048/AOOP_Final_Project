@@ -101,6 +101,8 @@ class NPC:
                 f"{type(initial_behavior).__name__} cannot start for NPC {npc_id!r}"
             )
         self._current_behavior = initial_behavior
+        # M4-4: the one of the player's classmates this is, on their way.
+        self.looks_like: NPC | None = None
         initial_behavior.on_start(self)
 
     @property

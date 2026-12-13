@@ -908,6 +908,7 @@ class Figure:
         self._steps[:0] = [
             *(lambda first=first: part(first) for first in range(0, columns, 16)),
             lambda: mesh.grid(grid, lambda row, k: tints[row][k], both=True),
+            lambda: mesh.flat(grid[-1], tints[-1][0]),  # the crown, seen from above
         ]
 
 

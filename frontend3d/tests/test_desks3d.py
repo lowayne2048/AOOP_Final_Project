@@ -1,0 +1,151 @@
+"""M4-4: the pupils at their desks as they are seen (desks3d)."""
+
+import math
+import os
+
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+os.environ.setdefault("SDL_NO_SIGNAL_HANDLERS", "1")
+
+import pytest  # noqa: E402
+from panda3d.core import NodePath  # noqa: E402
+
+from classmates import GET_UP_S  # noqa: E402
+from floor_plan import DESK  # noqa: E402
+from frontend3d import desks3d  # noqa: E402
+from frontend3d.desks3d import CHAIR_M, DESK_M, DOING, desk_pose, place  # noqa: E402
+from frontend3d.figure3d import Figure  # noqa: E402
+from frontend3d.game3d import Frontend, new_game  # noqa: E402
+from frontend3d.looks3d import HEIGHTS, Look, look_of  # noqa: E402
+from frontend3d.motion3d import Motion, strike  # noqa: E402
+from frontend3d.tests.test_motion3d import _points  # noqa: E402
+from frontend3d.world3d import PX_PER_M, floor_height  # noqa: E402
+from map_data import HOME_FLOOR  # noqa: E402
+from tests.test_classmates import _set_off  # noqa: E402
+
+DT = 1 / 60
+BODIES = {"male": (0.50, 0.26), "female": (0.40, 0.28)}
+
+
+def _frontend():
+    frontend = Frontend(new_game(None, 7, "male"), NodePath("render"), NodePath("camera"))
+    frontend.view.sight = lambda scene: lambda point, floor: True
+    for traffic in frontend.manager.traffic.values():
+        traffic.stop_arrivals()
+    return frontend
+
+
+@pytest.mark.parametrize("gender", ["male", "female"])
+def test_the_hands_are_on_the_desk_not_in_it_and_the_knees_under_it(gender) -> None:
+    edge = (12 + 2 + 2) / PX_PER_M  # the desk's near side before the hips: CHAIR, CHAIR_GAP
+    for height in HEIGHTS[gender][2:]:
+        figure, motion = Figure(Look(gender, height, "bob" if gender == "female" else "short_boy"), *BODIES[gender]), Motion(gender, "a")
+        motion.size = figure.lift
+        for doing in (*DOING, "chat"):
+            strike(figure, desk_pose(motion, doing, 1))
+            knees = max(figure.joints[f"shin_{side}"].getTightBounds(figure.node)[1].z for side in ("left", "right"))
+            assert knees < DESK_M - 0.16 + 0.03, doing  # the tray's underside
+            for side in ("left", "right"):
+                arm = _points(figure.joints[f"forearm_{side}"].getChild(0), figure.node)
+                if doing == "chat":
+                    assert min(p.z for p in arm) > CHAIR_M + 0.05 and max(p.y for p in arm) < edge + 0.12
+                    continue
+                over = [p.z for p in arm if p.y > edge + 0.02]
+                assert over and DESK_M - 0.012 < min(over) < DESK_M + (0.20 if doing == "phone" else 0.05), (doing, height)
+            face = figure.joints["head"].getTightBounds(figure.node)[0].z
+            assert face > DESK_M - 0.02, doing
+
+
+def test_the_whole_class_sits_at_its_desks_in_two_pieces_each() -> None:
+    frontend = _frontend()
+    ways, desks = frontend.manager.floor_ways[HOME_FLOOR], frontend.view.desks
+    assert set(desks.sitters) == set(ways.seated.values())
+    frontend.step(DT)
+    chats = {}
+    for seat, npc in ways.seated.items():
+        sitter = desks.sitters[npc]
+        assert sitter.still is not None and not sitter.node.isHidden()
+        parts = sitter.node.findAllMatches("**/+GeomNode")
+        assert sum(part.node().getNumGeoms() for part in parts) <= 3  # the phone, a third
+        at = sitter.node.getPos()
+        assert abs(at.x * PX_PER_M - seat.chair[0]) < 3 and abs(-at.y * PX_PER_M - seat.chair[1]) < 1
+        assert at.z == pytest.approx(floor_height(HOME_FLOOR) / PX_PER_M)
+        assert sitter.node.getH() == pytest.approx(-90)  # the blackboard: east
+        low, high = sitter.node.getTightBounds()
+        assert (high.y - low.y) * PX_PER_M < 2 * DESK[1]
+        if sitter.doing[0] == "chat":
+            chats[seat.index] = sitter.doing[1]
+    assert chats and all(chats.get(index + side) == -side for index, side in chats.items())  # with each other
+
+
+def test_up_and_down_without_a_jump_as_the_same_one() -> None:
+    frontend = _frontend()
+    manager, view = frontend.manager, frontend.view
+    ways, traffic = manager.floor_ways[HOME_FLOOR], manager.traffic["mens"]
+    traffic._bodies = manager.bodies()
+    trip = _set_off(traffic, ways)
+    seat, npc = traffic.seat_of(trip), trip.npc
+    mate = npc.looks_like
+    figure = view.desks.sitters[mate].figure
+    assert look_of(npc) == look_of(mate) == figure.look
+
+    def head():
+        return figure.joints["head"].getPos(view.render)
+
+    frontend.step(DT)
+    assert view.desks.sitters[mate].node.isHidden() and view.npcs[npc.npc_id].isAncestorOf(figure.node)
+    heads = [head()]
+    low = heads[0].z
+    for _ in range(round(GET_UP_S / DT) + 30):
+        frontend.step(DT)
+        heads.append(head())
+    assert max((a - b).length() for a, b in zip(heads, heads[1:])) < 0.07
+    assert heads[-1].z - low > 0.30
+    # Back: down on it again, then still.
+    traffic._trips.remove(trip)
+    npc.location = None
+    npc.position.update(seat.spot)
+    ways.sit_down(seat, npc)
+    heads = []
+    for _ in range(round((GET_UP_S + desks3d.AROUND_S) / DT) + 3):
+        frontend.step(DT)
+        if view.desks.sitters[mate].still is None:
+            heads.append(head())
+    assert len(heads) > 80 and max((a - b).length() for a, b in zip(heads, heads[1:])) < 0.07
+    assert heads[0].z - heads[-1].z > 0.30
+    assert view.desks.sitters[mate].still is not None and npc.npc_id not in view.npcs
+    assert view.desks.sitters[mate].node.getNumChildren() == 1  # not the one of before too
+    assert view.desks.sitters[mate].figure is figure
+
+
+def test_whoever_is_gone_from_another_class_and_the_last_game_are_let_go() -> None:
+    frontend = _frontend()
+    manager, view = frontend.manager, frontend.view
+    ways = manager.floor_ways[HOME_FLOOR]
+    number = next(number for number in ways.classrooms if number != ways.home)
+    seat = ways.classrooms[number].seats[0]
+    trip = manager.traffic["mens"]._new_trip()
+    manager.traffic["mens"]._trips.remove(trip)
+    ways.sees = lambda point: True
+    ways.sit_down(seat, trip.npc)
+    frontend.step(DT)
+    assert trip.npc in view.desks.sitters
+    ways.sees = lambda point: False
+    frontend.step(DT)
+    assert trip.npc not in view.desks.sitters
+    old = set(view.desks.sitters)
+    manager.start_game("male")
+    frontend.step(DT)
+    assert set(view.desks.sitters) == set(manager.floor_ways[HOME_FLOOR].seated.values()) and not old & set(view.desks.sitters)
+    assert view.desks.root.getNumChildren() == len(view.desks.sitters)
+
+
+def test_beside_the_chair_at_the_end_and_over_it_at_the_start() -> None:
+    frontend = _frontend()
+    ways = frontend.manager.floor_ways[HOME_FLOOR]
+    seat = next(iter(ways.seated))
+    figure, motion, node = Figure(Look("female", 1.58, "bob"), *BODIES["female"]), Motion("female", "a"), NodePath("node")
+    figure.node.reparentTo(node)
+    pose = desk_pose(motion, "write")
+    for since, (x, y), yaw in ((0.0, seat.chair, 0.0), (GET_UP_S, seat.spot, 90.0)):
+        assert place(node, figure, motion, seat, HOME_FLOOR, since, pose) == pytest.approx(yaw)
+        assert math.dist((node.getX() * PX_PER_M, -node.getY() * PX_PER_M), (x, y)) < 2.1

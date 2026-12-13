@@ -156,5 +156,6 @@ def grade_of(npc_id: str) -> int:
 
 
 def look_of(npc) -> Look:
-    """This NPC's look, always the same."""
+    """This NPC's look, always the same (M4-4: a classmate's, its own)."""
+    npc = getattr(npc, "looks_like", None) or npc
     return random_look(Random(f"{npc.npc_id}:{npc.walk_speed!r}"), str(npc.gender), manner_of(npc), grade_of(npc.npc_id))

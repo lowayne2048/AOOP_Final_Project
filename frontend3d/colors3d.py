@@ -237,3 +237,6 @@ CLIPS: tuple[Color, ...] = (  # hair clips, bands, bows
 )
 EARRING: Color = (232, 204, 120)
 GRADES: dict[int, Color] = {1: (196, 72, 72), 2: (70, 116, 168), 3: (92, 150, 92)}
+
+# M4-4: in a pupil's hands.
+PHONE, PHONE_LIGHT = (34, 36, 42), (150, 190, 226)

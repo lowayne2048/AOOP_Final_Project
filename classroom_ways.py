@@ -35,6 +35,7 @@ from floor_plan import (
     FloorPlan,
 )
 from map_data import Point, RectData
+from npc import NPC
 from walk_grid import _line_meets
 
 # The widest body (layout_prototypes.LAYOUT_BODIES: a man's): across the
@@ -142,6 +143,11 @@ class Seat:
     index: int  # in FloorPlan.seats
     aisle: int
     spot: Point
+
+    @property
+    def chair(self) -> Point:
+        """The middle of its chair."""
+        return (self.spot[0], self.spot[1] - DESK[1] / 2 - FROM_OWN_DESK)
 
 
 @dataclass(frozen=True)
@@ -370,13 +376,35 @@ class FloorWays:
         }
         self.hallway_top = next(iter(self.classrooms.values())).hallway_top
         self.hallway_bottom = self.hallway_top + HALLWAY_WIDTH
+        # Seats whose owner is out, or (but in the player's class) back.
         self.taken: set[Seat] = set()
+        # M4-4 (classmates): the player's class, None on the other floors,
+        # and everyone sitting at their desk.
+        self.home: int | None = None
+        self.seated: dict[Seat, NPC] = {}
 
     def room_at(self, point: Point) -> ClassroomWays | None:
         return next((room for room in self.classrooms.values() if room.is_in(point)), None)
 
     def free_seats(self, class_number: int) -> list[Seat]:
-        return [seat for seat in self.classrooms[class_number].seats if seat not in self.taken]
+        return [
+            seat
+            for seat in self.classrooms[class_number].seats
+            if seat not in self.taken and seat not in self.seated
+        ]
+
+    def sit_down(self, seat: Seat, npc: NPC) -> None:
+        """``npc`` is back at its ``seat``."""
+        self.seated[seat] = npc if npc.looks_like is None else npc.looks_like
+        if seat.class_number == self.home:
+            self.taken.discard(seat)
+
+    def let_go(self) -> None:
+        """Whoever is back in another class is there only while seen."""
+        for seat in [seat for seat in self.seated if seat.class_number != self.home]:
+            if not self.sees(seat.spot) and not self.sees(seat.chair):
+                del self.seated[seat]
+                self.taken.discard(seat)
 
     def along_the_hallway(self, start: Point, end: Point, offset: float) -> list[Point]:
         """Between two points at the hallway's wall: over to the lane for

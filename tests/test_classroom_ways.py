@@ -262,12 +262,13 @@ def test_standing_up_where_the_player_does_not_look() -> None:
     assert traffic._step_out_of_classroom(trip)
     assert trip.class_number == traffic.seat_of(trip).class_number != drawn
 
-    floor.sees = lambda point: True
+    # (M4-4: but for the player's classmates, who may be seen.)
+    floor.sees, floor.home, floor.seated = (lambda point: True), None, {}
     trip = traffic._new_trip()
     assert not traffic._step_out_of_classroom(trip) and trip.npc.location is None
 
 
-def test_back_at_the_seat_it_stands_until_nobody_looks() -> None:
+def test_back_at_a_seat_of_another_class_it_sits_until_nobody_looks() -> None:
     manager = _game()
     for traffic in manager.traffic.values():
         traffic.stop_arrivals()
@@ -281,14 +282,17 @@ def test_back_at_the_seat_it_stands_until_nobody_looks() -> None:
         if trip.phase is TripPhase.TO_CLASSROOM:
             break
     seat = traffic.seat_of(trip)
+    assert seat.class_number != floor.home
     floor.sees = lambda point: True
     for _ in range(round(50 / FRAME)):
+        last = tuple(trip.npc.position)
         manager.update(FRAME, _NoKeys())
-    assert trip in traffic.trips and tuple(trip.npc.position) == seat.spot
-    assert trip.walker.still_s > 2
+    assert math.dist(last, seat.spot) < 4
+    assert trip not in traffic.trips and trip.npc.location is None  # in nobody's way
+    assert floor.seated[seat] is trip.npc and seat in floor.taken and seat not in floor.free_seats(seat.class_number)
     floor.sees = lambda point: False
     manager.update(FRAME, _NoKeys())
-    assert trip not in traffic.trips and trip.npc.location is None and seat not in floor.taken
+    assert seat not in floor.seated and seat not in floor.taken
 
 
 def test_the_player_in_a_doorway_sends_people_out_by_the_other_door() -> None:
@@ -381,12 +385,13 @@ def test_a_break_seen_from_the_hallway() -> None:
                 if frame and npc not in last:
                     came += 1
                     assert math.dist(npc.position, seat.spot) < 4
-                    assert not manager.player_sees(floor, seat.spot), npc.npc_id
+                    assert npc.looks_like is not None or not manager.player_sees(floor, seat.spot), npc.npc_id
         for npc in last.keys() - here.keys():
             gone += 1
             position, floor, seat = last[npc]
             assert math.dist(position, seat.spot) < 30
-            assert not manager.player_sees(floor, position), npc.npc_id
+            if manager.player_sees(floor, position):  # M4-4: sitting there
+                assert manager.floor_ways[floor].seated[seat] in (npc, npc.looks_like)
         last = here
     assert came > 50 and gone > 20
 

@@ -166,7 +166,7 @@ class Motion:
         if self.sitting <= 0 or self.seat is None:
             return upright
         share = self._down()
-        pose = mixed_pose(upright, self._seated(self.seat), share)
+        pose = mixed_pose(upright, self.seated_pose(self.seat), share)
         return replace(pose, lean=pose.lean + BOW_DEG * sin(pi * share))
 
     def _down(self) -> float:
@@ -181,7 +181,7 @@ class Motion:
         most = seated_legs(self.gender, self.size, self.seat.height)[0]
         return self.seat.back * sin(radians(min(90.0, self._down() * most))) / sin(radians(min(90.0, most)))
 
-    def _seated(self, seat: Seat) -> Pose:
+    def seated_pose(self, seat: Seat) -> Pose:
         """Upright on it, the hands on the thighs; breathing, a look about."""
         (thigh, raised, toes), t = seated_legs(self.gender, self.size, seat.height), self.clock * self.pace
         bent = self.bent + 0.6 * sin(1.3 * t)
