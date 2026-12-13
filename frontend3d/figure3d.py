@@ -2,7 +2,8 @@
 triangles, no model files. The feet at the origin, facing +Y; every part
 that moves is a node of its own that turns about its joint (``PARTS``:
 shoulders, elbows, hips, knees, ankles, the neck), and a skirt gives way to the
-legs under it (``sway``). How they move: motion3d.
+legs under it (``sway``); whoever sits wears another, over their lap
+(``sit``). How they move: motion3d.
 
 Sizes are metres for someone 1.60 m (a girl) or 1.70 m (a boy) tall; the
 whole figure is scaled to its height, and fitted across to the body that
@@ -13,7 +14,7 @@ from __future__ import annotations
 
 from array import array
 from itertools import chain
-from math import cos, hypot, pi, sin, sqrt
+from math import cos, hypot, pi, radians, sin, sqrt
 from struct import Struct
 
 from panda3d.core import (
@@ -26,6 +27,7 @@ from panda3d.core import (
     GeomVertexFormat,
     GeomVertexWriter,
     InternalName,
+    LMatrix4f,
     NodePath,
     SliderTable,
     SparseArray,
@@ -45,6 +47,7 @@ PARTS = {  # each part, and the one it hangs from
 ANKLE_M = 0.075  # over the floor
 WAIST_M = 0.95  # a trunk leans and turns about it
 SKIRT_SWAY_M = 0.160  # how far a skirt's hem goes out at the most
+MOST_SWAY = {"front": 2.8, "back": 1.0}
 AROUND = 36  # faces round a trunk or a head
 FACE_LAYER = 0.0004  # m between a face's layers: no outline between them
 
@@ -222,9 +225,10 @@ class Figure:
         self.joints: dict[str, NodePath] = {}
         self.sliders: dict[str, UserVertexSlider] = {}
         self.lift = 1.0  # its scale up the body
+        self.skirts: tuple[NodePath, NodePath] | None = None  # standing, sitting
         self._inner = NodePath("figure")
         self._steps = [
-            self._trunk_skin, *((self._blouse, self._skirt) if self.girl else (self._shirt, self._trousers)),
+            self._trunk_skin, *((self._blouse, self._skirt, self._lap) if self.girl else (self._shirt, self._trousers)),
             self._legs, self._arms, self._head, self._face, self._hair,
             *(lambda step=step, name=name: step(name) for name in PARTS for step in (self._about_joint, self._join)), self._fit,
         ]
@@ -255,7 +259,8 @@ class Figure:
         if name == "head":
             joint.setScale(HEAD_SIZE[self.look.gender])
         if name == "trunk" and self.girl:  # (beside it: it does not lean along)
-            self._inner.attachNewNode(self._skirt_node())
+            standing = self._inner.attachNewNode(self._skirt_node())
+            self.skirts = standing, NodePath(self.lap.node())
         self.joints[name] = joint
 
     def _fit(self) -> None:
@@ -269,6 +274,9 @@ class Figure:
         # What sticks out before or behind (toes, a tail of hair) within it.
         self._inner.setY(max(0.0, -depth / 2 - low.y * deep) + min(0.0, depth / 2 - high.y * deep))
         self.lift = scale
+        if self.skirts is not None:
+            self.skirts[1].reparentTo(self._inner)
+            self.skirts[1].stash()
         self.node = NodePath(f"person-{self.look.gender}")
         self._inner.reparentTo(self.node)
         self.meshes = {}
@@ -279,10 +287,29 @@ class Figure:
         return self._inner
 
     def sway(self, front: float, back: float) -> None:
-        """The skirt's hem out before and behind (0 to 1)."""
+        """The skirt's hem out before and behind (1: as far as in a stride;
+        sitting down, further before)."""
         for name, out in (("front", front), ("back", back)):
             if name in self.sliders:
-                self.sliders[name].setSlider(max(0.0, min(1.0, out)))
+                self.sliders[name].setSlider(max(0.0, min(MOST_SWAY[name], out)))
+
+    def sit(self, thigh: float | None) -> None:
+        """The skirt over the lap of someone whose thighs are ``thigh``
+        degrees up; None: standing."""
+        if self.skirts is None:
+            return
+        standing, lap = self.skirts
+        if thigh is None:
+            lap.stash()
+            standing.unstash()
+            return
+        standing.stash()
+        lap.unstash()
+        # It is made for thighs at 90: sloped as they are, and as much
+        # thicker up and down about their joints.
+        rise, hip = radians(thigh), self.pivots["leg_left"][2]
+        thick = 1 / sin(rise)
+        lap.setMat(LMatrix4f(1, 0, 0, 0, 0, sin(rise), -cos(rise), 0, 0, 0, thick, 0, 0, 0, hip * (1 - thick), 1))
 
     def _size(self, height: float) -> tuple[float, float]:
         """The trunk's half width and half depth at ``height``."""
@@ -443,6 +470,39 @@ class Figure:
                 mesh.flat([low[k], low[n], high[n], high[k]], c.PLEATS if k % 2 == 0 else mixed(c.PLEATS, (0, 0, 0), 0.22))
         under = [(x * 0.98, y * 0.98, z + 0.012) for x, y, z in rows[0]]
         mesh.flat(under[::-1], c.PLEATS_UNDER)
+
+    def _lap(self) -> None:
+        """The same skirt on someone sitting: from the waist over both
+        thighs, held level, and under them; closed before the knees."""
+        self.lap = mesh = Skin("lap")
+        b, count = self.build, 26
+        thigh = 0.064 + 0.060 * b  # to the outer side of one
+        # From the waist to the hem, where (y, height) its front, sides and
+        # back are, how wide it is, how square.
+        shape = (
+            ((0.076 * b, 0.965), (0.0, 0.965), (-0.076 * b, 0.965), 0.112 * b, 1.0),
+            ((0.092 * b, 0.930), (0.0, 0.915), (-0.094 * b, 0.900), 0.130 * b, 1.0),
+            ((0.112 * b, 0.912), (0.01, 0.865), (-0.112 * b, 0.820), 0.152 * b, 0.9),
+            ((0.150, 0.834 + 0.072 * b), (0.05, 0.825), (-0.105 * b, 0.762), thigh + 0.030, 0.75),
+            ((0.200, 0.834 + 0.068 * b), (0.12, 0.820), (-0.06, 0.809 - 0.072 * b), thigh + 0.026, 0.6),
+            ((0.250, 0.834 + 0.064 * b), (0.21, 0.820), (0.10, 0.807 - 0.068 * b), thigh + 0.022, 0.55),
+            ((0.300, 0.834 + 0.059 * b), (0.30, 0.820), (0.30, 0.806 - 0.061 * b), thigh + 0.020, 0.55),
+        )
+        rows = []
+        for front, side, back, wide, square in shape:
+            row = []
+            for k in range(count * 2):
+                turn = 2 * pi * ((k // 2) + (0.82 if k % 2 else 0.0)) / count  # pleats as _skirt's
+                out = 1.0 if k % 2 else 0.975
+                end = front if cos(turn) > 0 else back
+                share, across = out * abs(cos(turn)) ** square, out * abs(sin(turn)) ** square
+                row.append((-wide * across * (1 if sin(turn) > 0 else -1), *(s + (e - s) * share for s, e in zip(side, end))))
+            rows.append(row)
+        for low, high in zip(rows[1:], rows):
+            for k in range(len(low)):
+                n = (k + 1) % len(low)
+                mesh.flat([low[k], low[n], high[n], high[k]], c.PLEATS if k % 2 == 0 else mixed(c.PLEATS, (0, 0, 0), 0.22))
+        mesh.flat([(x * 0.98, y - 0.008, 0.82 + (z - 0.82) * 0.98) for x, y, z in rows[-1]][::-1], c.PLEATS_UNDER)
 
     def _skirt_node(self) -> GeomNode:
         """The skirt, its hem free to give way before and behind

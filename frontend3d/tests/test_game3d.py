@@ -1,5 +1,6 @@
 """T1-2a: the game played in the 3D front end (input3d, view3d, game3d)."""
 
+import math
 import os
 import subprocess
 import sys
@@ -134,7 +135,8 @@ def test_the_door_panels_swing_with_the_stall_doors() -> None:
 def test_each_npc_in_sight_is_a_person_on_its_body() -> None:
     """T1-3 (was a column, T1-2a): a person on the middle of the NPC's body,
     its shoulders along the body's shoulders (the way it lies in the game),
-    as tall as its look says (looks3d); the rest hidden."""
+    as tall as its look says (looks3d), or sitting behind it (NPC-3); the rest
+    hidden."""
     from frontend3d.looks3d import look_of
     from frontend3d.motion3d import STRAIGHT, strike
 
@@ -149,8 +151,14 @@ def test_each_npc_in_sight_is_a_person_on_its_body() -> None:
             node = frontend.view.npcs[npc.npc_id]
             assert not node.isHidden()
             x, y, width, height = npc.rect
-            assert _close(tuple(node.getPos()), to_world(x + width / 2, y + height / 2, 0))
             facing = frontend.view.facings[npc.npc_id]
+            middle, back = to_world(x + width / 2, y + height / 2, 0), frontend.view.motions[npc.npc_id].back
+            if back > 0:  # NPC-3: on a toilet, or on the way down or up: right behind where it stands
+                turned = math.radians(facing.shown)
+                behind = to_world(x + width / 2 - 50 * back * math.cos(turned), y + height / 2 - 50 * back * math.sin(turned), 0)
+                assert _close(tuple(node.getPos()), behind)
+                continue
+            assert _close(tuple(node.getPos()), middle)
             if facing.shown != facing.target:
                 continue  # turning
             settled += 1

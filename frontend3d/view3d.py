@@ -27,7 +27,7 @@ from frontend3d.figure3d import Figure
 from frontend3d.geometry import disc_node
 from frontend3d.looks3d import look_of
 from frontend3d.motion3d import Motion, strike
-from frontend3d.people3d import Facing, person_heading
+from frontend3d.people3d import Facing, person_heading, stall_seat
 from frontend3d.restroom3d import StallDoorView, build_restroom_scene, kind_of
 from frontend3d.scene3d import build_scene
 from frontend3d.sight3d import Sight, in_view
@@ -176,11 +176,17 @@ class View3D:
         """Each NPC's walker (how it moves: NPCWalker.velocity, .faces)."""
         return {trip.npc: trip.walker for traffic in self.manager.traffic.values() for trip in traffic.trips}
 
+    def seats(self) -> dict:
+        """Whoever sits, or is to sit down: on what, facing which way."""
+        found = {trip.npc: stall_seat(trip) for traffic in self.manager.traffic.values() for trip in traffic.trips}
+        return {npc: seat for npc, seat in found.items() if seat is not None}
+
     def _sync_npcs(self, scene, dt: float) -> None:
         from scenes import GameState
 
         shown = self.shown_npcs(scene)
         walkers = self.walkers()
+        seats = self.seats()
         self._forget_the_gone({npc.npc_id: npc for npc in (*walkers, *shown)})
         still = getattr(self.manager, "state", GameState.PLAYING) is not GameState.PLAYING  # caught in their stride
         for npc, walker in walkers.items():
@@ -190,7 +196,7 @@ class View3D:
             if node is not None and not node.isHidden():
                 node.hide()
             if npc.location is not None:  # which way it stands when it comes into sight
-                self._facing(npc).update(npc, walker, math.inf)
+                self._facing(npc).update(npc, walker, math.inf, seats[npc][1] if npc in seats else None)
         for npc, floor in shown.items():
             npc_id = npc.npc_id
             node = self.npcs.get(npc_id)
@@ -201,17 +207,23 @@ class View3D:
                 self.npcs[npc_id] = node
                 self.motions[npc_id] = Motion(str(npc.gender), npc_id)
             walker = walkers.get(npc)
-            yaw = self._facing(npc).update(npc, walker, dt)
+            seat, out = seats.get(npc, (None, None))
+            facing = self._facing(npc)
+            yaw = facing.update(npc, walker, dt, out)
             x, y, width, height = npc.rect  # its exact middle (a body may be 25 px wide)
             figure, motion = self.figures[npc_id], self.motions[npc_id]
             place = ((x + width / 2) / PX_PER_M, (y + height / 2) / PX_PER_M)
             if node.isHidden():
                 velocity = getattr(walker, "velocity", None) or (0.0, 0.0)
-                motion.take_up(place, (velocity[0] / PX_PER_M, velocity[1] / PX_PER_M), dt)
+                motion.take_up(place, (velocity[0] / PX_PER_M, velocity[1] / PX_PER_M), dt, seat)
                 node.show()
-            strike(figure, motion.update(place, 0.0 if still else dt, figure.lift, getattr(walker, "faces", None) is not None))
-            node.setPos(*to_world(x + width / 2, y + height / 2, floor_height(floor)))
+            if not facing.turned:
+                seat = None  # round first, then down
+            strike(figure, motion.update(place, 0.0 if still else dt, figure.lift, getattr(walker, "faces", None) is not None, seat))
             node.setH(person_heading(yaw))
+            node.setPos(*to_world(x + width / 2, y + height / 2, floor_height(floor)))
+            if motion.back:
+                node.setPos(node, 0, -motion.back, 0)
         self._make_ahead(scene)
 
     def _facing(self, npc) -> Facing:

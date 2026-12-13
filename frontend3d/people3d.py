@@ -7,15 +7,24 @@ it walks sideways (NPCWalker.faces, someone squeezing into a line), else the
 way it walks, else the way it last faced; always along the axis its body
 lies on in the game (NPC.lies_across), so what is seen is the body that
 collides. Turning shows over a moment (TURN_DEG_S).
+
+NPC-3: whoever is using a stall sits on its toilet (``stall_seat``), facing
+the door. In the game they stand before it all the while; only the view
+moves them back.
 """
 
 from __future__ import annotations
 
 import math
 
-from frontend3d.world3d import heading
+from frontend3d.motion3d import Seat
+from frontend3d.world3d import PX_PER_M, heading
+from map_data import FP_FIXTURE_HEIGHTS
+from npc_trip import TripPhase
 
 TURN_DEG_S = 540.0
+TURNED_DEG = 40.0  # off the way it is to sit, at the most, before it sits down
+HIPS_FROM_EDGE_PX = 14.0  # of a toilet, on its seat: clear of the lid behind
 STILL_PX_S = 1.0  # npc_walker.STILL_SPEED: slower than this is standing
 
 
@@ -33,6 +42,23 @@ def snap_to_body(yaw_deg: float, across: bool | None, previous: float | None = N
     return 90.0 if along >= 0 else -90.0
 
 
+def stall_seat(trip) -> tuple[Seat, tuple[float, float]] | None:
+    """What the NPC of ``trip`` is to sit on as it is now, and which way
+    (map x, y) it faces there; None: it stands."""
+    stall = getattr(trip, "stall", None)
+    if getattr(trip, "phase", None) is not TripPhase.USING or stall is None or stall.toilet_rect is None:
+        return None
+    if trip.npc.body is None:
+        return None  # (the old restrooms' squares)
+    left, top, across, deep = stall.toilet_rect
+    out = (-stall.inward_direction[0], -stall.inward_direction[1])
+    edge = (left + (1 + out[0]) * across / 2, top + (1 + out[1]) * deep / 2)
+    x, y, width, height = trip.npc.rect
+    before = (x + width / 2 - edge[0]) * out[0] + (y + height / 2 - edge[1]) * out[1]
+    seat = Seat(FP_FIXTURE_HEIGHTS["stall"][1] / PX_PER_M, (before + HIPS_FROM_EDGE_PX) / PX_PER_M)
+    return seat, out
+
+
 class Facing:
     """One NPC's facing as seen: where it should face (``target``) and where
     it is shown facing (``shown``, turning towards it)."""
@@ -41,11 +67,19 @@ class Facing:
         self.target: float | None = None
         self.shown: float | None = None
 
-    def update(self, npc, walker, dt: float) -> float:
+    @property
+    def turned(self) -> bool:
+        """Whether it has (all but) turned the way it is to face."""
+        return self.shown is not None and abs((self.target - self.shown + 180.0) % 360.0 - 180.0) <= TURNED_DEG
+
+    def update(self, npc, walker, dt: float, out: tuple[float, float] | None = None) -> float:
+        """``out``: the way it faces on its seat, if it is to sit."""
         wanted = self.target
         faces = getattr(walker, "faces", None) if walker is not None else None
         velocity = getattr(walker, "velocity", None) if walker is not None else None
-        if faces is not None and (faces[0] or faces[1]):
+        if out is not None:
+            wanted = math.degrees(math.atan2(out[1], out[0]))
+        elif faces is not None and (faces[0] or faces[1]):
             wanted = math.degrees(math.atan2(faces[1], faces[0]))
         elif velocity is not None and velocity.length() >= STILL_PX_S:
             wanted = math.degrees(math.atan2(velocity.y, velocity.x))

@@ -14,8 +14,9 @@ from pygame import Vector2  # noqa: E402
 from frontend3d import people3d  # noqa: E402
 from frontend3d.figure3d import Figure  # noqa: E402
 from frontend3d.looks3d import Look  # noqa: E402
-from frontend3d.people3d import TURN_DEG_S, Facing, person_heading, snap_to_body  # noqa: E402
+from frontend3d.people3d import TURN_DEG_S, Facing, person_heading, snap_to_body, stall_seat  # noqa: E402
 from frontend3d.world3d import PX_PER_M, to_world  # noqa: E402
+from npc_trip import TripPhase  # noqa: E402
 
 
 def _npc(across: bool | None):
@@ -180,6 +181,122 @@ def view3d_lift() -> float:
 
 def _close(a, b, tolerance=1e-4) -> bool:
     return all(abs(p - q) <= tolerance for p, q in zip(a, b))
+
+
+# --- in the stalls (NPC-3) --------------------------------------------------------
+
+
+def _in_a_stall(stall, gender="male"):
+    """A trip of someone using ``stall``, standing where the game has them."""
+    from npc import FemaleNormalStudent, MaleNormalStudent
+    from layout_prototypes import BODIES
+
+    npc = (MaleNormalStudent if gender == "male" else FemaleNormalStudent)(f"{stall.restroom_id}-npc-1", "")
+    npc.set_body(BODIES[gender])
+    npc.face((-stall.inward_direction[0], -stall.inward_direction[1]))
+    npc.place("here", stall.npc_use_point)
+    return SimpleNamespace(npc=npc, stall=stall, phase=TripPhase.USING, walker=None)
+
+
+def _all_stalls() -> list:
+    from floor_plan import floor_plan
+    from map_data import HOME_FLOOR
+    from layout_prototypes import LAYOUTS_BY_NAME
+    from stall_manager import StallManager
+
+    return [stall for data in (floor_plan(HOME_FLOOR).map, LAYOUTS_BY_NAME["V5"].map)
+            for stall in StallManager("all", data.stalls, any_restroom=True).stalls.values()]
+
+
+def test_whoever_uses_a_stall_sits_on_its_toilet_clear_of_the_door() -> None:
+    """In every stall, the tallest too: the hips over the seat, all of them
+    between the boards, behind the lid's foot, out of the door's way."""
+    from frontend3d.looks3d import HEIGHTS
+    from frontend3d.motion3d import Motion, strike
+
+    stalls = _all_stalls()
+    assert len(stalls) >= 11
+    made = {gender: Figure(Look(gender, HEIGHTS[gender][3], style, build="sturdy"), *(size / PX_PER_M for size in body))
+            for gender, style, body in (("male", "short_boy", (25, 13)), ("female", "bob", (20, 14)))}
+    for stall in stalls:
+        gender = "female" if "womens" in stall.restroom_id else "male"
+        trip, figure, motion = _in_a_stall(stall, gender=gender), made[gender], Motion(gender, "a")
+        seat, out = stall_seat(trip)
+        x, y = stall.inward_direction
+        assert out == (-x, -y)
+        motion.take_up((0, 0), (0, 0), 0.0, seat)
+        strike(figure, motion.update((0, 0), 1 / 60, figure.lift, seat=seat))
+        root = figure.node
+        root.setH(person_heading(math.degrees(math.atan2(out[1], out[0]))))
+        rect = trip.npc.rect
+        root.setPos(*to_world(rect.x + rect.width / 2, rect.y + rect.height / 2))
+        root.setPos(root, 0, -motion.back, 0)
+        hips = root.getPos() * PX_PER_M
+        left, top, width, depth = stall.toilet_rect
+        edge = (left + width / 2 + out[0] * width / 2, top + depth / 2 + out[1] * depth / 2)
+        assert (hips.x - edge[0]) * out[0] + (-hips.y - edge[1]) * out[1] == pytest.approx(-14, abs=0.01)
+        assert abs((hips.x - edge[0]) * out[1] + (-hips.y - edge[1]) * out[0]) < 1.1  # on its middle
+        low, high = root.getTightBounds()
+        inside = stall.interior_rect
+        assert inside[0] < low.x * PX_PER_M and high.x * PX_PER_M < inside[0] + inside[2]
+        assert inside[1] < -high.y * PX_PER_M and -low.y * PX_PER_M < inside[1] + inside[3]
+        (hx, hy), reach = stall.door.hinge, stall.door.length
+        for part in root.findAllMatches("**/+GeomNode"):
+            a, b = part.getTightBounds(root.getParent() if root.hasParent() else root.getTop())
+            for px in (a.x, b.x):
+                for py in (a.y, b.y):
+                    assert math.hypot(px * PX_PER_M - hx, -py * PX_PER_M - hy) > reach - 1.0, (stall.stall_id, part.getName())
+        root.clearTransform()
+
+
+def test_only_someone_using_a_stall_sits() -> None:
+    trip = _in_a_stall(_all_stalls()[0])
+    assert stall_seat(trip) is not None
+    for phase in TripPhase:
+        trip.phase = phase
+        assert (stall_seat(trip) is not None) == (phase is TripPhase.USING)
+    trip.phase, trip.npc = TripPhase.USING, SimpleNamespace(body=None)
+    assert stall_seat(trip) is None  # the old restrooms' squares
+    assert stall_seat(SimpleNamespace(npc=trip.npc, walker=None)) is None
+
+
+@pytest.mark.parametrize("kind", ["mens", "womens"])
+def test_in_the_game_they_turn_round_sit_down_and_get_up_where_the_game_has_them(kind, monkeypatch) -> None:
+    from panda3d.core import NodePath
+
+    from frontend3d.game3d import Frontend, new_game
+
+    frontend = Frontend(new_game(None, 7, "male"), NodePath("render"), NodePath("camera"))
+    manager, view = frontend.manager, frontend.view
+    monkeypatch.setattr(view, "shown_npcs", view.npcs_about)
+    traffic, trip = manager.traffic[kind], None
+    for _ in range(60 * 60):
+        frontend.step(1 / 60)
+        trip = next((trip for trip in traffic.trips if trip.phase is TripPhase.ENTERING), None)
+        if trip is not None:
+            break
+    stall, npc = trip.stall, trip.npc
+    inward = math.degrees(math.atan2(stall.inward_direction[1], stall.inward_direction[0]))
+    going_down, sat = None, False
+    for _ in range(60 * 4):
+        stall.door.snap_open()  # held open: to be seen all the while
+        npc.begin_stall_use(5.0)
+        frontend.step(1 / 60)
+        motion, node = view.motions[npc.npc_id], view.npcs[npc.npc_id]
+        where = Vector2(node.getX() * PX_PER_M, -node.getY() * PX_PER_M)
+        middle = Vector2(npc.rect.x + npc.rect.width / 2, npc.rect.y + npc.rect.height / 2)
+        assert where.distance_to(middle) == pytest.approx(motion.back * PX_PER_M, abs=0.01)
+        if motion.sitting > 0 and going_down is None:
+            going_down = _turned(view.facings[npc.npc_id].shown, inward)
+        sat = sat or motion.sitting == 1.0
+    assert sat and motion.sitting == 1.0 and motion.back > 0.3
+    assert going_down >= 180 - people3d.TURNED_DEG  # round first
+    assert _turned(view.facings[npc.npc_id].shown, inward) == pytest.approx(180)
+    assert npc.position.distance_to(Vector2(stall.npc_use_point)) < 2  # in the game, where it always was
+    npc.begin_stall_use(0.01)
+    for _ in range(60 * 2):
+        frontend.step(1 / 60)
+    assert view.motions[npc.npc_id].sitting == 0.0
 
 
 # --- renders: what hides a person, the shadows --------------------------------------

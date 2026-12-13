@@ -1,4 +1,4 @@
-"""How the pupils walk and stand (motion3d)."""
+"""How the pupils walk, stand and sit (motion3d)."""
 
 import os
 from math import atan2, hypot, pi
@@ -12,7 +12,7 @@ from panda3d.core import GeomVertexReader, Point3, Thread  # noqa: E402
 
 from frontend3d.figure3d import PARTS, Figure  # noqa: E402
 from frontend3d.looks3d import HEIGHTS, Look  # noqa: E402
-from frontend3d.motion3d import FULL_SPEED_M_S, STRAIGHT, Motion, strike  # noqa: E402
+from frontend3d.motion3d import FULL_SPEED_M_S, SIT_S, STRAIGHT, Motion, Seat, strike  # noqa: E402
 
 DT = 1 / 60
 BODIES = {"male": (0.50, 0.26), "female": (0.40, 0.28)}
@@ -184,3 +184,112 @@ def test_in_the_game_those_walking_step_and_the_paused_hold_still() -> None:
     for _ in range(30):
         view._sync_npcs(scene, DT)
     assert (joints["leg_left"].getP(), joints["shin_right"].getP()) == held
+
+
+# --- sitting (NPC-3) ----------------------------------------------------------------
+
+TOILET, CHAIR = Seat(0.40, 0.42), Seat(0.44, 0.30)
+
+
+def _triangles(node, root) -> list:
+    points, found = _points(node, root), []
+    for index in range(node.node().getGeom(0).getNumPrimitives()):
+        triangles = node.node().getGeom(0).getPrimitive(index).decompose()
+        corners = triangles.getVertexList()
+        found += [tuple(points[k] for k in corners[at:at + 3]) for at in range(0, len(corners), 3)]
+    return found
+
+
+def _inside(point, triangles, way: int = 0) -> bool:
+    """Whether a closed surface is round ``point``: how often a line from it
+    along x (``way`` 0) or y goes through it."""
+    u, v = (1, 2) if way == 0 else (0, 2)
+    p, q, crossed = point[u] + 1.3e-5, point[v] + 1.7e-5, 0  # (on no triangle's edge)
+    for a, b, c in triangles:
+        area = (b[u] - a[u]) * (c[v] - a[v]) - (b[v] - a[v]) * (c[u] - a[u])
+        if abs(area) < 1e-12:
+            continue
+        s = ((p - a[u]) * (c[v] - a[v]) - (q - a[v]) * (c[u] - a[u])) / area
+        t = ((b[u] - a[u]) * (q - a[v]) - (b[v] - a[v]) * (p - a[u])) / area
+        if s >= 0 and t >= 0 and s + t <= 1 and a[way] + s * (b[way] - a[way]) + t * (c[way] - a[way]) > point[way]:
+            crossed += 1
+    return crossed % 2 == 1
+
+
+@pytest.mark.parametrize("seat", [TOILET, CHAIR])
+@pytest.mark.parametrize("gender, build", [("male", "slim"), ("male", "sturdy"), ("female", "slim"), ("female", "sturdy")])
+def test_sitting_the_feet_are_on_the_floor_and_the_body_on_the_seat(gender, build, seat) -> None:
+    for height in HEIGHTS[gender][2:]:
+        figure, motion = _figure(gender, height=height, build=build), Motion(gender, "a")
+        motion.take_up((0.0, 0.0), (0.0, 0.0), DT, seat)
+        strike(figure, motion.update((0.0, 0.0), DT, figure.lift, seat=seat))
+        assert motion.back == pytest.approx(seat.back)
+        for side in ("left", "right"):
+            low, _ = figure.joints[f"foot_{side}"].getTightBounds(figure.node)
+            assert abs(low.z) < 0.012
+            knee, ankle = (figure.joints[f"{part}_{side}"].getPos(figure.node) for part in ("shin", "foot"))
+            assert abs(knee.y - ankle.y) < 0.03 and abs(knee.x - ankle.x) < 0.03
+        # What is over the seat rests on it: neither in the air nor in it.
+        under = figure.node.find("**/lap") if gender == "female" else figure.joints["trunk"].getChild(0)
+        low = min(point.z for point in _points(under, figure.node) if abs(point.y) < 0.09)
+        assert low == pytest.approx(seat.height, abs=0.022)
+
+
+@pytest.mark.parametrize("build", ["slim", "average", "sturdy"])
+def test_the_skirt_covers_the_thighs_all_the_way_down_to_the_seat(build) -> None:
+    """Whatever of the thighs is not near the knee is inside the skirt, and
+    the skirt is shut towards the knees."""
+    figure, laps = _figure("female", height=HEIGHTS["female"][2], build=build), 0
+    root = figure.body_node
+    for step in range(21):
+        motion = Motion("female")
+        motion.take_up((0.0, 0.0), (0.0, 0.0), DT, TOILET)
+        motion.sitting = step / 20
+        strike(figure, motion.pose())
+        lap = root.find("**/lap")
+        assert lap.isEmpty() != root.find("**/skirt").isEmpty()  # one of the two
+        laps += not lap.isEmpty()
+        cloth = _triangles(root.find("**/skirt") if lap.isEmpty() else lap, root)
+        checked = 0
+        for side in ("left", "right"):
+            leg = figure.joints[f"leg_{side}"].getChild(0)
+            for own, point in zip(_points(leg, leg), _points(leg, root)):
+                if -0.24 < own.z < -0.01:  # from the hip
+                    checked += 1
+                    assert _inside(point, cloth), (step, side, tuple(own), tuple(point))
+        assert checked > 20
+        middle = (figure.joints["leg_left"].getPos(root) + figure.joints["leg_right"].getPos(root)) / 2 + Point3(0, 0.05, 0)
+        assert _inside(middle, cloth, way=1)
+    assert 4 < laps < 18
+
+
+def test_sitting_down_and_getting_up_take_a_moment_and_a_pause_holds_them() -> None:
+    figure, motion = _figure("male"), Motion("male", "a")
+    top = []
+
+    def go(frames, seat, dt=DT) -> None:
+        for _ in range(frames):
+            strike(figure, motion.update((0.0, 0.0), dt, figure.lift, seat=seat))
+            top.append(figure.joints["head"].getPos(figure.node).z)
+
+    go(10, None)
+    go(round(SIT_S / DT) // 2, TOILET)
+    half = motion.pose(), motion.back
+    assert 0.0 < motion.sitting < 1.0 and 0.0 < motion.back < TOILET.back
+    go(30, TOILET, 0.0)
+    assert (motion.pose(), motion.back) == half
+    go(round(SIT_S / DT) // 2 + 2, TOILET)
+    assert motion.sitting == 1.0 and motion.back == pytest.approx(TOILET.back)
+    assert top[0] - top[-1] > 0.35
+    go(round(SIT_S / DT) + 2, None)
+    assert motion.sitting == 0.0 and motion.back == 0.0
+    assert top[-1] == pytest.approx(top[0], abs=0.01)
+    assert max(abs(a - b) for a, b in zip(top, top[1:])) < 0.03  # never at a jump
+
+
+def test_coming_into_sight_whoever_sits_is_sitting_already() -> None:
+    motion = Motion("female", "a")
+    motion.take_up((0.0, 0.0), (0.0, 0.0), DT, TOILET)
+    assert motion.update((0.0, 0.0), DT, seat=TOILET).seated == 1.0
+    motion.take_up((0.0, 0.0), (0.0, 0.0), DT)
+    assert motion.update((0.0, 0.0), DT).seated == 0.0
