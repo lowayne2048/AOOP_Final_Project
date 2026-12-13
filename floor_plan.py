@@ -1,6 +1,6 @@
 """One floor of the school as a single map (M1b, the big map).
 
-The user's decisions (2026-12-11, NOTES "下一步" 8): the hallway runs along
+The user's decisions (2026-12-11, docs/CHANGELOG.md, series M): the hallway runs along
 the bottom, a parapet on its outer side; above it, side by side, from left
 to right: a staircase, a restroom, six classrooms, a restroom, a staircase
 (docs/art_references/V.jpg). A restroom's bottom wall faces the hallway

@@ -1,6 +1,8 @@
 # T1：Panda3D 可行性試驗計畫
 
-2026-12-12 由使用者與 Claude 討論後確認（使用者另與 ChatGPT 討論過）。本檔是 T1 的依據；各階段完成時的結果記在 `NOTES.md`。
+> **歷史文件，已完成。** T2 選定 Panda3D（2026-12-12），A0～A3b 遷移完成；以下保留試驗前的寫法。各版本的結果見 `CHANGELOG.md` 的 T、A 系列；`proto3d/` 現在是 `frontend3d/`。
+
+2026-12-12 由使用者與 Claude 討論後確認（使用者另與 ChatGPT 討論過）。本檔是 T1 的依據；各階段完成時的結果記在 `docs/CHANGELOG.md`。
 
 ## 決策狀態
 

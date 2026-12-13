@@ -81,11 +81,11 @@
 
 ### 架構圖與流程圖
 
-- [場景架構與未來互動擴充](docs/diagrams/01_scene_and_extension.png)
-- [核心領域類別：玩家、隔間、隊伍](docs/diagrams/02_domain_classes.png)
-- [NPC 決策、觀察、記憶與尋路](docs/diagrams/03_npc_decision_observation.png)
-- [遊戲主要流程](docs/diagrams/04_gameplay_flow.png)
-- [NPC 狀態流程](docs/diagrams/05_npc_state_flow.png)
+- [場景架構與未來互動擴充](docs/Behavior_reference/01_scene_and_extension.png)
+- [核心領域類別：玩家、隔間、隊伍](docs/Behavior_reference/02_domain_classes.png)
+- [NPC 決策、觀察、記憶與尋路](docs/Behavior_reference/03_ai_events_and_paths.png)
+- [遊戲主要流程](docs/Behavior_reference/04_gameplay_flow.png)
+- [NPC 狀態流程](docs/Behavior_reference/05_npc_state_flow.png)
 
 ## 4. 預計進度（約一個月）
 

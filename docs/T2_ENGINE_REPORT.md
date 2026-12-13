@@ -1,7 +1,7 @@
 # T2 選型報告：Panda3D 或 Pygame 第一人稱
 
 日期 2026-12-12。數據來自 `docs/T1_RESULTS.md`，判斷項目來自 `docs/T1_PANDA3D_PLAN.md`。
-**狀態：使用者決定選 A（Panda3D），2026-12-12。** 下一步是 A0。
+**狀態：使用者決定選 A（Panda3D），2026-12-12。** 遷移（A0～A3b）已完成，見 `CHANGELOG.md` 的 A 系列；以下是決定當時的內容。
 
 ## 建議
 

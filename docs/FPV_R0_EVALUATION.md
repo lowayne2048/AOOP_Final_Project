@@ -1,5 +1,7 @@
 # 第一人稱 Pseudo-3D 改造：R0 技術評估與決策
 
+> **歷史文件。** 這裡評估的 Pygame 第一人稱已在 A3a 移除，現在用 Panda3D（`docs/T2_ENGINE_REPORT.md`）；舊版可用 `milestone-pseudo3d` 還原（`docs/DEVELOPMENT_HISTORY.md`）。
+
 日期：2026-12-10。本文件記錄 R0 評估的結論與使用者的決策，作為 R 系列（第一人稱原型）各階段的依據。進度與待辦仍以 `NOTES.md` 為準。
 
 ## 1. 結論與決策

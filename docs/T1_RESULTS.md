@@ -2,7 +2,7 @@
 
 > 這份報告用到的試驗工具（`compare`、`compare_shots`、`env_check`、`sim_trace`、`app`）已在 A3b 移除，要重跑請用 `milestone-panda3d`（還原方式見 `DEVELOPMENT_HISTORY.md`）。
 
-量測日 2026-12-12。計畫與達標條件見 `docs/T1_PANDA3D_PLAN.md`；選型（T2）尚未決定。
+量測日 2026-12-12。計畫與達標條件見 `docs/T1_PANDA3D_PLAN.md`。選型（T2）之後決定用 Panda3D，見 `docs/T2_ENGINE_REPORT.md`。
 
 ## 結論
 

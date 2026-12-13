@@ -2,7 +2,7 @@
 這是AOOP期末專題
 # Toilet Waiting Simulator
 
-等廁所模擬器是 AOOP（物件導向程式設計）課程的期末專題，使用 Python 與 Pygame 開發。
+等廁所模擬器是 AOOP（物件導向程式設計）課程的期末專題，使用 Python 開發：遊戲規則與俯視畫面用 Pygame，第一人稱畫面用 Panda3D。
 
 ## Project Overview
 
@@ -13,7 +13,7 @@
 ## Technologies
 
 - Language: Python 3.12
-- Game Library: Pygame 2.6
+- Game Library: Pygame 2.6（遊戲模擬、俯視畫面）、Panda3D 1.10（第一人稱畫面）
 - Testing: pytest
 - IDE: Visual Studio Code
 - Version Control: Git / GitHub
@@ -36,7 +36,8 @@ python -m pip install -r requirements.txt
 ### 3. Run the game
 
 ```bash
-python main.py
+python main.py          # 正式遊戲（目前是俯視畫面）
+python main.py --map    # 開發中的大地圖，第一人稱（建議在 Windows 執行）
 ```
 
 ### 4. Run the tests
@@ -45,9 +46,11 @@ python main.py
 python -m pytest -n auto --dist worksteal
 ```
 
-`-n auto` 用 pytest-xdist 平行執行（全套約 1030 個測試，約 30～50 秒，串行約 2 分鐘）；只跑少數測試時可省略。
+`-n auto` 用 pytest-xdist 平行執行（全套約 1350 個測試，約 75～100 秒）；只跑少數測試時可省略。
 
 ## How to Play
+
+以下是正式遊戲（俯視畫面）的玩法；第一人稱版的按鍵見「Debug Mode」的「3D 版的操作」。
 
 ### 操作方式
 
@@ -127,9 +130,9 @@ python -m pytest -n auto --dist worksteal
 - NPC 可以插隊（不良學生 50%、一般學生 5%、孤僻學生 0%），插到最前面，包括插在玩家前面。
 - 玩家排第一而且隔間空出來時，NPC 會等玩家進去。
 
-### 男廁布局 V5（開發中，`--layout V5`）
+### 男廁布局 V5（開發中，`--layout V5`、`--map`）
 
-V5 是依真實尺寸重新設計、準備取代現有廁所的男廁布局（說明見 `docs/R1D_LAYOUTS.md`），目前只在開發工具裡玩得到。V5 裡時間加速兩倍：玩家走路 140、跑步 500 px/s，NPC 120～160 px/s（真實速度乘 2，每人略有不同）。玩家與 NPC 都是人的身體比例（男 0.5 × 0.26 m、女 0.4 × 0.28 m），會隨走路方向轉向。
+V5 是依真實尺寸重新設計、準備取代現有廁所的男廁布局（說明見 `docs/R1D_LAYOUTS.md`），目前用 `--layout V5`（單獨一間）或 `--map`（大地圖的六間廁所，女廁是鏡射加隔間的版本）玩得到。V5 裡時間加速兩倍：玩家走路 140、跑步 500 px/s，NPC 120～160 px/s（真實速度乘 2，每人略有不同）。玩家與 NPC 都是人的身體比例（男 0.5 × 0.26 m、女 0.4 × 0.28 m），會隨走路方向轉向。
 
 **NPC 怎麼走**（照動線圖 `docs/art_references/V5動線圖.jpg`）
 
@@ -162,7 +165,7 @@ V5 是依真實尺寸重新設計、準備取代現有廁所的男廁布局（�
 
 ## 設計中的機制
 
-以下是已定案、尚未實作的玩法，目的是讓排隊變成和 NPC 的心理戰。NPC 行為目前暫停開發，先做地圖，之後再排入。
+以下是已定案、尚未實作的玩法，目的是讓排隊變成和 NPC 的心理戰。目前先完成大地圖，之後再排入。
 
 ### 換隊陷阱
 
@@ -190,7 +193,7 @@ V5 已做好的排隊規則（只有站在自己的白圈上才算排隊、補�
 |---|---|
 | 移動滑鼠 | 轉視角（WSL 裡或加 `--no-mouse-look` 時改為按住左鍵拖曳） |
 | WASD、Shift | 移動、跑步 |
-| E／L／F | 在隔間：敲門或使用馬桶、上鎖、推門 |
+| E／L／F | 在隔間：敲門或使用馬桶、上鎖、從裡面拉開門（從外面走向門就會推開） |
 | Esc | 暫停選單（放開游標）：繼續遊戲、重新開始、全螢幕、離開遊戲 |
 | Alt+Enter | 切換全螢幕 |
 | M | 開關小地圖（只有地形和玩家，不顯示 NPC） |
@@ -264,6 +267,8 @@ python main.py --help               # 列出所有選項
 | 檔案 | 內容 |
 |---|---|
 | `main.py`、`game.py` | 程式進入點（啟動選項）、視窗與主迴圈 |
+| `floor_plan.py`、`floor_traffic.py` | 大地圖：整層樓的地圖（教室、走廊、廁所、樓梯間、頂樓）與六間廁所的 NPC 人流 |
+| `transition.py` | 換場景與爬樓梯的過場（舊版） |
 | `frontend3d/` | Panda3D 第一人稱畫面與輸入（只讀取遊戲狀態） |
 | `debug_tools.py` | 開發工具：時間控制、除錯顯示 |
 | `scenarios.py` | NPC 固定情境（開發工具與自動檢查用） |
@@ -280,7 +285,8 @@ python main.py --help               # 列出所有選項
 | `npc_trip.py`、`restroom_traffic.py` | NPC 行程狀態機（狀態圖見 `docs/diagrams/npc_trip_states.md`）；出發、選隔間、推門、排隊、使用、離開 |
 | `npc_walker.py`、`collision.py` | NPC 走路、繞過別人、讓路；角色碰撞 |
 | `traffic_settings.py` | 各樓層、男女廁的 NPC 人流設定 |
-| `tests/` | pytest 測試 |
+| `tests/`、`frontend3d/tests/` | pytest 測試 |
+| `NOTES.md`、`docs/CHANGELOG.md` | 進度與待辦、各版本改了什麼 |
 | `tools/probes/` | V5 的 NPC 行為探查腳本（多種子模擬、玩家亂動情境；用法見其 README） |
 | `assets/fonts/` | 中文訊息字型 Noto Sans TC 及其授權（SIL Open Font License，見 `assets/fonts/OFL.txt`） |
 
@@ -308,10 +314,13 @@ python main.py --help               # 列出所有選項
 - [x] 第一人稱畫面（先用 Pygame 做原型，後來改用 Panda3D；舊版見 `docs/DEVELOPMENT_HISTORY.md`）
 - [x] 男廁布局原型 V1～V5，選定 V5
 - [x] V5 的 NPC 人流、A* 繞路、玩家白圈排隊、擠入式插隊
-- [ ] 大地圖（廁所、走廊、教室、樓梯連成一張地圖，不用過場）
+- [x] 大地圖：廁所、走廊、教室、三層樓梯與頂樓連成一張地圖，不用過場
+- [x] 學生的外觀（髮型、髮色、制服）與走路動作
+- [x] 大地圖六間廁所的 NPC
+- [ ] 大地圖的 NPC 走走廊與教室、跨樓層；校園；完整的便意與過關流程
 - [ ] V5 取代正式廁所；讓路規則、小便斗與洗手
 - [ ] 換隊陷阱、前後包夾等排隊機制
-- [x] 第一人稱看得到 NPC（V5 廁所，Panda3D）
+- [x] 第一人稱看得到 NPC（Panda3D）
 - [ ] 完成遊戲測試
 
 ### 已知問題
@@ -321,7 +330,7 @@ python main.py --help               # 列出所有選項
 - 玩家站在 NPC 要去的位置（例如隔間門口、隊伍的位置）時，NPC 無法繞過，只能等玩家讓開（V5 路上被擋時會用 A* 繞路）。
 - 玩家從廁所回到走廊時，出現位置沒有避開門口排隊的 NPC，可能和他們重疊（可以直接走開）。
 - NPC 推開另一個 NPC 的門時，雙方的反應不會顯示在畫面上。
-- 介面文字目前只有 NPC 的台詞使用中文字型，其他介面仍為英文。
+- 俯視畫面的介面只有 NPC 的台詞是中文，其他仍為英文（3D 版已全部中文）。
 - V5：玩家仍能走到隊首前面插隊（預計加只擋玩家的透明牆）；沒人排隊時，玩家在隔間前走來走去會讓 NPC 退回觀察點重新選擇；越過玩家排到玩家前面的 NPC 站好後不一定面向門。
 
 ## Course
