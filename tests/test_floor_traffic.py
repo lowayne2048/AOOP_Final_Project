@@ -164,7 +164,7 @@ def test_a_break_on_the_big_map(seed: int) -> None:
     gone: dict[str, int] = defaultdict(int)
     phases: dict[str, set] = defaultdict(set)
     seen: dict[str, set] = defaultdict(set)
-    for _ in range(round(110 / FRAME)):
+    for _ in range(round(140 / FRAME)):
         manager.update(FRAME, keys)
         for room_id, traffic in manager.traffic.items():
             floor_space = manager.space_of(room_id)

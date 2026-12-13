@@ -24,6 +24,7 @@ import pygame
 from stall_queue import PLAYER, _PlayerMarker
 
 if TYPE_CHECKING:
+    from classroom_ways import FloorGround
     from game_map import GameMap
     from npc import NPC
     from npc_walker import NPCWalker
@@ -34,6 +35,8 @@ Blocker = Union["NPC", _PlayerMarker]
 _PATH_STEP = 6
 # Pixels of rounding allowed when telling whether someone is to the side.
 _LATERAL_SLACK = 0.01
+# Further to the side than any two bodies standing side by side (px).
+_WIDEST_APART = 48
 
 
 def _side_by_side(rect: pygame.Rect, other: pygame.Rect, right: pygame.Vector2) -> float:
@@ -55,7 +58,7 @@ class Bodies:
         player_location: str | None = None,
         player_rect: Callable[[], pygame.Rect] | None = None,
         walker_of: Callable[[NPC], NPCWalker | None] | None = None,
-        maps: Mapping[str, GameMap] | None = None,
+        maps: Mapping[str, GameMap | FloorGround] | None = None,
         player_still_s: float = math.inf,
         spaces: Mapping[str, str] | None = None,
     ) -> None:
@@ -132,10 +135,10 @@ class Bodies:
         x, y = rect.center
         place = self._place(mover.location)
         for other in self._npcs:
-            if other is mover or self._place(other.location) != place:
-                continue
             # Cheap distance check first: most NPCs are nowhere near.
             if abs(other.position.x - x) > reach or abs(other.position.y - y) > reach:
+                continue
+            if other is mover or self._place(other.location) != place:
                 continue
             other_rect = other.rect
             if rect.colliderect(other_rect) and not previous.colliderect(other_rect):
@@ -166,8 +169,18 @@ class Bodies:
         if player is not None:
             candidates.append((PLAYER, pygame.Vector2(player.center), player))
         place = self._place(mover.location)
+        # Cheap distance check first (M4-2): no two bodies are in each
+        # other's way from further off than this.
+        x, y = here
+        far = reach + _WIDEST_APART
         for other in self._npcs:
-            if other is mover or self._place(other.location) != place:
+            position = other.position
+            if (
+                abs(position.x - x) > far
+                or abs(position.y - y) > far
+                or other is mover
+                or self._place(other.location) != place
+            ):
                 continue
             candidates.append((other, pygame.Vector2(other.position), other.rect))
         for who, centre, other_rect in candidates:
@@ -185,7 +198,7 @@ class Bodies:
                 nearest = (who, along, lateral)
         return nearest
 
-    def map_at(self, location: str | None) -> GameMap | None:
+    def map_at(self, location: str | None) -> GameMap | FloorGround | None:
         """The walls, fixtures and doors of ``location`` (R1d-3c)."""
         return self._maps.get(location) if location is not None else None
 

@@ -210,7 +210,7 @@ python main.py --list-scenarios     # 列出固定情境（07T-2b）
 python main.py --scenario between-aisles --speed 2   # 從固定情境開始（會自動開啟開發工具）
 python main.py --list-layouts       # 列出男廁布局原型（R1d）
 python main.py --layout V5          # 站在 2F 男廁布局 V5 的入口，Panda3D 第一人稱，看得到 NPC 排隊（便意凍結）。V1～V4 是比較用的原型，俯視畫面、沒有 NPC
-python main.py --map               # 大地圖（開發中），Panda3D 第一人稱：1F～3F 與 4F 頂樓，男生從 2F 第 4 班座位出發，走到男廁鎖門過關；兩端樓梯間可走上下樓（便意凍結）。六間廁所有 NPC 使用與排隊，目前從廁所門口外出現與離開
+python main.py --map               # 大地圖（開發中），Panda3D 第一人稱：1F～3F 與 4F 頂樓，男生從 2F 第 4 班座位出發，走到男廁鎖門過關；兩端樓梯間可走上下樓（便意凍結）。六間廁所有 NPC 使用與排隊，他們從教室的座位走來，用完走回座位
 python main.py --map female        # 同上，女生從第 3 班座位出發、走到女廁
 python main.py --layout V5 --debug   # 3D 版加開發工具（--map 也可以；--speed 2|4|8 也會開啟）
 python main.py --map --mouse-speed 1.5   # 3D 版滑鼠轉視角的速度（1 是預設，越大越快）
@@ -268,6 +268,7 @@ python main.py --help               # 列出所有選項
 |---|---|
 | `main.py`、`game.py` | 程式進入點（啟動選項）、視窗與主迴圈 |
 | `floor_plan.py`、`floor_traffic.py` | 大地圖：整層樓的地圖（教室、走廊、廁所、樓梯間、頂樓）與六間廁所的 NPC 人流 |
+| `classroom_ways.py`、`floor_walker.py`、`player_sight.py` | 大地圖的 NPC 在教室與走廊怎麼走、玩家看不看得到某個位置 |
 | `transition.py` | 換場景與爬樓梯的過場（舊版） |
 | `frontend3d/` | Panda3D 第一人稱畫面與輸入（只讀取遊戲狀態） |
 | `debug_tools.py` | 開發工具：時間控制、除錯顯示 |
@@ -317,7 +318,8 @@ python main.py --help               # 列出所有選項
 - [x] 大地圖：廁所、走廊、教室、三層樓梯與頂樓連成一張地圖，不用過場
 - [x] 學生的外觀（髮型、髮色、制服）與走路動作
 - [x] 大地圖六間廁所的 NPC
-- [ ] 大地圖的 NPC 走走廊與教室、跨樓層；校園；完整的便意與過關流程
+- [x] 大地圖的 NPC 從教室座位走到廁所再走回去
+- [ ] 大地圖的 NPC 跨樓層；校園；完整的便意與過關流程
 - [ ] V5 取代正式廁所；讓路規則、小便斗與洗手
 - [ ] 換隊陷阱、前後包夾等排隊機制
 - [x] 第一人稱看得到 NPC（Panda3D）

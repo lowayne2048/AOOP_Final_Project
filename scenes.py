@@ -3,12 +3,14 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from enum import Enum, auto
+from functools import partial
 from random import Random
 
 import pygame
 
 from behavior import EatingBehavior, NormalUseBehavior, SmokingBehavior
 from camera import Camera
+from classroom_ways import FloorGround, FloorWays
 from collision import Bodies
 from fp_camera import FP_PITCH_LIMIT_DEG, FirstPersonCamera
 from game_session import Attempt, CharacterSession, FailureReason
@@ -19,7 +21,7 @@ from layout_prototypes import WALK_SPEED as LAYOUT_WALK_SPEED
 from layout_prototypes import SPEED_SCALE as LAYOUT_SPEED_SCALE
 from layout_prototypes import LayoutPrototype
 from floor_plan import FLIGHT, MAP_FLOORS, STAIR_WALL, TREAD, FloorPlan, floor_plan
-from floor_traffic import FloorTraffic
+from floor_traffic import DoorTurns, FloorTraffic
 from hud import (
     GameOverAction,
     GameOverPanel,
@@ -59,6 +61,7 @@ from scenarios import Scenario, ScenarioRun
 from tail_join_traffic import PLAYER_SPOT_RADIUS, TailJoinTraffic
 from traffic_settings import traffic_settings
 from player import Player
+from player_sight import sees
 from stall import Availability, DoorState, LockState, ResultCode, Stall
 from stall_manager import StallManager
 from transition import FadeTransition, StairTransition, Transition
@@ -157,6 +160,8 @@ class SceneManager:
         # M4-1: on the big map, the floor each hallway and restroom is on
         # (one map, where everyone is in everyone's way).
         self._spaces: dict[str, str] = {}
+        # M4-2: what is in the way in each floor's hallway and classrooms.
+        self._grounds: dict[str, FloorGround] = {}
         self.hud = UrgencyHUD()
         self.pause_menu = PauseMenu()
         self.game_over_panel = GameOverPanel()
@@ -423,6 +428,7 @@ class SceneManager:
         self.traffic.clear()
         self._restroom_game_maps.clear()
         self._spaces.clear()
+        self._grounds.clear()
         self.character_session.attempts_started += 1
         self.attempt = Attempt(self.character_session.attempts_started)
         self.urgency = UrgencySystem()
@@ -531,6 +537,7 @@ class SceneManager:
         self.traffic.clear()
         self._restroom_game_maps.clear()
         self._spaces.clear()
+        self._grounds.clear()
         self.character_session = None
         self.attempt = None
         self.failure_reason = None
@@ -720,6 +727,9 @@ class SceneManager:
             self.stall_managers[plan.location_id] = stalls
             self._restroom_game_maps[plan.location_id] = scene.maps[floor]
             self._spaces[hallway_id(floor)] = plan.location_id
+            ways = FloorWays(plan, partial(self.player_sees, floor))
+            turns = DoorTurns(ways.gates)
+            self._grounds[hallway_id(floor)] = ways.ground
             rooms = {room.room_id: room for room in plan.npc_restrooms}
             for kind in RESTROOM_KINDS:
                 room = rooms[restroom_id(kind, floor)]
@@ -731,11 +741,22 @@ class SceneManager:
                     traffic_settings(room.room_id),
                     bodies=LAYOUT_BODIES,
                     speed_scale=LAYOUT_SPEED_SCALE,
+                    ways=ways,
+                    turns=turns,
                 )
                 traffic.populate_initial()
                 self.traffic[room.room_id] = traffic
                 self._restroom_game_maps[room.room_id] = GameMap(room.map, part)
                 self._spaces[room.room_id] = plan.location_id
+
+    def player_sees(self, floor: int, person: tuple[float, float]) -> bool:
+        """M4-2: whether the player sees someone standing at ``person`` on
+        ``floor`` of the big map."""
+        scene = self.current_scene
+        if self.player is None or not isinstance(scene, FloorScene) or scene.floor != floor:
+            return False
+        player = self.player
+        return sees(player.rect.center, player.yaw_deg, person, scene.plan.map.walls)
 
     def space_of(self, location: str | None) -> str | None:
         """M4-1: the place ``location`` is part of: its floor on the big
@@ -862,14 +883,14 @@ class SceneManager:
             for traffic in self.traffic.values()
             for trip in traffic.trips
         }
-        maps: dict[str, GameMap] = {}
+        maps: dict[str, GameMap | FloorGround] = {}
         for hallway in self.hallway_scenes.values():
             maps[hallway.location] = hallway.game_map
         for restroom_id in self.traffic:
             maps[restroom_id] = self._restroom_game_map(restroom_id)
-        for part, whole in self._spaces.items():
+        for part in self._spaces:
             if part not in self.traffic:  # M4-1: the hallways of the big map
-                maps[part] = self._restroom_game_map(whole)
+                maps[part] = self._grounds[part]
         return Bodies(
             walkers.keys(),
             self.player_location(),

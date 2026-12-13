@@ -320,6 +320,11 @@ class RoutingWalker(NPCWalker):
     def _in_its_room(self) -> bool:
         return self.npc.location == self.router.restroom_id
 
+    def _goes_by_route(self) -> bool:
+        """Whether it turns to each stretch before walking it, and getting on
+        goes by its route (M4-2: the big map's NPCs everywhere)."""
+        return self._in_its_room()
+
     def walk(self, dt: float, bodies: Bodies | None = None, *, may_detour: bool = True) -> bool:
         self._retry_s = max(0.0, self._retry_s - dt)
         if self._unchecked and bodies is not None and self._in_its_room():
@@ -333,7 +338,7 @@ class RoutingWalker(NPCWalker):
         if self._way_end is not None and self._way_end not in self.waypoints:
             self._way_end = None
         self._walking_route = True
-        if bodies is not None and self._in_its_room():
+        if bodies is not None and self._goes_by_route():
             self._face_the_way(bodies)
         try:
             return super().walk(dt, bodies, may_detour=may_detour)
@@ -392,7 +397,7 @@ class RoutingWalker(NPCWalker):
         away from the goal (back along the way in to another line) is not
         getting stuck."""
         route = self._route
-        if self.npc.location != self.router.restroom_id or not route:
+        if not self._goes_by_route() or not route:
             super()._track_progress(dt, held=held)
             return
         here = pygame.Vector2(self.npc.position)
