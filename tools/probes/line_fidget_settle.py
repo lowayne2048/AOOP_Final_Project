@@ -56,8 +56,8 @@ def run_one(seed, speed):
             if m is PLAYER: continue
             tr = next(x for x in t.trips if x.npc is m)
             here = (m.position.x, m.position.y)
-            print("   ", m.npc_id, "idx", i, "across", round(line.across(here) - line.across(line.head), 2), "backing", t._backing.get(tr), "moving", t._moving_up.get(tr),
-                  "ahead", t._nearest_ahead(tr, line, here, q.spot(i)), "wp", tr.waypoints, "blocked_by", getattr(tr.walker.blocked_by, "npc_id", tr.walker.blocked_by),
+            print("   ", m.npc_id, "idx", i, "across", round(line.across(here) - line.across(line.head), 2), "backing", t.line_walking._backing.get(tr), "moving", t.line_walking._moving_up.get(tr),
+                  "ahead", t.line_walking._nearest_ahead(tr, line, here, q.spot(i), t._bodies), "wp", tr.waypoints, "blocked_by", getattr(tr.walker.blocked_by, "npc_id", tr.walker.blocked_by),
                   "settled", m in t.lines._settled, "still_s", round(tr.walker.still_s, 1))
     return bad, jitter_frames, PLAYER in q
 

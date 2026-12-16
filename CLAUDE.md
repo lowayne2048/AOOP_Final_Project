@@ -58,7 +58,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 | `npc_walker.py`、`routing_walker.py`、`floor_walker.py`、`walk_grid.py`、`queue_space.py` | NPC 移動、A* 繞路 |
 | `npc_trip.py` | 行程狀態機（`TripPhase`、`TRANSITIONS`） |
 | `restroom_traffic.py`、`floor_traffic.py`、`floor_stairs.py` | 廁所交通：一間廁所（V5）、大地圖、換層 |
-| `restroom_routes.py`、`stall_lines.py` | 廁所交通的組件（RF-3b）：廁所裡的路線（`RestroomRoutes`）；各隔間的隊伍與玩家在隊伍裡（`StallLines`） |
+| `restroom_routes.py`、`stall_lines.py`、`line_walking.py` | 廁所交通的組件（RF-3b）：廁所裡的路線（`RestroomRoutes`）；各隔間的隊伍與玩家在隊伍裡（`StallLines`）；隊伍裡的 NPC 怎麼走（`LineWalking`） |
 | `classroom_ways.py`、`player_sight.py`、`traffic_settings.py` | 教室與走廊路網、玩家視線、各樓層 NPC 設定 |
 | `stall.py`、`stall_door.py`、`stall_manager.py`、`stall_queue.py` | 隔間、門物理、隔間管理、每間的隊伍 |
 | `urgency.py`、`hud.py`、`game_session.py` | 便意、選單按鈕的位置與點擊（`menu3d` 畫）、每局紀錄 |

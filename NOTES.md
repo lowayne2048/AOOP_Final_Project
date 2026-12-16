@@ -30,7 +30,8 @@
 | RF-3b | 用組合（has-a，2026-12-17 使用者選定，不用 mixin）把 `restroom_traffic.py` 拆成組件；`RestroomTraffic` 只留協調（行程、`update`、`_steps`、選隔間）。組件不持有整個交通物件：依賴在建構時傳入、每幀資料（`Bodies`、時間）當參數。只搬程式不改內容 | 進行中 |
 | RF-3b-1 | `restroom_routes.py` `RestroomRoutes`：進門、到隊尾、到門口、出去、沿門前換一間、剛出門口的位置 | 完成（`dc7e143`） |
 | RF-3b-2 | `stall_lines.py` `StallLines`：各隔間的隊伍、玩家加入與保留位置、白圈、`_settled`；被玩家佔走位置的 NPC 用 `turn_away` 回呼重選，NPC 對玩家說的話用 `notify` | 完成（`87b605d`） |
-| RF-3b-3 | `line_walking.py` `LineWalking`：補位速度、碰到玩家退回、等人過、螃蟹走的朝向 | 未開始 |
+| RF-3b-2.1 | 刪 `floor_traffic.py` 沒用到的 `restroom_kind` import；`tests/test_tail_join_traffic.py` 改名 `tests/test_restroom_traffic.py` | 待使用者測試（系列做完一起測） |
+| RF-3b-3 | `line_walking.py` `LineWalking`：補位速度、碰到玩家退回、等人過、螃蟹走的朝向 | 待使用者測試（系列做完一起測） |
 | RF-3b-4 | `arrivals.py` `Arrivals`：新 NPC、出發間隔、開局人數；同一個 rng 物件、同樣的抽取順序 | 未開始 |
 | RF-3c | 廁所外的走法改成策略物件：`EntranceOnly`（單獨一間）與 `FloorJourney`（今天的 `FloorTraffic`），`RestroomTraffic` 不再被繼承 | 未開始 |
 | RF-4 | 拆 `scenes.py`：`FloorScene` 獨立成檔，`SceneManager` 拆出交通建立、碰撞快照、撞人處理（P3-4 未使用的 import 已在 RF-2b-1 清掉） | 未開始 |

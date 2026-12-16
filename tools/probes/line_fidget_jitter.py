@@ -51,7 +51,7 @@ def run_one(seed, speed, verbose):
                 flips = sum(1 for a, b in zip(moves, moves[1:]) if a.length() > 0.05 and b.length() > 0.05 and a.dot(b) < 0)
                 if flips >= 10 and h[0].distance_to(h[-1]) < 6:
                     print(f"seed {seed} t={f/60:.1f} JITTER {tr.npc.npc_id} flips {flips} idx {q.position_of(tr.npc)}", *state(),
-                          "| backing", (lambda b: None if b is None else (pl(b[0]), round(b[1], 2), b[2]))(t._backing.get(tr)), "moving", tr in t._moving_up, "wp", [tuple(round(v) for v in w) for w in tr.waypoints],
+                          "| backing", (lambda b: None if b is None else (pl(b[0]), round(b[1], 2), b[2]))(t.line_walking._backing.get(tr)), "moving", tr in t.line_walking._moving_up, "wp", [tuple(round(v) for v in w) for w in tr.waypoints],
                           "detour", bool(tr.walker.detour), "blocked_by", getattr(tr.walker.blocked_by, "npc_id", tr.walker.blocked_by))
                     return True
             idx = q.position_of(tr.npc)
@@ -60,10 +60,10 @@ def run_one(seed, speed, verbose):
             still[tr] = still.get(tr, 0) + 1 if far and tr.walker.velocity.length() < 1 else 0
             if still[tr] == 5 * 60:
                 here = (tr.npc.position.x, tr.npc.position.y)
-                ahead, who = t._nearest_ahead(tr, line, here, spot)
+                ahead, who = t.line_walking._nearest_ahead(tr, line, here, spot, t._bodies)
                 if ahead is None or ahead + line.spacing < line.along(here) - 1:
                     print(f"seed {seed} t={f/60:.1f} STUCK {tr.npc.npc_id} idx {idx}", *state(), "player", (pl(run.player.center), round(line.across(run.player.center) - line.across(line.head))), "ahead", ahead, getattr(who, "npc_id", who),
-                          "| backing", (lambda b: None if b is None else (pl(b[0]), round(b[1], 2), b[2]))(t._backing.get(tr)), "moving", tr in t._moving_up, "wp", [tuple(round(v) for v in w) for w in tr.waypoints],
+                          "| backing", (lambda b: None if b is None else (pl(b[0]), round(b[1], 2), b[2]))(t.line_walking._backing.get(tr)), "moving", tr in t.line_walking._moving_up, "wp", [tuple(round(v) for v in w) for w in tr.waypoints],
                           "detour", bool(tr.walker.detour), "blocked_by", getattr(tr.walker.blocked_by, "npc_id", tr.walker.blocked_by))
                     return True
     return False

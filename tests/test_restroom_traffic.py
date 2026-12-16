@@ -24,7 +24,8 @@ from restroom_layout import TailJoinLayout
 from scenes import update_stall_doors
 from stall_queue import PLAYER
 from stall_manager import StallManager
-from restroom_traffic import MOVE_UP_AFTER, MOVE_UP_PACE, RestroomTraffic
+from line_walking import MOVE_UP_AFTER, MOVE_UP_PACE, LineWalking
+from restroom_traffic import RestroomTraffic
 from stall_lines import MOVE_UP_GRACE_S, PLAYER_HOLD_S, PLAYER_SPOT_RADIUS
 from traffic_settings import traffic_settings
 
@@ -351,7 +352,7 @@ def test_from_the_foot_of_its_line_it_walks_up_round_whoever_is_in_the_way() -> 
 
 
 def test_moving_up_one_place_at_a_time_it_would_wait_behind_the_player(monkeypatch) -> None:
-    monkeypatch.setattr(RestroomTraffic, "_walk_up_to_the_line", lambda self, trip: None)
+    monkeypatch.setattr(LineWalking, "walk_up_to_the_line", lambda self, trip: None)
     run, trip, queue = _at_the_foot_of_its_line_behind_the_player()
     assert not _until(run, lambda: _here(trip) == queue.spot(0), 8)
 
@@ -477,7 +478,7 @@ def test_backed_off_it_moves_up_once_the_player_is_back_at_their_own_place() -> 
     _step_with_player(run, 0.4)
     run.player.center = line.place(1)  # steps back in front of it on its way
     _step_with_player(run, 0.5)
-    assert trip in traffic._backing
+    assert trip in traffic.line_walking._backing
     run.player.center = queue.spot(0)  # back at their own place
     touched = []
     _step_with_player(run, 4.0, lambda: touched.append(trip.npc.rect.colliderect(run.player)))
@@ -506,7 +507,7 @@ def test_behind_a_player_a_little_back_in_their_circle_it_stops_and_stays() -> N
         trip._phase = TripPhase.QUEUED
         trip.npc.place(ROOM, line.place(place))
     backed = []
-    _step_with_player(run, 6.0, lambda: backed.append(first in traffic._backing))
+    _step_with_player(run, 6.0, lambda: backed.append(first in traffic.line_walking._backing))
     assert not any(backed)
     assert queue.members == (PLAYER, first.npc, second.npc)
     assert line.along(_here(first)) == line.along(run.player.center) + line.spacing
@@ -525,7 +526,7 @@ def _backing_off_from(run, queue, trip, player_at):
     run.player.center = player_at
     for _ in range(60):
         run.step()
-        if trip in traffic._backing:
+        if trip in traffic.line_walking._backing:
             return
     raise AssertionError("it did not back off")
 
@@ -572,7 +573,7 @@ def test_backing_off_where_someone_has_moved_up_it_waits_where_it_is() -> None:
     assert held[30].distance_to(held[-1]) < 0.5
     run.player = None  # gone
     seen = _until_at_its_place(run, queue, trip, 5.0)
-    assert trip not in traffic._backing
+    assert trip not in traffic.line_walking._backing
     assert math.dist(_here(trip), queue.spot(1)) < 1
     assert _turns(seen) <= 2
 
@@ -1158,9 +1159,9 @@ def test_the_head_waits_while_someone_is_between_it_and_the_door() -> None:
     head.waypoints = [stall.interaction_point]
     out = _walker_at(run, stall.interaction_point)
     traffic._bodies = run.bodies()
-    assert traffic._must_wait_to_cross(head)
+    assert traffic.line_walking.must_wait_to_cross(head, traffic._bodies)
     out.npc.place(ROOM, WAYS.gap_for(stall.stall_id).level_with(stall.interaction_point))
-    assert not traffic._must_wait_to_cross(head)
+    assert not traffic.line_walking.must_wait_to_cross(head, traffic._bodies)
 
 
 # --- Its NPCs -----------------------------------------------------------------------------
