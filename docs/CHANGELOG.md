@@ -1232,6 +1232,13 @@ Commit：0b16a5c
 - 修改的測試：`test_classroom_ways.py`：「看不到才起身」排除同班同學；「回到座位站到沒人看」改成坐下（其他班）；走廊那一場允許看得到的人坐在座位上。
 - Windows 每幀時間沒有量（使用者要求省略）；多種子新舊行為模擬未跑。
 
+### M4-4.1 起始班級對調
+
+Commit：91daf83
+
+- 使用者指出男女起始班級放反：男生改坐 2-3 班、女生 2-4 班（`scenes.START_CLASSES`）。replay 兩條路線的 digest 不變（digest 不記長相與坐著的同學；期間只有一位 4 班學生不再是玩家的同學，路線相同）。
+- `test_classmates::test_nobody_is_there_twice_nor_lost_in_a_break` 改看每一層廁所的行程（M5-1 起有人走樓梯去別層），種子 3 → 1（3 班在 100 秒內去廁所的人夠多）。
+
 ### M5-1 NPC 走樓梯到別層廁所
 
 Commit：ffcce8a
@@ -1262,13 +1269,6 @@ Commit：ffcce8a
 - 刪除 `game.py`（Pygame 視窗）、`camera.py`、`map_renderer.py`、`scenarios.py`（`--scenario`、`--list-scenarios`）、`--list-layouts`；`scenes.py` 拿掉所有 `render()` 與繪圖器（`SceneManager` 不再傳 `MapRenderer`）；`hud.py` 只留按鈕位置與點擊；`debug_tools.py` 只留 `DebugClock`；`layout_prototypes.py` 刪除 V1～V4 與只有它們用的函式、常數。
 - 3D 版沒有隔間的故障、清潔中標示與抽菸、吃東西的線索（只有俯視畫面畫過），記在 README 已知問題。
 - 測試 1423 → 1277：刪除只測俯視畫面、俯視除錯工具、Pygame 視窗、情境檔、V1～V4 的測試（`test_scenarios.py` 整檔 17 個；V1～V4 的參數組合）；共用隔間的 NPC 一定看得到改在 3D 測（`test_sight3d`）；提示文字改由 `key_hint()` 檢查；新增開始畫面進大地圖的測試。`replay` 兩條 digest 不變。
-
-### M4-4.1 起始班級對調
-
-Commit：91daf83
-
-- 使用者指出男女起始班級放反：男生改坐 2-3 班、女生 2-4 班（`scenes.START_CLASSES`）。replay 兩條路線的 digest 不變（digest 不記長相與坐著的同學；期間只有一位 4 班學生不再是玩家的同學，路線相同）。
-- `test_classmates::test_nobody_is_there_twice_nor_lost_in_a_break` 改看每一層廁所的行程（M5-1 起有人走樓梯去別層），種子 3 → 1（3 班在 100 秒內去廁所的人夠多）。
 
 ### RF-2b-1 遊戲只剩大地圖
 
