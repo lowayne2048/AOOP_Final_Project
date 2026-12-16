@@ -14,7 +14,7 @@ from traffic_settings import TrafficSettings, traffic_settings
 from game_map import GameMap
 from game_session import FailureReason
 from game_map import update_stall_doors
-from floor_scene import FloorScene, RestroomScene
+from floor_scene import FloorScene, PlayScene
 from scenes import GameState, SceneManager
 from tests.big_map import go_into, npc_restroom, restroom_traffic
 from stall import Availability, DoorState, LockState
@@ -436,7 +436,7 @@ def test_npc_never_takes_the_stall_the_player_waits_at() -> None:
     manager.start_game("male")
     go_into(manager, "mens")
     scene = manager.current_scene
-    assert isinstance(scene, RestroomScene)
+    assert isinstance(scene, PlayScene)
     waiting_at = scene.stall_manager.get_stall("mens-1")
     player = manager.player
     taken_while_waiting = []

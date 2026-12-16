@@ -10,7 +10,7 @@ from map_data import (
 )
 from npc import FemaleNormalStudent, MaleDelinquentStudent, MaleNormalStudent
 from player import Player
-from floor_scene import RestroomScene
+from floor_scene import PlayScene
 from scenes import GameState, SceneManager
 from floor_plan import floor_plan
 from map_data import HOME_FLOOR
@@ -41,9 +41,9 @@ def _create_manager() -> SceneManager:
     return SceneManager()
 
 
-def _enter_restroom(manager: SceneManager, restroom_id: str) -> RestroomScene:
+def _enter_restroom(manager: SceneManager, restroom_id: str) -> PlayScene:
     go_into(manager, restroom_id)
-    assert isinstance(manager.current_scene, RestroomScene)
+    assert isinstance(manager.current_scene, PlayScene)
     return manager.current_scene
 
 
@@ -64,7 +64,7 @@ def _stand_in_doorway(player: Player, stall) -> None:
     _position_at_interaction_point(player, (x + width / 2, y + height / 2))
 
 
-def _seed_cleaning(scene: RestroomScene, stall_id: str):
+def _seed_cleaning(scene: PlayScene, stall_id: str):
     """(Was debug_stalls': a stall being cleaned, its door open.)"""
     stall = scene.stall_manager.get_stall(stall_id)
     stall.set_availability(Availability.CLEANING)
@@ -90,7 +90,7 @@ def _move_player_away_from_doorways(player: Player) -> None:
     _position_at_interaction_point(player, ENTRANCES[restroom])
 
 
-def _push_door(scene: RestroomScene, stall) -> None:
+def _push_door(scene: PlayScene, stall) -> None:
     """05D: walk from the stall's door point into the door until it is hit.
 
     There is no F from the aisle any more; walking into a door pushes it.
@@ -415,14 +415,14 @@ def test_pause_and_game_over_block_restroom_interactions_and_freeze_messages() -
 # --- Task 04D-1.2: doorway access, inside F, cleaning doors --------------
 
 
-def _walk(scene: RestroomScene, key: int, seconds: float) -> None:
+def _walk(scene: PlayScene, key: int, seconds: float) -> None:
     keys = _keys()
     keys[key] = True
     for _ in range(round(seconds * 60)):
         scene.update(1 / 60, keys)
 
 
-def _press(scene: RestroomScene, key: int) -> None:
+def _press(scene: PlayScene, key: int) -> None:
     scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": key}))
 
 

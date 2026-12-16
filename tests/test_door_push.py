@@ -10,7 +10,7 @@ from map_data import HOME_FLOOR, MENS_RESTROOM_MAP, RESTROOM_NPC_UP_X
 from npc import MaleNPC, MaleNormalStudent
 from npc_trip import TripPhase
 from player import Player
-from floor_scene import RestroomScene
+from floor_scene import PlayScene
 from scenes import GameState, SceneManager
 from stall import Availability, DoorState, LockState
 from stall_manager import StallManager
@@ -43,7 +43,7 @@ def _keys(**held) -> dict[int, bool]:
 
 # RF-2b: in 2F's restrooms of the big map (the old ones are gone), whose
 # stalls all open to the north: "w" walks into a stall, "s" out of it.
-def _restroom(restroom_id: str = "mens", **kwargs) -> tuple[SceneManager, RestroomScene]:
+def _restroom(restroom_id: str = "mens", **kwargs) -> tuple[SceneManager, PlayScene]:
     manager = SceneManager(**kwargs)
     manager.start_game("male" if restroom_id == "mens" else "female")
     go_into(manager, restroom_id)

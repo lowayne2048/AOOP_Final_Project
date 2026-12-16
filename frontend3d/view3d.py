@@ -67,10 +67,10 @@ class View3D:
 
     def game_scene(self):
         """The restroom on screen (None: not a restroom, no 3D of it yet)."""
-        from floor_scene import RestroomScene
+        from floor_scene import PlayScene
 
         scene = self.manager.current_scene
-        return scene if isinstance(scene, RestroomScene) else None
+        return scene if isinstance(scene, PlayScene) else None
 
     def base_height(self, scene) -> float:
         """How high the scene's floor is (px; a floor of the big map is at

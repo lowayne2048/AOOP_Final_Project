@@ -8,7 +8,7 @@ from game_session import FailureReason
 from hud import GameOverAction
 from map_data import HOME_FLOOR, MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP
 from npc import MaleDelinquentStudent, MaleNormalStudent
-from floor_scene import RestroomScene
+from floor_scene import PlayScene
 from scenes import GameState, SceneManager
 from stall import Availability, LockState, ResultCode
 from stall_manager import StallManager
@@ -39,7 +39,7 @@ def _press(target, key: int) -> None:
     target.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": key}))
 
 
-def _start_in_restroom(restroom_id: str, gender: str) -> tuple[SceneManager, RestroomScene]:
+def _start_in_restroom(restroom_id: str, gender: str) -> tuple[SceneManager, PlayScene]:
     return start_in_restroom(restroom_id, gender)
 
 
@@ -78,7 +78,7 @@ def _wait(manager: SceneManager, seconds: float) -> None:
         manager.update(1 / 60, _keys())
 
 
-def _walk_to_toilet(manager: SceneManager, scene: RestroomScene, stall_id: str):
+def _walk_to_toilet(manager: SceneManager, scene: PlayScene, stall_id: str):
     """Push the stall's door open from the aisle, walk in up to the toilet,
     let the door shut."""
     stall = scene.stall_manager.get_stall(stall_id)
@@ -356,7 +356,7 @@ def test_locked_door_cannot_be_opened_from_inside_until_unlocked() -> None:
 # --- Success state ----------------------------------------------------------
 
 
-def _win(manager: SceneManager, scene: RestroomScene) -> None:
+def _win(manager: SceneManager, scene: PlayScene) -> None:
     _walk_to_toilet(manager, scene, "mens-1")
     _press(manager, pygame.K_l)
     _press(manager, pygame.K_e)

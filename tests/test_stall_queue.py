@@ -22,7 +22,7 @@ from npc import (
     MaleNormalStudent,
 )
 from npc_trip import TripPhase
-from floor_scene import RestroomScene
+from floor_scene import PlayScene
 from scenes import SceneManager
 from tests.big_map import go_into, stand_at
 from stall import Availability
@@ -453,7 +453,7 @@ def test_game_puts_the_player_in_line_and_shows_the_place() -> None:
     manager.start_game("male")
     go_into(manager, "mens")
     scene = manager.current_scene
-    assert isinstance(scene, RestroomScene)
+    assert isinstance(scene, PlayScene)
     stall = scene.stall_manager.get_stall("mens-3")
     traffic = manager.school.traffic["mens"]
     queue = traffic.queue_for(stall)

@@ -27,7 +27,7 @@ from map_data import (
     WOMENS_RESTROOM_MAP,
 )
 from render_geometry import cast_ray
-from floor_scene import RestroomScene
+from floor_scene import PlayScene
 from scenes import GameState, SceneManager
 from tests.big_map import ROOMS, stalls_of, start_in_restroom
 from stall_manager import StallManager
@@ -45,7 +45,7 @@ def initialize_pygame_font() -> None:
     pygame.font.init()
 
 
-def _start(layout, **kwargs) -> tuple[SceneManager, RestroomScene]:
+def _start(layout, **kwargs) -> tuple[SceneManager, PlayScene]:
     """RF-2b: V5 by itself is gone: 2F's men's of the big map, which is V5
     (moved by V5_TO_MENS), the player just inside."""
     assert layout is LAYOUTS_BY_NAME["V5"]

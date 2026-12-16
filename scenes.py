@@ -8,7 +8,7 @@ import pygame
 
 from bumps import BUMP_STAGGER_S, Bumps
 from collision import Bodies
-from floor_scene import FloorScene, RestroomScene
+from floor_scene import FloorScene, PlayScene
 from fp_camera import FP_PITCH_LIMIT_DEG
 from game_session import Attempt, CharacterSession, FailureReason
 from layout_prototypes import RUN_SPEED as LAYOUT_RUN_SPEED
@@ -238,7 +238,7 @@ class SceneManager:
     def first_person_controls(self) -> bool:
         """Whether the player is seen and moved in first person (R1c): in
         the game, not on the start screen."""
-        return self.first_person and isinstance(self.current_scene, RestroomScene)
+        return self.first_person and isinstance(self.current_scene, PlayScene)
 
     def turn_view(self, dt: float, pressed_keys: Sequence[bool]) -> None:
         """Turn with the arrow keys (R1c). Called once per drawn frame with
@@ -413,7 +413,7 @@ class SceneManager:
     def _update_restrooms(self, dt: float) -> None:
         """Keep every restroom running, including the ones not on screen."""
         scene = self.current_scene
-        shown = scene if isinstance(scene, RestroomScene) else None
+        shown = scene if isinstance(scene, PlayScene) else None
         player = self.player
         self.school.update(
             dt,
@@ -465,7 +465,7 @@ class SceneManager:
     def player_location(self) -> str | None:
         if self.player is None:
             return None
-        if isinstance(self.current_scene, RestroomScene):
+        if isinstance(self.current_scene, PlayScene):
             return self.current_scene.stall_manager.restroom_id
         return None
 

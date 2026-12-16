@@ -1,9 +1,10 @@
 """The game itself: the player on a floor of the big map (RF-4b: from
 scenes.py).
 
-``RestroomScene`` is the player among a restroom's stalls: walking, pushing
-and opening doors, locking one, using the toilet, standing in line, and the
-messages that follow. ``FloorScene`` (M1b, the only scene the game plays,
+``PlayScene`` (RF-4b.1: was RestroomScene, from when a restroom on its own
+was a scene) is the player at play: walking, pushing and opening stall
+doors, locking one, using the toilet, standing in line, and the messages
+that follow. ``FloorScene`` (M1b, the only scene the game plays,
 RF-2b) is a whole floor of the big map, its restrooms included: the stairs
 up and down (M2), the eyes following the steps and the view tilting on a
 staircase (M2a). SceneManager makes one per attempt and runs it.
@@ -41,7 +42,9 @@ AUTO_PITCH_DEG_S = 45.0
 MANUAL_PITCH_HOLD_S = 1.5
 
 
-class RestroomScene:
+class PlayScene:
+    """The player at play among stalls, doors and NPCs (FloorScene's base)."""
+
     MESSAGE_DURATION = 2.0
 
     def __init__(
@@ -238,7 +241,7 @@ class RestroomScene:
         self.interaction_message = message
         self.message_remaining = self.MESSAGE_DURATION
 
-class FloorScene(RestroomScene):
+class FloorScene(PlayScene):
     """M1b: a whole floor of the big map (floor_plan) in one scene: the
     classrooms, the hallway, both restrooms and the stairwells, walked in
     first person with no scene change. Stalls work as in a restroom (both

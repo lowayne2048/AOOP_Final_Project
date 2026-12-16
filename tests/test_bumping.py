@@ -13,7 +13,7 @@ from npc import (
     MaleNormalStudent,
 )
 from player import Player
-from floor_scene import RestroomScene
+from floor_scene import PlayScene
 from scenes import SceneManager
 from tests.big_map import go_into, stand_at
 
@@ -131,7 +131,7 @@ def test_walking_into_an_npc_in_a_restroom_shows_its_line() -> None:
     manager = _game()
     go_into(manager, "mens")
     scene = manager.current_scene
-    assert isinstance(scene, RestroomScene)
+    assert isinstance(scene, PlayScene)
     stand_at(manager, (420, 330))
     npc = MaleDelinquentStudent("bumped", "Bumped")
     npc.place("mens", (manager.player.rect.centerx - 30, manager.player.rect.centery))
@@ -204,7 +204,7 @@ def test_player_reels_for_a_moment_after_a_bump() -> None:
 
 
 @pytest.mark.xfail(strict=True, reason=(
-    "RF-2b found: RestroomScene.update (the big map's) calls player_bumped without running=, "
+    "RF-2b found: PlayScene.update (the big map's) calls player_bumped without running=, "
     "so running into someone costs what walking does (the old hallway's passed it)"
 ))
 def test_running_into_an_npc_in_the_hallway_costs_more() -> None:

@@ -49,7 +49,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 |---|---|
 | `main.py`、`debug_tools.py` | 進入點（一律開 Panda3D 版）；除錯工具的時鐘 `DebugClock` |
 | `frontend3d/` | Panda3D 第一人稱（只有大地圖）。只讀遊戲狀態，不寫回；遊戲程式只有 `main.py` 匯入它。造型：`classroom3d`、`hallway3d`、`restroom3d`、`garden3d`、`surroundings3d`；人物：`looks3d`、`figure3d`、`motion3d`、`people3d`、`desks3d`、`sight3d`；介面：`menu3d`、`hud3d`、`debug3d`；顏色：`colors3d` |
-| `scenes.py`、`floor_scene.py`、`school.py`、`bumps.py` | `SceneManager`、`StartScene`、`GameState`；`RestroomScene`、`FloorScene`（大地圖）；全校的廁所與 NPC（`School`）；撞人冷卻（`Bumps`） |
+| `scenes.py`、`floor_scene.py`、`school.py`、`bumps.py` | `SceneManager`、`StartScene`、`GameState`；`PlayScene`、`FloorScene`（大地圖）；全校的廁所與 NPC（`School`）；撞人冷卻（`Bumps`） |
 | `map_data.py`、`floor_plan.py`、`layout_prototypes.py` | 舊版地圖座標與樓層 ID；大地圖每層的 `MapData`；廁所布局 V5（V1～V4 已在 RF-2a 移除） |
 | `game_map.py`、`render_geometry.py`、`fp_camera.py` | 碰撞、牆段與射線、第一人稱鏡頭 |
 | `restroom_layout.py` | NPC 在廁所走與排的幾何（`QueueLine`、`Lane`、`TailJoinLayout`） |
@@ -70,7 +70,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 - 位置 ID 一律用 `map_data` 的函式產生（`hallway_id`、`restroom_id`、`floor_of`），不要手寫字串。
 - 座標不寫死：舊版集中在 `map_data.py`；廁所裡 NPC 的走道、隊伍、出入口從 `restroom_layout` 物件讀，不假設廁所朝哪個方向，比較位置用投影（`along`、`across`、`depth`）。
 - NPC 行程狀態只用 `trip.enter(phase)` 改變；新增狀態要同時改 `TRANSITIONS`、`RestroomTraffic._steps` 與 `docs/diagrams/npc_trip_states.md`。
-- 大地圖找廁所交通用 `RestroomScene.traffics()`／`SceneManager.school.traffic_at`。
+- 大地圖找廁所交通用 `PlayScene.traffics()`／`SceneManager.school.traffic_at`。
 - WSLg 無法鎖定滑鼠，不要用 `set_grab`。
 - 測試中要讓 NPC 被擋住，讓擋路者站在 NPC 的目標點上，或用 `may_detour=False`。
 - 其他機制（穿過保險、繞隊伍、預判、推門、撞人、教室前後門等）見 `docs/ARCHITECTURE.md`「實作慣例與細節」。

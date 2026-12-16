@@ -9,7 +9,7 @@ from game_map import GameMap
 from npc_trip import TripPhase
 from traffic_settings import TrafficSettings
 from game_map import update_stall_doors
-from floor_scene import RestroomScene
+from floor_scene import PlayScene
 from scenes import GameState, SceneManager
 from tests.big_map import go_into, npc_restroom, restroom_traffic
 from stall import Availability, DoorState, LockState
@@ -389,7 +389,7 @@ def test_npcs_show_up_in_the_hallway_and_the_restroom() -> None:
 
     go_into(manager, "mens")
     _play(manager, 60)
-    assert isinstance(manager.current_scene, RestroomScene)
+    assert isinstance(manager.current_scene, PlayScene)
     assert any(npc.location == "mens" for npc in manager.school.visible_npcs(manager.player_location()))
 
 

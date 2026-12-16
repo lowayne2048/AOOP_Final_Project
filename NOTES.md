@@ -8,11 +8,11 @@
 
 ## 目前進度
 
-主線是大地圖（`main.py --map`，Panda3D 第一人稱）。最近做完 M4-4：玩家那一班的同學坐在座位上，去廁所的就是同一個人（`0b16a5c`，**已 push；手動測試結果尚未回報**；Windows 副本已同步）。RF 系列（重構，RF-1～RF-4）已在 2026-12-17 完成，見 `docs/CHANGELOG.md`。下一步由使用者選。RF-2b-1 起遊戲只有大地圖（開始畫面選男女後進 2F 教室）。
+主線是大地圖（`main.py --map`，Panda3D 第一人稱）。最近做完 M4-4：玩家那一班的同學坐在座位上，去廁所的就是同一個人（`0b16a5c`，使用者已手動測試；M4-4.1 修正起始班級）。RF 系列（重構，RF-1～RF-4）已在 2026-12-17 完成，見 `docs/CHANGELOG.md`。下一步由使用者選。RF-2b-1 起遊戲只有大地圖（開始畫面選男女後進 2F 教室）。
 
 | 順序 | 階段 | 狀態 |
 |---|---|---|
-| 1 | M4-4 坐著的同學 | 已 push，待手動測試回報 |
+| 1 | M4-4 坐著的同學 | 完成（`0b16a5c`，使用者已手動測試） |
 | 2 | M5-1 NPC 走樓梯到別層 | 完成（`ffcce8a`，使用者已手動測試）；多種子新舊對照未跑 |
 | 3 | M5-2 選廁所策略（出發時就選別層、依個性、記憶） | M5-1 測試後定細節；換層機率屆時也可調整 |
 | 3 | M3 黑暈與完整的便意、過關流程 | 未規劃；肚子痛時視野邊緣出現黑暈 |
@@ -99,7 +99,7 @@
 20. 聲音（T1-0 遺留，使用者決定先記錄）：之後適當階段分層診斷：先確認 WSLg 的 `PULSE_SERVER` 與 PulseAudio，用 `paplay` 等工具測不經過 Panda3D 的輸出；PulseAudio 正常再查 Panda3D／OpenAL Soft 的裝置與設定；保留完整錯誤訊息，不改系統設定、不大量安裝套件；確認只是 WSLg 環境問題就暫時關閉音效，不阻礙 T1。
 21. 截圖中 6 號在隊伍底部「自己卡自己」，使用者決定不再個別修（與 15 相關）。
 22. （RF-2b-1 發現，測試 `test_turning_alone_adds_no_urgency` 標 `xfail`）人形身體原地轉身時碰撞框左上角移動，`SceneManager.update` 把這段位移當成跑步（約 509 px/s），便意增加。便意目前凍結，看不出來。
-23. （RF-2b-1 發現，測試 `test_running_into_an_npc_in_the_hallway_costs_more` 標 `xfail`）`RestroomScene.update` 呼叫 `player_bumped` 時沒傳 `running=`，大地圖上跑步撞人只算走路的懲罰。
+23. （RF-2b-1 發現，測試 `test_running_into_an_npc_in_the_hallway_costs_more` 標 `xfail`）`PlayScene.update` 呼叫 `player_bumped` 時沒傳 `running=`，大地圖上跑步撞人只算走路的懲罰。
 24. 便意的速度設定還是 V0 的數字（`UrgencySettings.walking_speed` 220、`running_speed` 360），大地圖玩家實際走 140、跑 500：走路只算到走路便意的 64%，跑步則一律算滿。M3 做便意時一起調。
 25. （RF 系列留下）專題收尾時改寫 README「How to Play」；V0 地圖（只剩測試用）、`map_data.py` 舊版部分、`tools/history_video.py` 視需要清掉。
 26. （可選，原 RF-5）`frontend3d/figure3d.py` 的髮型搬到 `hair3d.py`。
