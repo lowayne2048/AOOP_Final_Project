@@ -24,7 +24,7 @@
 
 | 階段 | 內容 | 狀態 |
 |---|---|---|
-| RF-2b-1 | 遊戲流程只剩大地圖：移除 `HallwayScene`、過場（`transition.py`）、`--layout`、V5 單間、`debug_stalls`、舊的進出廁所與換層流程；replay 的 `V5` 路線換成 `restroom`（2F 男廁，新 digest `7e36b170`）；遊戲流程測試改在大地圖或刪除（清單見回報）；共用輔助 `tests/big_map.py` | 完成，待使用者手動測試與確認新 digest |
+| RF-2b-1 | 遊戲流程只剩大地圖：移除 `HallwayScene`、過場（`transition.py`）、`--layout`、V5 單間、`debug_stalls`、舊的進出廁所與換層流程；replay 的 `V5` 路線換成 `restroom`（2F 男廁，新 digest `7e36b170`）；遊戲流程測試改在大地圖或刪除（清單見回報）；共用輔助 `tests/big_map.py` | 完成（`da8fad4`，使用者已手動測試、確認新 digest） |
 | RF-2b-2 | V0 世界的其餘部分：V0 廁所地圖與 `map_data.py` 的舊版部分、`RestroomTraffic` 只屬於 V0 的測試（與 RF-3 一起看）、`test_tail_join_traffic.py` 的 54 個測試改在大地圖的一間廁所擺設；只屬於舊版的待辦（P3-3、5、8、12、13 等）、文件的舊版條目一併清掉；README「How to Play」的樓層、NPC、排隊規則改寫成大地圖的；`tools/history_video.py`（RF-2a 起已不能執行）修或刪 | 未開始 |
 | RF-3 | 拆 `restroom_traffic.py`（`RestroomTraffic` 105 個方法）：依職責分檔（選隔間與推門、排隊與繞隊伍、出口路線、教室與走廊出發） | 未開始 |
 | RF-4 | 拆 `scenes.py`：`FloorScene` 獨立成檔，`SceneManager` 拆出交通建立、碰撞快照、撞人處理（P3-4 未使用的 import 已在 RF-2b-1 清掉） | 未開始 |
