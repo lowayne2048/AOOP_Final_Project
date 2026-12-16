@@ -1348,6 +1348,12 @@ Commit：0fa78e9
 - 測試只改匯入與呼叫：`test_bumping` 的 `BUMP_COOLDOWN_S`、`BUMP_STAGGER_S` 改從 `bumps` 匯入、`_cool_down_bumps` → `bumps.cool_down`；13 個測試檔與 `test_game3d` 的 `RestroomScene`、`FloorScene`、`STAIR_PITCH_DEG` 改從 `floor_scene` 匯入；`test_hud3d` 讀原始碼檢查訊息改讀 `floor_scene.py`。
 - RF-4 結束：`scenes.py` 1091 → 512 行（另 `floor_scene` 381、`school` 250、`bumps` 51）。完整 pytest 1126 passed、2 xfailed；兩條 replay digest 不變（遊戲迴圈與 Panda 版）。RF 系列（RF-1～RF-4）到此結束，`NOTES.md` 的 RF 表移除，未做的部分移到 P3-25、P3-26。
 
+### RF-4b.1 RestroomScene 改名 PlayScene
+
+Commit：5f8b416
+
+- `RestroomScene` 改名 `PlayScene`：名字來自以前單獨一間廁所的畫面，RF-2b-1 起它只是 `FloorScene` 的父類別（玩家在遊戲中的互動）。程式、測試（8 個測試檔與 `test_hud3d`）、文件一起改；`CHANGELOG` 舊紀錄維持原名。相關測試通過，兩條 replay digest 不變。
+
 ## 已處理或不再處理的待辦
 
 編號是 `NOTES.md` 待辦的原編號，程式註解與固定情境會引用。V0 是原本的正式廁所，不再開發。
