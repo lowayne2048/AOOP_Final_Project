@@ -265,8 +265,8 @@ class FloorTraffic(RestroomTraffic):
             return False
         lines = [
             queue
-            for stall, queue in self._queues.items()
-            if stall.availability is Availability.AVAILABLE
+            for queue in self.lines.queues
+            if queue.stall.availability is Availability.AVAILABLE
         ]
         if not lines or any(len(queue) < LONG_LINE for queue in lines):
             return False

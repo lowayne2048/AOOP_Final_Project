@@ -58,7 +58,7 @@ def run_one(seed, speed):
             here = (m.position.x, m.position.y)
             print("   ", m.npc_id, "idx", i, "across", round(line.across(here) - line.across(line.head), 2), "backing", t._backing.get(tr), "moving", t._moving_up.get(tr),
                   "ahead", t._nearest_ahead(tr, line, here, q.spot(i)), "wp", tr.waypoints, "blocked_by", getattr(tr.walker.blocked_by, "npc_id", tr.walker.blocked_by),
-                  "settled", m in t._settled, "still_s", round(tr.walker.still_s, 1))
+                  "settled", m in t.lines._settled, "still_s", round(tr.walker.still_s, 1))
     return bad, jitter_frames, PLAYER in q
 
 n = int(sys.argv[1]); speed = float(sys.argv[2])

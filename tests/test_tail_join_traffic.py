@@ -24,14 +24,8 @@ from restroom_layout import TailJoinLayout
 from scenes import update_stall_doors
 from stall_queue import PLAYER
 from stall_manager import StallManager
-from restroom_traffic import (
-    MOVE_UP_AFTER,
-    MOVE_UP_GRACE_S,
-    MOVE_UP_PACE,
-    PLAYER_HOLD_S,
-    PLAYER_SPOT_RADIUS,
-    RestroomTraffic,
-)
+from restroom_traffic import MOVE_UP_AFTER, MOVE_UP_PACE, RestroomTraffic
+from stall_lines import MOVE_UP_GRACE_S, PLAYER_HOLD_S, PLAYER_SPOT_RADIUS
 from traffic_settings import traffic_settings
 
 V5 = LAYOUTS_BY_NAME["V5"]

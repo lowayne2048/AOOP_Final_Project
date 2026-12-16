@@ -23,12 +23,15 @@ take and moves them along, one step per trip phase (``RestroomTraffic._steps``).
 
 On its own a restroom's NPCs come in at its entry and are gone once out;
 FloorTraffic (the big map) has them walk from their classrooms and back.
+
+RF-3b: RestroomTraffic coordinates; the parts it has do the rest. Which way
+to walk is ``routes`` (RestroomRoutes), the lines and the player's place in
+them ``lines`` (StallLines), a way round people standing ``router``.
 """
 from __future__ import annotations
 
-import math
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from itertools import count
 from random import Random
 
@@ -44,6 +47,7 @@ from queue_space import QueueSpace
 from restroom_layout import QueueLine, TailJoinLayout
 from restroom_routes import RestroomRoutes
 from routing_walker import Router, RoutingWalker
+from stall_lines import StallLines
 from stall import Availability, DoorState, LockState, ResultCode, Stall
 from stall_manager import StallManager
 from stall_queue import PLAYER, StallQueue
@@ -52,11 +56,6 @@ from traffic_settings import DEFAULT_TRAFFIC_SETTINGS, TrafficSettings
 StallFilter = Callable[[Stall], bool]
 TripStep = Callable[[NPCTrip, float, StallFilter], None]
 
-# R1d-3c-2a: the player stepping out of their line keeps their place this
-# long, as long as they stay this far beside it (a shoulder's width more
-# than the strip counted as the line).
-PLAYER_HOLD_S = 1.0
-PLAYER_DRIFT = 25
 # Moving up in line (and back to its place) at this share of walking speed;
 # only once whoever is ahead has moved this share of a place on.
 MOVE_UP_PACE = 0.5
@@ -64,14 +63,6 @@ MOVE_UP_AFTER = 0.5
 # Bumping into the player while moving up: back to its place and wait at
 # least this long before trying again.
 BACK_OFF_S = 1.0
-# R1d-3c-2d: the glowing circle on the floor where the player may line up
-# (a line's next place): standing with their centre this near it joins.
-PLAYER_SPOT_RADIUS = 14
-# R1d-3c-2e: the one ahead moved up: the player may still stand at the
-# place they left this long, to step up to the new one.
-MOVE_UP_GRACE_S = 3.0
-
-
 def _here(trip: NPCTrip) -> Point:
     return (trip.npc.position.x, trip.npc.position.y)
 
@@ -132,12 +123,16 @@ class RestroomTraffic:
         self._ids = count(1)
         self._trips: list[NPCTrip] = []
         self._hallway = hallway_id(floor_of(stall_manager.restroom_id))
-        self._queues = {
-            stall: StallQueue(stall, squeeze_cut_ins=self.SQUEEZE_CUT_INS)
-            for stall in stall_manager.stalls.values()
-        }
-        self._player_position: Point | None = None
         self._player_notices: list[str] = []
+        # RF-3b-2: the stalls' lines and the player's place in them.
+        self.lines = StallLines(
+            stall_manager.stalls.values(),
+            restroom_id=stall_manager.restroom_id,
+            squeeze_cut_ins=self.SQUEEZE_CUT_INS,
+            trips=self._trips,
+            turn_away=self._turned_away,
+            notify=self._player_notices.append,
+        )
         # Seconds since the bell (the traffic starts with the attempt).
         self._elapsed_s = 0.0
         self._next_arrival_s = self._draw_arrival_interval()
@@ -161,25 +156,14 @@ class RestroomTraffic:
             TripPhase.TO_CLASSROOM: self._step_to_classroom,
         }
         # R1d-3c: held up, its NPCs find another way with A*.
-        self.queue_space = QueueSpace(self._queues.values())
+        self.queue_space = QueueSpace(self.lines.queues)
         self.router = Router(self.restroom_id, self.queue_space)
         # RF-3b-1: which way to walk (the routes only plan; this decides).
         widest = max(shoulders for shoulders, _ in self._person_bodies.values())
-        self.routes = RestroomRoutes(layout, tuple(self._queues.values()), self.router, widest)
-        # R1d-3c-2a: since when the player has stood out of their line (None
-        # while in it); NPCs moving up in line, from where; NPCs going back
+        self.routes = RestroomRoutes(layout, self.lines.queues, self.router, widest)
+        # R1d-3c-2a: NPCs moving up in line, from where; NPCs going back
         # to their place after bumping into the player, and the seconds
         # still to wait there.
-        self._player_out_since: float | None = None
-        # R1d-3c-2e: where the player's place in line was last frame, and
-        # the place they may still stand at since the one ahead moved up
-        # (since when). Where, not which: someone squeezing in ahead or going
-        # in from there moves nobody.
-        self._player_place_was: tuple[StallQueue, Point] | None = None
-        self._moved_up_from: tuple[Point, float] | None = None
-        # R1d-3c-2e: NPCs in line that have stood at their place (the
-        # circle moves on behind someone only once they stand there).
-        self._settled: set[NPC] = set()
         self._moving_up: dict[NPCTrip, Point] = {}
         # (where to, seconds still to wait there, standing there yet)
         self._backing: dict[NPCTrip, tuple[Point, float, bool]] = {}
@@ -223,126 +207,36 @@ class RestroomTraffic:
     def next_arrival_s(self) -> float:
         return self._next_arrival_s
 
+    # RF-3b-2: the lines and the player in them are StallLines'; these keep
+    # the traffic the one thing the scene and the view talk to.
     def queue_for(self, stall: Stall) -> StallQueue:
-        return self._queues[stall]
+        return self.lines.queue_for(stall)
 
     @property
     def queues(self) -> tuple[StallQueue, ...]:
-        return tuple(self._queues.values())
+        return self.lines.queues
 
     def player_place(self) -> tuple[Stall, int] | None:
-        """The stall the player is lined up for and their place (0 = next)."""
-        for queue in self._queues.values():
-            index = queue.position_of(PLAYER)
-            if index is not None:
-                return queue.stall, index
-        return None
+        return self.lines.player_place()
 
     def update_player(self, position: Point | None) -> None:
-        """R1d-3c-2d: the player joins a line only by stepping into the
-        circle at its next place (player_spots), always at the back, out of
-        another line if they were in one. R1d-3c-2e: in it, they stay only
-        on their own place's circle (and, MOVE_UP_GRACE_S after the one
-        ahead moved up, on the place they left); R1d-3c-2a: a little off
-        it, not into another line, they keep their place for PLAYER_HOLD_S.
-        Giving it up, the one behind says so before moving up."""
-        self._player_position = position
-        mine = next((queue for queue in self._queues.values() if PLAYER in queue), None)
-        if position is None:
-            if mine is not None:
-                mine.remove(PLAYER)
-            self._out_of_line()
-            return
-        joining = next(
-            (
-                queue
-                for queue in self._queues.values()
-                if queue is not mine and self._at_next_place(queue, position)
-            ),
-            None,
-        )
-        if joining is not None:
-            if mine is not None:
-                mine.remove(PLAYER)
-            self._out_of_line()
-            turned_away = self._last_on_the_way(joining) if joining.is_full else None
-            if turned_away is not None:
-                joining.remove(turned_away.npc)
-                turned_away.queue = None
-            joining.join(PLAYER)
-            if turned_away is not None:
-                self._head_for_a_stall(turned_away, self._is_reserved)
-            place = self._next_place_before(joining)
-            self._player_place_was = (joining, joining.spot(place))
-            return
-        if mine is None:
-            self._out_of_line()
-            return
-        index = mine.position_of(PLAYER)
-        assert index is not None
-        spot = mine.spot(index)
-        was = self._player_place_was
-        row = mine.line
-        if was is not None and was[0] is mine and row.along(spot) < row.along(was[1]):
-            self._moved_up_from = (was[1], self.elapsed_s)
-        self._player_place_was = (mine, spot)
-        if math.dist(position, self._place_now(mine, index)) <= PLAYER_SPOT_RADIUS:
-            self._player_out_since = None
-            return
-        moved_from = self._moved_up_from
-        if moved_from is not None and math.dist(position, moved_from[0]) <= PLAYER_SPOT_RADIUS:
-            if self.elapsed_s - moved_from[1] < MOVE_UP_GRACE_S:
-                self._player_out_since = None
-                return
-            self._give_up_place(mine)
-            return
-        if self._keeps_player_place(position):
-            return
-        self._give_up_place(mine)
+        self.lines.update_player(position, self.elapsed_s)
 
     def player_spots(self) -> list[Point]:
-        """R1d-3c-2d: where the circles glow (R1d-3c-2e.1: never on someone
-        still to move up, _place_now): each line's next place
-        (R1d-3c-2e: behind whoever stands in it, the player too, not yet
-        behind someone on their way), and in the player's own line their
-        place while they do not stand on it. Then, with nobody standing
-        behind them, only theirs: the next place is behind it anyway."""
-        spots: list[Point] = []
-        position = self._player_position
-        for queue in self._queues.values():
-            index = queue.position_of(PLAYER)
-            away = False
-            if index is not None:
-                spot = self._place_now(queue, index)
-                away = position is None or math.dist(position, spot) > PLAYER_SPOT_RADIUS
-                if away:
-                    spots.append(spot)
-            if self._has_room(queue):
-                place = self._next_place(queue)
-                if not (away and index is not None and place == index + 1):
-                    spots.append(self._place_now(queue, place))
-        return [spot for spot in spots if not self._on_someone(spot)]
+        return self.lines.player_spots()
 
     def player_reserves(self, stall: Stall, position: Point) -> bool:
-        """Whether the player, standing at ``position``, holds this stall.
+        return self.lines.player_reserves(stall, position)
 
-        They do when inside it, when they are next in its line, or when at
-        its door with nobody lined up ahead. Standing at the door does not
-        get them past NPCs already waiting: the player never cuts in.
-        """
-        if stall.is_inside(position):
-            return True
-        if any(trip.stall is stall and trip.has_turn for trip in self._trips):
-            # Someone ahead of the player is on their way in.
-            return False
-        queue = self._queues[stall]
-        if queue.head is PLAYER:
-            return True
-        return len(queue) == 0 and stall.is_near_interaction_point(position)
+    def _turned_away(self, trip: NPCTrip) -> None:
+        """The player took the place ``trip`` was on its way to (a full
+        line): it picks again."""
+        self._head_for_a_stall(trip, self._is_reserved)
 
     def take_player_notices(self) -> list[str]:
         """What NPCs did to the player since last asked (for messages)."""
-        notices, self._player_notices = self._player_notices, []
+        notices = list(self._player_notices)
+        self._player_notices.clear()
         return notices
 
     def trip_of(self, npc: NPC) -> NPCTrip | None:
@@ -420,7 +314,7 @@ class RestroomTraffic:
     def place_in_line(self, stall: Stall, count: int) -> list[NPCTrip]:
         """``count`` new NPCs standing in line for ``stall``, behind whoever
         is in it already."""
-        queue = self._queues[stall]
+        queue = self.lines.queue_for(stall)
         trips = []
         for _ in range(count):
             trip = self._new_trip()
@@ -473,7 +367,7 @@ class RestroomTraffic:
             trip.walker.faces = self._crab_facing(trip)
         self._is_reserved = is_reserved
         self._move_trips(dt, is_reserved, bodies)
-        self._note_who_stands_in_line()
+        self.lines.note_who_stands_in_line()
 
     def _move_trips(
         self, dt: float, is_reserved: StallFilter, bodies: Bodies | None
@@ -601,7 +495,7 @@ class RestroomTraffic:
         as just clear of the doorway (to go on sideways past them): they
         stand too close to the door to step out to its usual spot."""
         stall = trip.stall
-        if stall is not None and self._queues[stall].squeezed:
+        if stall is not None and self.lines.queue_for(stall).squeezed:
             row = stall.queue_line
             assert row is not None
             door = stall.interaction_point
@@ -699,7 +593,7 @@ class RestroomTraffic:
         if (
             stall in trip.known_taken
             or claimed
-            or len(self._queues[stall]) > 0
+            or len(self.lines.queue_for(stall)) > 0
             or self._player_seen_holding(stall, is_reserved)
         ):
             return "taken"
@@ -721,8 +615,8 @@ class RestroomTraffic:
 
     def _player_hidden_in(self, stall: Stall) -> bool:
         return (
-            self._player_position is not None
-            and stall.is_inside(self._player_position)
+            self.lines.player_position is not None
+            and stall.is_inside(self.lines.player_position)
             and stall.door.is_fully_closed
         )
 
@@ -742,10 +636,10 @@ class RestroomTraffic:
 
     def _shortest_queue(self, trip: NPCTrip, stalls: list[Stall]) -> StallQueue | None:
         open_queues = [
-            self._queues[stall]
+            self.lines.queue_for(stall)
             for stall in stalls
             if stall.availability is Availability.AVAILABLE
-            and not self._queues[stall].is_full
+            and not self.lines.queue_for(stall).is_full
         ]
         if not open_queues:
             return None
@@ -942,9 +836,9 @@ class RestroomTraffic:
         lined up anywhere: along between the heads of the lines and the
         doors to push the nearest other door that might give."""
         others = [other for other in self._stall_manager.stalls.values() if other is not stall]
-        queue = self._queues[stall]
+        queue = self.lines.queue_for(stall)
         usable = stall.availability is Availability.AVAILABLE and not queue.is_full
-        if any(len(self._queues[other]) > 0 for other in others):
+        if any(len(self.lines.queue_for(other)) > 0 for other in others):
             if usable:
                 self._line_up_here(trip, queue)
                 return
@@ -982,7 +876,7 @@ class RestroomTraffic:
         if stall.occupant is None and not is_reserved(stall):
             return True
         stall.push_door()
-        if self._player_position is not None and stall.is_inside(self._player_position):
+        if self.lines.player_position is not None and stall.is_inside(self.lines.player_position):
             self._player_notices.append("有人推開了門！")
         return False
 
@@ -1062,7 +956,7 @@ class RestroomTraffic:
         assert line is not None
         if abs(line.across(trip.npc.position) - line.across(stall.interaction_point)) > 1:
             return False
-        front = self._ahead_of_the_line(self._queues[stall])
+        front = self._ahead_of_the_line(self.lines.queue_for(stall))
         return any(
             other is not trip
             and other.npc.location == self.restroom_id
@@ -1083,7 +977,7 @@ class RestroomTraffic:
             stall
             for stall in self._stall_manager.stalls.values()
             if stall not in claimed
-            and len(self._queues[stall]) == 0
+            and len(self.lines.queue_for(stall)) == 0
             and self._still_free(stall, is_reserved)
             and stall.door_state is DoorState.CLOSED
         ]
@@ -1166,144 +1060,6 @@ class RestroomTraffic:
         if row.along(trip.npc.position) > row.along(queue.spot(1)) + 1:
             return None  # not up beside the line yet
         return (-row.direction[0], -row.direction[1])
-
-    def _note_who_stands_in_line(self) -> None:
-        for trip in self._trips:
-            queue = trip.queue
-            index = None if queue is None else queue.position_of(trip.npc)
-            if queue is None or index is None or trip.phase is not TripPhase.QUEUED:
-                self._settled.discard(trip.npc)
-            elif any(
-                math.dist(trip.npc.position, place) <= PLAYER_SPOT_RADIUS
-                for place in (queue.spot(index), self._place_now(queue, index))
-            ):
-                # At its place, or (R1d-3c-2e.1) a place behind whoever is
-                # ahead of it, waiting for them to move up.
-                self._settled.add(trip.npc)
-        self._settled &= {trip.npc for trip in self._trips}
-
-    def _next_place(self, queue: StallQueue) -> int:
-        """R1d-3c-2e: the next place of ``queue`` someone may take: behind
-        everyone from its head who stands in it (the player, NPCs that
-        have stood at their place), ahead of anyone still on their way.
-        Someone squeezed in at the front takes no place."""
-        place = 0
-        for member in queue.members:
-            squeezed = place == 0 and queue.squeezed
-            if member is not PLAYER and member not in self._settled and not squeezed:
-                break
-            place += 1
-        return place
-
-    def _out_of_line(self) -> None:
-        self._player_out_since = None
-        self._player_place_was = None
-        self._moved_up_from = None
-
-    def _give_up_place(self, queue: StallQueue) -> None:
-        """The player leaves ``queue``: whoever is next behind them says
-        they will move up (then does, R1d-3c-2a)."""
-        index = queue.position_of(PLAYER)
-        members = queue.members
-        behind = members[index + 1] if index is not None and index + 1 < len(members) else None
-        queue.remove(PLAYER)
-        self._out_of_line()
-        if isinstance(behind, NPC):
-            self._player_notices.append(behind.MOVE_UP_LINE)
-
-    def _next_place_before(self, queue: StallQueue) -> int:
-        """The player just joined ``queue`` at its back: ahead of anyone
-        still on their way to it (R1d-3c-2e: they stood there first)."""
-        place = queue.position_of(PLAYER)
-        assert place is not None
-        members = queue.members
-        while (
-            place > 0
-            and members[place - 1] is not PLAYER
-            and members[place - 1] not in self._settled
-            and not (place == 1 and queue.squeezed)
-        ):
-            queue.swap(PLAYER, members[place - 1])
-            members = queue.members
-            place -= 1
-        return place
-
-    def _has_room(self, queue: StallQueue) -> bool:
-        """R1d-3c-2e.3 (the user's rule): whether a place of ``queue`` is
-        still free to stand in: full of people standing in it (someone
-        squeezed in takes none), not of anyone on their way (its circle goes
-        only once they stand in it)."""
-        if queue.stall.availability is not Availability.AVAILABLE:
-            return False
-        return self._next_place(queue) - queue.squeezed < queue.capacity
-
-    def _last_on_the_way(self, queue: StallQueue) -> NPCTrip | None:
-        """The last of ``queue`` still on their way to it (their place the
-        player took first, in a full line)."""
-        members = queue.members
-        for member in reversed(members[1:] if queue.squeezed else members):
-            if member is not PLAYER and member not in self._settled:
-                return next((trip for trip in self._trips if trip.npc is member), None)
-        return None
-
-    def _at_next_place(self, queue: StallQueue, position: Point) -> bool:
-        """Whether ``position`` is in the circle at the next place of
-        ``queue``, one the player may join."""
-        if not self._has_room(queue):
-            return False
-        spot = self._place_now(queue, self._next_place(queue))
-        return math.dist(position, spot) <= PLAYER_SPOT_RADIUS
-
-    def _place_now(self, queue: StallQueue, index: int) -> Point:
-        """R1d-3c-2e.1: where place ``index`` of ``queue`` is as the line
-        stands now (its circle, for the player): the place, or further back,
-        a place behind whoever is ahead in the line as they stand in it, when
-        they are not at their own place yet (they move up a while after the
-        line does, R1d-3c-2a); behind the player's own place if theirs."""
-        row = queue.line
-        spot = queue.spot(index)
-        along = row.along(spot)
-        if index > 0 and not (index == 1 and queue.squeezed):
-            ahead = queue.members[index - 1]
-            if ahead is PLAYER:
-                along = max(along, row.along(self._place_now(queue, index - 1)) + row.spacing)
-            else:
-                where = (ahead.position.x, ahead.position.y)
-                lags = row.along(where) - row.along(queue.spot(index - 1)) > PLAYER_SPOT_RADIUS
-                # R1d-3c-2e.2: in its column, however far back (held up two
-                # places back, the last of the line stands past its strip).
-                in_its_column = abs(row.across(where) - row.across(row.head)) <= row.half_width
-                if ahead.location == self.restroom_id and in_its_column and lags:
-                    along = max(along, row.along(where) + row.spacing)
-        return row.point(along, row.across(spot))
-
-    def _on_someone(self, spot: Point) -> bool:
-        """R1d-3c-2e.1: whether a circle at ``spot`` would lie on an NPC
-        (one on their way to it, one still to move up in front of it)."""
-        x, y = spot
-        for trip in self._trips:
-            rect = trip.npc.rect
-            if trip.npc.location != self.restroom_id:
-                continue
-            nearest_x = min(max(x, rect.left), rect.right)
-            nearest_y = min(max(y, rect.top), rect.bottom)
-            if math.hypot(x - nearest_x, y - nearest_y) < PLAYER_SPOT_RADIUS:
-                return True
-        return False
-
-    def _keeps_player_place(self, position: Point | None) -> bool:
-        queue = next((queue for queue in self._queues.values() if PLAYER in queue), None)
-        if queue is None or position is None:
-            return False
-        if any(other is not queue and other.lane_contains(position) for other in self._queues.values()):
-            return False
-        if self._player_out_since is None:
-            self._player_out_since = self.elapsed_s
-        if self.elapsed_s - self._player_out_since >= PLAYER_HOLD_S:
-            return False
-        line = queue.line
-        beside = replace(line, half_width=line.half_width + PLAYER_DRIFT)
-        return beside.strip_contains(position, queue.capacity)
 
     def _other_look_spot(self, trip: NPCTrip) -> Point | None:
         """R1d-3c-1.1: walking in to the look point, the stalls can be seen as

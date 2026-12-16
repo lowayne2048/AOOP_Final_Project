@@ -8,7 +8,7 @@ pygame.init()
 from test_tail_join_traffic import _Run, ROOM, _here
 from npc_trip import TripPhase
 from stall_queue import PLAYER
-from restroom_traffic import PLAYER_SPOT_RADIUS
+from stall_lines import PLAYER_SPOT_RADIUS
 
 def run_one(seed):
     rng = random.Random(seed)
@@ -48,7 +48,7 @@ def run_one(seed):
                     print(f"seed {seed} t={sec:.1f} {kind} circle at {pl(spot)} on {tr.npc.npc_id} at {pl(_here(tr))}",
                           "| order", [m if m is PLAYER else m.npc_id.split('-')[-1] for m in q.members],
                           "| at", [pl(run.player.center) if m is PLAYER else pl((m.position.x, m.position.y)) for m in q.members],
-                          "| settled", sorted(n.npc_id.split('-')[-1] for n in t._settled), "next", t._next_place(q))
+                          "| settled", sorted(n.npc_id.split('-')[-1] for n in t.lines._settled), "next", t.lines._next_place(q))
                     return True
     return False
 

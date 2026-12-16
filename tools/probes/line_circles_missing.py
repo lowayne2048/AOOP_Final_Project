@@ -6,9 +6,9 @@ import pygame
 pygame.init()
 from test_tail_join_traffic import _Run, ROOM
 from npc_trip import TripPhase
-import restroom_traffic
+import stall_lines
 if sys.argv[1] == "off":
-    restroom_traffic.RestroomTraffic._on_someone = lambda self, spot: False
+    stall_lines.StallLines._on_someone = lambda self, spot: False
 total = missing = 0; runs_missing_long = 0
 for seed in range(40):
     rng = random.Random(seed)
@@ -43,8 +43,8 @@ for seed in range(40):
                 idx = q.position_of(PLAYER)
                 print("seed", seed, "t", round(f/60,1), "order", [m if m is PLAYER else m.npc_id.split('-')[-1] for m in q.members],
                       "at", [pl(run.player.center) if m is PLAYER else pl((m.position.x, m.position.y)) for m in q.members],
-                      "settled", sorted(n.npc_id.split('-')[-1] for n in t._settled), "next", t._next_place(q),
-                      "next circle", pl(t._place_now(q, t._next_place(q))), "own", None if idx is None else pl(t._place_now(q, idx)), "player", pl(run.player.center))
+                      "settled", sorted(n.npc_id.split('-')[-1] for n in t.lines._settled), "next", t.lines._next_place(q),
+                      "next circle", pl(t.lines._place_now(q, t.lines._next_place(q))), "own", None if idx is None else pl(t.lines._place_now(q, idx)), "player", pl(run.player.center))
             longest = max(longest, streak)
     runs_missing_long += longest > 60
 print(sys.argv[1], "frames not full", total, "no circle in that line", missing, f"({100*missing/max(1,total):.1f}%)", "runs with >1 s without one", runs_missing_long)

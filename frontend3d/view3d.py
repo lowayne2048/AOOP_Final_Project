@@ -286,7 +286,7 @@ class View3D:
         return [spot for traffic in scene.traffics() for spot in traffic.player_spots()]
 
     def _sync_spots(self, scene) -> None:
-        from restroom_traffic import PLAYER_SPOT_RADIUS
+        from stall_lines import PLAYER_SPOT_RADIUS
 
         spots = self.player_spots(scene)
         while len(self.spots) < len(spots):
