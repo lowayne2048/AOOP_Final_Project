@@ -37,7 +37,7 @@ from classroom_ways import LANE_SPREAD, FloorGround, FloorWays, Gate, Seat, seat
 from floor_plan import STAIR_WIDTH, FloorRestroom
 from floor_stairs import stair_way
 from floor_walker import FloorWalker
-from map_data import FLOORS, Point, floor_of, hallway_id, restroom_id, restroom_kind
+from map_data import FLOORS, Point, floor_of, hallway_id, restroom_id
 from npc import NPC, DelinquentPersonality, LonerPersonality
 from npc_trip import NPCTrip, TripPhase
 from npc_walker import NPCWalker

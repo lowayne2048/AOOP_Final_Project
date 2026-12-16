@@ -5,7 +5,7 @@ ROOT = _Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 import pygame
 pygame.init()
-from test_tail_join_traffic import _Run, ROOM, _here
+from test_restroom_traffic import _Run, ROOM, _here
 from npc_trip import TripPhase
 from stall_queue import PLAYER
 

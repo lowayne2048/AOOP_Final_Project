@@ -1,6 +1,6 @@
 """Tasks 06C-2 and 06C-3: busy restrooms keep moving and nobody overlaps
 (RF-3a: the old restroom V0's lanes, rows and ways round a line are gone;
-V5's are test_tail_join_traffic's)."""
+V5's are test_restroom_traffic's)."""
 
 import itertools
 

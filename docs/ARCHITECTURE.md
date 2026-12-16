@@ -49,7 +49,7 @@
 - 隔間門（07D-1）：推門方向依面板目前角度（`StallDoor.opening_direction`），半開的門可從斜面推開。
 - 測試中若要讓 NPC 被擋住，讓擋路者站在 NPC 的目標點上，或用 `may_detour=False`，否則 NPC 會繞過去。
 - NPC 行程（07B-1）：狀態只用 `trip.enter(phase)` 改變（不在 `TRANSITIONS` 內會丟 `InvalidTransition`），新增狀態要同時改 `TRANSITIONS`、`RestroomTraffic._steps` 與狀態圖。移動狀態（`blocked_by`、`blocked_s`、`passing_through`、`pass_throughs`、`velocity` 等）在 `trip.walker`；`trip.waypoints`、`trip.walk`、`trip.walk_to` 轉給 walker。`Bodies` 只看 walker（`walker_of`）。測試要從中途狀態開始時直接設 `trip._phase`。
-- 走廊與廁所的座標、走道、排隊位置集中在 `map_data.py`，不要在其他檔案寫死數字。廁所裡 NPC 的走道、隊伍、出入口改從 `restroom_layout` 物件讀（`stall.queue_line`、`map.npc_layout`，R1d-2），不要再直接用 `STALL_QUEUE_*`、`RESTROOM_NPC_*` 常數，也不要假設廁所朝哪個方向（R1d-2b 起 `restroom_traffic.py` 也是）。比較位置用投影（`along`、`across`、`depth`）的原始值比，不要先減原點；平移後 NPC 逐幀相同由 `tests/test_tail_join_traffic.py` 檢查（`tests/test_restroom_translation.py` 只檢查地圖平移）。
+- 走廊與廁所的座標、走道、排隊位置集中在 `map_data.py`，不要在其他檔案寫死數字。廁所裡 NPC 的走道、隊伍、出入口改從 `restroom_layout` 物件讀（`stall.queue_line`、`map.npc_layout`，R1d-2），不要再直接用 `STALL_QUEUE_*`、`RESTROOM_NPC_*` 常數，也不要假設廁所朝哪個方向（R1d-2b 起 `restroom_traffic.py` 也是）。比較位置用投影（`along`、`across`、`depth`）的原始值比，不要先減原點；平移後 NPC 逐幀相同由 `tests/test_restroom_traffic.py` 檢查（`tests/test_restroom_translation.py` 只檢查地圖平移）。
 - 樓層（07A）：1F～3F，玩家在 2F（`HOME_FLOOR`）出發，男生坐 2-3 班、女生坐 2-4 班（`scenes.START_CLASSES`，M4-4.1 使用者決定）。2F 沿用無後綴 ID（`"hallway"`、`"mens"`、`"womens"`），其他樓層加後綴（`"mens-3F"`、`"hallway-1F"`）。位置 ID 一律用 `map_data` 的函式產生，不要手寫字串。
 - `_start_floor_traffic` 先建立 2F 的交通，其他樓層在後，以保持 2F 的 RNG 抽取順序（RF-2b-1 移除了舊版的 `_start_npc_traffic`）。
 - 玩家撞到 NPC（07C-3）：`Player.bumped` 記下這次移動撞到的 obstacles 索引，`SceneManager.player_bumped` 處理新的接觸（每個 NPC 冷卻 1.5 秒）：NPC 說 `BUMP_LINE`、暫時性便意 +`bump_walking_penalty`／`bump_running_penalty`（`UrgencySettings`）、玩家踉蹌 `BUMP_STAGGER_S`。

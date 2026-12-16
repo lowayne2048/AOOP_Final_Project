@@ -1,6 +1,6 @@
 """M4-1: NPCs in the six restrooms of the big map (floor_traffic).
 
-Inside a restroom they are V5's (test_tail_join_traffic). Here: the ways
+Inside a restroom they are V5's (test_restroom_traffic). Here: the ways
 through all six (left for right, and the women's, whose first lines stand
 behind the screen wall), walking in and out through the entrance with no
 jump, one floor being one place for everyone on it, and the player lining up

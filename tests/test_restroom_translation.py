@@ -1,6 +1,6 @@
 """R1d-2b: a restroom's map moved anywhere: every place on it moves, the
 rest stays. (RF-3a: that a moved restroom runs its NPCs the same is V5's,
-test_tail_join_traffic.)
+test_restroom_traffic.)
 """
 
 import pygame
