@@ -1304,6 +1304,27 @@ Commit：87b605d
 - `PLAYER_HOLD_S`、`PLAYER_DRIFT`、`PLAYER_SPOT_RADIUS`、`MOVE_UP_GRACE_S` 移到 `stall_lines`（`view3d`、`test_tail_join_traffic` 改從那裡匯入）；`take_player_notices` 改成複製後清空，讓 `notify` 一直指向同一份清單。
 - `restroom_traffic.py` 1535 → 1183 行（另 `restroom_routes.py` 167、`stall_lines.py` 337）。完整 pytest 1126 passed、2 xfailed，replay digest 不變。
 
+### RF-3b-2.1 測試檔改名、刪未用的 import
+
+Commit：9d9dd95
+
+- `tests/test_tail_join_traffic.py` 改名 `tests/test_restroom_traffic.py`（`TailJoinTraffic` 在 RF-3a 已併入 `RestroomTraffic`）；測試、probe、文件中的引用跟著改。`floor_traffic.py` 刪掉沒用到的 `restroom_kind` import。
+
+### RF-3b-3 隊伍裡的走法拆成 LineWalking
+
+Commit：42f0044
+
+- 新檔 `line_walking.py` 的 `LineWalking`：補位（前面的人走了半格才半速跟上）、碰到玩家退回原位等待、從隊尾往上走停在同隊前面那人後一格、後加入卻站在前面的人互換、隊首與門之間有人時等待、插隊者面向門螃蟹走。輪到誰去門口仍由交通決定；每幀的 `Bodies` 當參數，NPC 對玩家說的話用 `notify`。
+- 測試只改呼叫方式（`test_restroom_traffic`：`MOVE_UP_AFTER`、`MOVE_UP_PACE` 改從 `line_walking` 匯入；monkeypatch 目標改成 `LineWalking.walk_up_to_the_line`；`_backing` 4 處、`_must_wait_to_cross` 2 處改經 `traffic.line_walking`）。`restroom_traffic.py` 1183 → 916 行。
+
+### RF-3b-4 新 NPC 與出發時間拆成 Arrivals
+
+Commit：feac2a7
+
+- 新檔 `arrivals.py` 的 `Arrivals`：出發間隔（`due`、`draw_next`）、新 NPC 的類型、編號、速度、身體、來自哪一班（`new_person`）、`stop`。與交通共用同一個 `Random`，抽取順序與搬出前相同；行程與 walker 仍由交通的 `_new_trip` 建立，開局填隔間（`populate_initial`）留在交通。
+- 測試只改呼叫方式：直接設定 `traffic._next_arrival_s` 的 6 處改成 `traffic.arrivals.set_next_in(...)`（`test_door_push`、`test_npc_traffic`、`test_npc_walking`、`test_stall_queue`）。`restroom_traffic.py` 916 → 889 行（RF-3b 開始前 1535 行）。
+- RF-3b 系列結束的完整 pytest：1126 passed、2 xfailed；兩條 replay digest 不變（遊戲迴圈與 Panda 版）。
+
 ## 已處理或不再處理的待辦
 
 編號是 `NOTES.md` 待辦的原編號，程式註解與固定情境會引用。V0 是原本的正式廁所，不再開發。
