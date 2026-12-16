@@ -14,7 +14,8 @@ from floor_plan import FLIGHT, LANDING, ROOF, STAIR_WALL, TREAD, floor_plan
 from game_map import GameMap
 from layout_prototypes import BODIES
 from map_data import FLOORS, FP_EYE_HEIGHT, FP_FIXTURE_HEIGHTS, FP_FLOOR_HEIGHT, FP_RISER, restroom_id
-from scenes import STAIR_PITCH_DEG, FloorScene, GameState, SceneManager
+from floor_scene import FloorScene, STAIR_PITCH_DEG
+from scenes import GameState, SceneManager
 from stall_manager import StallManager
 from walk_grid import Obstacles, WalkGrid, find_path, smooth
 

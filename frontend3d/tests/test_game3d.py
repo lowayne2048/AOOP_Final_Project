@@ -308,7 +308,8 @@ def test_the_stairs_replay_is_the_same_in_the_game_loop_and_in_3d() -> None:
 def test_with_no_options_the_big_map_opens_at_the_start_screen(gender) -> None:
     """RF-2a: main.py with no options: the start screen first (its menu
     drawn by menu3d), then the big map at the desk of whoever was picked."""
-    from scenes import FloorScene, GameState, StartScene
+    from floor_scene import FloorScene
+    from scenes import GameState, StartScene
 
     frontend = Frontend(new_game(replay.SEED), NodePath("render"), NodePath("camera"))
     manager = frontend.manager

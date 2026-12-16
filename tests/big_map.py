@@ -16,7 +16,8 @@ from floor_plan import FloorRestroom, floor_plan
 from layout_prototypes import BODIES, SPEED_SCALE
 from map_data import HOME_FLOOR, floor_of
 from restroom_traffic import RestroomTraffic
-from scenes import FloorScene, SceneManager
+from floor_scene import FloorScene
+from scenes import SceneManager
 from stall_manager import StallManager
 from traffic_settings import TrafficSettings, traffic_settings
 

@@ -27,7 +27,8 @@ from map_data import (
     WOMENS_RESTROOM_MAP,
 )
 from render_geometry import cast_ray
-from scenes import GameState, RestroomScene, SceneManager
+from floor_scene import RestroomScene
+from scenes import GameState, SceneManager
 from tests.big_map import ROOMS, stalls_of, start_in_restroom
 from stall_manager import StallManager
 

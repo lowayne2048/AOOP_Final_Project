@@ -36,7 +36,7 @@
 | RF-3c | 廁所外的走法改成策略物件：`EntranceOnly`（單獨一間）與 `FloorJourney`（今天的 `FloorTraffic`），`RestroomTraffic` 不再被繼承 | 完成（`4803d8a`） |
 | RF-4 | 拆 `scenes.py`（1091 行），用組合：`SceneManager` 持有組件。兩階段做完再一起跑完整 pytest 與手動測試（2026-12-17 使用者同意），每階段各自一個 commit | 進行中 |
 | RF-4a | `school.py` `School`：全校的廁所、交通、碰撞地圖、樓層空間、NPC 查詢、碰撞快照；`update_stall_doors` 移到 `game_map.py`；其他檔案改用 `manager.school.*` | 待使用者測試（與 RF-4b 一起） |
-| RF-4b | `bumps.py` `Bumps`（撞人冷卻）；`RestroomScene`、`FloorScene` 搬到 `floor_scene.py` | 未開始 |
+| RF-4b | `bumps.py` `Bumps`（撞人冷卻）；`RestroomScene`、`FloorScene` 搬到 `floor_scene.py`；`_held` 移到 `player.held`；`SceneManager.playing` | 待使用者測試（與 RF-4a 一起） |
 | RF-5 | （可選）`figure3d.py` 的髮型搬到 `hair3d.py` | 未開始 |
 
 ### 效能的剩餘問題（M4-3 之後）

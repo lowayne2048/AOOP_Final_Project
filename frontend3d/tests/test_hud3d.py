@@ -32,7 +32,7 @@ def _strings(node) -> set[str]:
 
 def test_every_message_and_key_of_the_game_has_its_chinese() -> None:
     """Read from the game's source, so one added later is missed here."""
-    tree = ast.parse((ROOT / "scenes.py").read_text(encoding="utf-8"))
+    tree = ast.parse((ROOT / "floor_scene.py").read_text(encoding="utf-8"))  # RF-4b: from scenes.py
     room = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "RestroomScene")
     said = {text for call in _calls(room, "_show_message") for text in _strings(call)}
     said |= {text for text in room_failures(room)}

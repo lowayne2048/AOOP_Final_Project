@@ -4,6 +4,7 @@ Only a new bump counts, and an NPC that just spoke keeps quiet a moment."""
 import pygame
 import pytest
 
+from bumps import BUMP_COOLDOWN_S, BUMP_STAGGER_S
 from game_map import GameMap
 from map_data import HALLWAY_MAP, HOME_FLOOR, hallway_id
 from npc import (
@@ -12,7 +13,8 @@ from npc import (
     MaleNormalStudent,
 )
 from player import Player
-from scenes import RestroomScene, SceneManager
+from floor_scene import RestroomScene
+from scenes import SceneManager
 from tests.big_map import go_into, stand_at
 
 # RF-2b: on the big map, out in 2F's hallway (the old hallway is gone).
@@ -97,7 +99,7 @@ def test_a_new_bump_speaks_once_and_then_waits_for_the_cooldown() -> None:
     assert manager.player_bumped([npc]) == []
     manager.player_bumped([])
 
-    manager._cool_down_bumps(SceneManager.BUMP_COOLDOWN_S)
+    manager.bumps.cool_down(BUMP_COOLDOWN_S)
     assert manager.player_bumped([npc]) == ["不好意思。"]
 
 
@@ -198,7 +200,7 @@ def test_player_reels_for_a_moment_after_a_bump() -> None:
         frames += 1
         assert frames < 60
     # 0.3 s of reeling, then the next step moves.
-    assert abs(frames - (round(SceneManager.BUMP_STAGGER_S * 60) + 1)) <= 1
+    assert abs(frames - (round(BUMP_STAGGER_S * 60) + 1)) <= 1
 
 
 @pytest.mark.xfail(strict=True, reason=(

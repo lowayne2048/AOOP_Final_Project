@@ -17,6 +17,15 @@ def facing_vector(yaw_deg: float) -> tuple[float, float]:
     return (math.cos(angle), math.sin(angle))
 
 
+def held(pressed_keys: Sequence[bool], key: int) -> bool:
+    """Whether ``key`` is held. A key the mapping does not list is not held
+    (tests pass a dict of only the keys they use)."""
+    try:
+        return bool(pressed_keys[key])
+    except (KeyError, IndexError):
+        return False
+
+
 class Player:
     def __init__(
         self,

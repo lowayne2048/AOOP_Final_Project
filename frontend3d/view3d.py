@@ -67,7 +67,7 @@ class View3D:
 
     def game_scene(self):
         """The restroom on screen (None: not a restroom, no 3D of it yet)."""
-        from scenes import RestroomScene
+        from floor_scene import RestroomScene
 
         scene = self.manager.current_scene
         return scene if isinstance(scene, RestroomScene) else None
@@ -99,7 +99,7 @@ class View3D:
         self._sync_spots(scene)
 
     def _rebuild(self, scene) -> None:
-        from scenes import FloorScene
+        from floor_scene import FloorScene
 
         if self.scene is not None:
             self.scene.root.removeNode()

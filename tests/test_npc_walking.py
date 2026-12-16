@@ -9,7 +9,8 @@ from game_map import GameMap
 from npc_trip import TripPhase
 from traffic_settings import TrafficSettings
 from game_map import update_stall_doors
-from scenes import GameState, RestroomScene, SceneManager
+from floor_scene import RestroomScene
+from scenes import GameState, SceneManager
 from tests.big_map import go_into, npc_restroom, restroom_traffic
 from stall import Availability, DoorState, LockState
 from map_data import HOME_FLOOR as _HOME_FLOOR, hallway_id as _hallway_id

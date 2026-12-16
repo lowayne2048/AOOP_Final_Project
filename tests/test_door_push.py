@@ -10,7 +10,8 @@ from map_data import HOME_FLOOR, MENS_RESTROOM_MAP, RESTROOM_NPC_UP_X
 from npc import MaleNPC, MaleNormalStudent
 from npc_trip import TripPhase
 from player import Player
-from scenes import GameState, RestroomScene, SceneManager
+from floor_scene import RestroomScene
+from scenes import GameState, SceneManager
 from stall import Availability, DoorState, LockState
 from stall_manager import StallManager
 from test_npc_walking import _only_stall_free

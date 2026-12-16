@@ -10,7 +10,8 @@ from map_data import (
 )
 from npc import FemaleNormalStudent, MaleDelinquentStudent, MaleNormalStudent
 from player import Player
-from scenes import GameState, RestroomScene, SceneManager
+from floor_scene import RestroomScene
+from scenes import GameState, SceneManager
 from floor_plan import floor_plan
 from map_data import HOME_FLOOR
 from tests.big_map import ENTRANCES, go_into

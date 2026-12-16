@@ -11,7 +11,8 @@ from hud import (
 from layout_prototypes import RUN_SPEED, WALK_SPEED
 from map_data import HALLWAY_MAP
 from player import Player
-from scenes import FloorScene, GameState, SceneManager, StartScene
+from floor_scene import FloorScene
+from scenes import GameState, SceneManager, StartScene
 from tests.big_map import go_into, stand_at
 
 # RF-2b: out in 2F's hallway of the big map (the old hallway is gone).

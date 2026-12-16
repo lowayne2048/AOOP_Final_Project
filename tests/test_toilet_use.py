@@ -8,7 +8,8 @@ from game_session import FailureReason
 from hud import GameOverAction
 from map_data import HOME_FLOOR, MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP
 from npc import MaleDelinquentStudent, MaleNormalStudent
-from scenes import GameState, RestroomScene, SceneManager
+from floor_scene import RestroomScene
+from scenes import GameState, SceneManager
 from stall import Availability, LockState, ResultCode
 from stall_manager import StallManager
 from behavior import SmokingBehavior

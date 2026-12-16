@@ -22,7 +22,8 @@ from npc import (
     MaleNormalStudent,
 )
 from npc_trip import TripPhase
-from scenes import RestroomScene, SceneManager
+from floor_scene import RestroomScene
+from scenes import SceneManager
 from tests.big_map import go_into, stand_at
 from stall import Availability
 from stall_manager import StallManager

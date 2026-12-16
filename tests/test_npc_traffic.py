@@ -14,7 +14,8 @@ from traffic_settings import TrafficSettings, traffic_settings
 from game_map import GameMap
 from game_session import FailureReason
 from game_map import update_stall_doors
-from scenes import FloorScene, GameState, RestroomScene, SceneManager
+from floor_scene import FloorScene, RestroomScene
+from scenes import GameState, SceneManager
 from tests.big_map import go_into, npc_restroom, restroom_traffic
 from stall import Availability, DoorState, LockState
 from stall_manager import StallManager

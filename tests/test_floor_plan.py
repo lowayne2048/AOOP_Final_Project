@@ -36,7 +36,8 @@ from game_map import GameMap
 from layout_prototypes import BODIES, LAYOUTS_BY_NAME
 from main import parse_args
 from map_data import FLOORS, FP_FIXTURE_HEIGHTS, FP_FIXTURE_RISES, FP_STORE, LEFT_RESTROOM, RectData
-from scenes import FLOOR_START_YAW_DEG, FloorScene, GameState, SceneManager
+from floor_scene import FloorScene
+from scenes import FLOOR_START_YAW_DEG, GameState, SceneManager
 from stall_manager import StallManager
 from walk_grid import Obstacles, WalkGrid, find_path, smooth
 

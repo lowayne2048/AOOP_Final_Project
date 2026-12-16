@@ -78,7 +78,8 @@ def floor_name(floor: int) -> str:
 
 def hud_of(manager) -> Hud | None:
     """What there is to tell (None: no one is being played)."""
-    from scenes import RestroomScene, StartScene
+    from floor_scene import RestroomScene
+    from scenes import StartScene
 
     scene, urgency = manager.current_scene, manager.urgency
     if urgency is None or isinstance(scene, StartScene):
@@ -164,7 +165,7 @@ class MapView(Layer):
         return self._place.attachNewNode(name, 1)
 
     def show(self, manager, size: tuple[int, int]) -> None:
-        from scenes import RestroomScene
+        from floor_scene import RestroomScene
 
         scene, player = manager.current_scene, manager.player
         if not self.on or player is None or not isinstance(scene, RestroomScene) or min(size) <= 0:
