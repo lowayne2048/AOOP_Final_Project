@@ -8,7 +8,7 @@
 
 ## 目前進度
 
-主線是大地圖（`main.py --map`，Panda3D 第一人稱）。最近做完 M4-4：玩家那一班的同學坐在座位上，去廁所的就是同一個人（`0b16a5c`，**已 push；手動測試結果尚未回報**；Windows 副本已同步）。下一步：依手動測試結果修正，或由使用者選下一階段。RF-2b-1 起遊戲只有大地圖（開始畫面選男女後進 2F 教室）。
+主線是大地圖（`main.py --map`，Panda3D 第一人稱）。最近做完 M4-4：玩家那一班的同學坐在座位上，去廁所的就是同一個人（`0b16a5c`，**已 push；手動測試結果尚未回報**；Windows 副本已同步）。RF 系列（重構，RF-1～RF-4）已在 2026-12-17 完成，見 `docs/CHANGELOG.md`。下一步由使用者選。RF-2b-1 起遊戲只有大地圖（開始畫面選男女後進 2F 教室）。
 
 | 順序 | 階段 | 狀態 |
 |---|---|---|
@@ -17,27 +17,6 @@
 | 3 | M5-2 選廁所策略（出發時就選別層、依個性、記憶） | M5-1 測試後定細節；換層機率屆時也可調整 |
 | 3 | M3 黑暈與完整的便意、過關流程 | 未規劃；肚子痛時視野邊緣出現黑暈 |
 | 4 | M1c-6 校園 | 等使用者提供校園地圖 |
-
-### 重構（RF 系列，2026-12-16 使用者決定）
-
-程式與文件太大，每次改動耗時又耗 token。RF 系列只改結構、不改行為：完整 pytest 通過、兩條 `replay` digest 不變、RNG 抽取順序不動，免做新舊對照（`CLAUDE.md` 流程第 12 點）。
-
-| 階段 | 內容 | 狀態 |
-|---|---|---|
-| RF-2b-1 | 遊戲流程只剩大地圖：移除 `HallwayScene`、過場（`transition.py`）、`--layout`、V5 單間、`debug_stalls`、舊的進出廁所與換層流程；replay 的 `V5` 路線換成 `restroom`（2F 男廁，新 digest `7e36b170`）；遊戲流程測試改在大地圖或刪除（清單見回報）；共用輔助 `tests/big_map.py` | 完成（`da8fad4`，使用者已手動測試、確認新 digest） |
-| RF-2b-2 | 不單獨做（2026-12-17 使用者同意）：`RestroomTraffic` 只屬於 V0 的行為併入 RF-3 拆檔時刪除；`test_tail_join_traffic.py`（RF-3b-2.1 改名 `test_restroom_traffic.py`）改到大地圖不做；README「How to Play」留到專題收尾改寫；V0 地圖、`map_data.py` 舊版部分、`tools/history_video.py` 等 RF-3 時視需要一起清 | — |
-| RF-3a | 刪掉 `RestroomTraffic` 只屬於 V0 的行為（約 600 行），把 `TailJoinTraffic` 合併進 `RestroomTraffic`（`tail_join_traffic.py` 刪除）；單獨一間時 NPC 從入口進、出口消失；V0 測試刪除或改在大地圖廁所（`tests/big_map.restroom_traffic`） | 完成（`d948de2`） |
-| RF-3b | 用組合（has-a，2026-12-17 使用者選定，不用 mixin）把 `restroom_traffic.py` 拆成組件；`RestroomTraffic` 只留協調（行程、`update`、`_steps`、選隔間）。組件不持有整個交通物件：依賴在建構時傳入、每幀資料（`Bodies`、時間）當參數。只搬程式不改內容 | 完成 |
-| RF-3b-1 | `restroom_routes.py` `RestroomRoutes`：進門、到隊尾、到門口、出去、沿門前換一間、剛出門口的位置 | 完成（`dc7e143`） |
-| RF-3b-2 | `stall_lines.py` `StallLines`：各隔間的隊伍、玩家加入與保留位置、白圈、`_settled`；被玩家佔走位置的 NPC 用 `turn_away` 回呼重選，NPC 對玩家說的話用 `notify` | 完成（`87b605d`） |
-| RF-3b-2.1 | 刪 `floor_traffic.py` 沒用到的 `restroom_kind` import；`tests/test_tail_join_traffic.py` 改名 `tests/test_restroom_traffic.py` | 完成（`9d9dd95`） |
-| RF-3b-3 | `line_walking.py` `LineWalking`：補位速度、碰到玩家退回、等人過、螃蟹走的朝向 | 完成（`42f0044`） |
-| RF-3b-4 | `arrivals.py` `Arrivals`：新 NPC、出發間隔；同一個 rng 物件、同樣的抽取順序（開局人數 `populate_initial` 會碰隔間，留在交通） | 完成（`feac2a7`） |
-| RF-3c | 廁所外的走法改成策略物件：`EntranceOnly`（單獨一間）與 `FloorJourney`（今天的 `FloorTraffic`），`RestroomTraffic` 不再被繼承 | 完成（`4803d8a`） |
-| RF-4 | 拆 `scenes.py`（1091 行），用組合：`SceneManager` 持有組件。兩階段做完再一起跑完整 pytest 與手動測試（2026-12-17 使用者同意），每階段各自一個 commit | 進行中 |
-| RF-4a | `school.py` `School`：全校的廁所、交通、碰撞地圖、樓層空間、NPC 查詢、碰撞快照；`update_stall_doors` 移到 `game_map.py`；其他檔案改用 `manager.school.*` | 待使用者測試（與 RF-4b 一起） |
-| RF-4b | `bumps.py` `Bumps`（撞人冷卻）；`RestroomScene`、`FloorScene` 搬到 `floor_scene.py`；`_held` 移到 `player.held`；`SceneManager.playing` | 待使用者測試（與 RF-4a 一起） |
-| RF-5 | （可選）`figure3d.py` 的髮型搬到 `hair3d.py` | 未開始 |
 
 ### 效能的剩餘問題（M4-3 之後）
 
@@ -110,18 +89,20 @@
 ### P3：其他
 
 1. 多樓層做完後，再做選廁所策略（Strategy，由 NPC 個性決定使用哪種）、觀察記憶，以及 NPC 換隊伍的決策（對應企劃書，見 `docs/PROPOSAL_VS_IMPLEMENTATION.md`）。
-6. 全套測試約 1130 個，平行執行約 4 分鐘（16 核心 WSL，RF-3a 後 3 分 53 秒；同一台機器 RF-2a 版約 3 分鐘）。RF-2b-1 後多出來的時間主要是原本在 V5 單間跑的 3D 測試改在整棟大地圖（每個測試各建一次整棟的 3D 場景，例如選單字型測試建 5 次）；可讓它們共用一個已建好的場景。其餘最慢的是 `test_floor_stairs` 兩個種子（約 2 分鐘，決定總時間的下限）、大地圖一場下課的測試、`test_busy_restrooms_keep_moving_and_nobody_overlaps`。
+6. 全套測試約 1130 個，平行執行約 4 分鐘（16 核心 WSL，RF-3a 後 3 分 53 秒；同一台機器 RF-2a 版約 3 分鐘；Windows 開著 Autodesk Fusion 等吃記憶體的程式時約 7～8 分鐘）。RF-2b-1 後多出來的時間主要是原本在 V5 單間跑的 3D 測試改在整棟大地圖（每個測試各建一次整棟的 3D 場景，例如選單字型測試建 5 次）；可讓它們共用一個已建好的場景。其餘最慢的是 `test_floor_stairs` 兩個種子（約 2 分鐘，決定總時間的下限）、大地圖一場下課的測試、`test_busy_restrooms_keep_moving_and_nobody_overlaps`。
 8. 下課 3 分鐘後男廁幾乎沒人再來，但站著不動約 7～8 分鐘才失敗，一局後半段變輕鬆。可考慮上課後便意加快或遲到算失敗。
 9. 被「被玩家擋住的 NPC」擋住的 NPC 會等到玩家讓開（實測最長 60–80 秒），例如走出隔間時門口被擋。設計上合理，但可能讓人覺得卡住。
 10. NPC 台詞（借過、撞到）只顯示在畫面下方，看不出是哪個 NPC 說的；美術階段改成頭上對話泡泡。
 15. 自動調參數（使用者的想法，美術的廁所布局定稿後再做；2026-12-11 使用者提到想讓 AI 迭代訓練／調整 NPC 移動，做法到時再討論，`tools/probes/` 的探查腳本可作為基礎）：NPC 規則維持手寫，把常數（觸發時間、前瞻距離、繞路偏移、減速門檻等）交給程式自動搜尋，目標為量測指標（重疊、穿過、卡超過 5 秒、回到教室人數），測試集為 07T-2b 情境檔加固定種子。不採用強化學習（不可重現、難測試與解釋）。常數與布局相關，所以要等布局定稿。
 18. （之後改良或觀察，NPC 行為暫停中）推門確認重複太多次：前面的 NPC 剛確認過某間有人，緊跟著進來的 NPC 不必再推一次（可和 07D-3 的記憶、看得到別人推門的結果一起做）。
-19. 程式已相當複雜，整理排入 RF 系列（見「目前進度」）；下方幾個「暫時當作 feature」的行為可能會因此自然消失，屆時再看要不要保留。
+19. 程式整理（RF 系列 RF-1～RF-4，2026-12-16～17）已完成，內容見 `docs/CHANGELOG.md`；交通與場景改成組合（`RestroomTraffic` 持有 routes、lines、line_walking、arrivals、outside；`SceneManager` 持有 school、bumps）。下方幾個「暫時當作 feature」的行為沒有因此消失，仍照原紀錄。
 20. 聲音（T1-0 遺留，使用者決定先記錄）：之後適當階段分層診斷：先確認 WSLg 的 `PULSE_SERVER` 與 PulseAudio，用 `paplay` 等工具測不經過 Panda3D 的輸出；PulseAudio 正常再查 Panda3D／OpenAL Soft 的裝置與設定；保留完整錯誤訊息，不改系統設定、不大量安裝套件；確認只是 WSLg 環境問題就暫時關閉音效，不阻礙 T1。
 21. 截圖中 6 號在隊伍底部「自己卡自己」，使用者決定不再個別修（與 15 相關）。
 22. （RF-2b-1 發現，測試 `test_turning_alone_adds_no_urgency` 標 `xfail`）人形身體原地轉身時碰撞框左上角移動，`SceneManager.update` 把這段位移當成跑步（約 509 px/s），便意增加。便意目前凍結，看不出來。
 23. （RF-2b-1 發現，測試 `test_running_into_an_npc_in_the_hallway_costs_more` 標 `xfail`）`RestroomScene.update` 呼叫 `player_bumped` 時沒傳 `running=`，大地圖上跑步撞人只算走路的懲罰。
 24. 便意的速度設定還是 V0 的數字（`UrgencySettings.walking_speed` 220、`running_speed` 360），大地圖玩家實際走 140、跑 500：走路只算到走路便意的 64%，跑步則一律算滿。M3 做便意時一起調。
+25. （RF 系列留下）專題收尾時改寫 README「How to Play」；V0 地圖（只剩測試用）、`map_data.py` 舊版部分、`tools/history_video.py` 視需要清掉。
+26. （可選，原 RF-5）`frontend3d/figure3d.py` 的髮型搬到 `hair3d.py`。
 
 ## 手動回歸檢查清單
 

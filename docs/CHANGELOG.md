@@ -1333,6 +1333,21 @@ Commit：4803d8a
 - 測試只改呼叫方式：`_new_trip` → `new_trip`（27 處）；`seat_of`、`getting_up`、`_floor`、`_visitors`、`_moving_to`、`_climbing` 改經 `traffic.outside`；`_step_out_of_classroom` → `outside.set_off`；`isinstance(traffic, FloorTraffic)` → `isinstance(traffic.outside, FloorJourney)`；`test_floor_stairs` 的 monkeypatch 模組改成 `floor_journey`；`test_figure3d` 的假交通物件加 `outside=EntranceOnly()`（`view3d` 改讀 `traffic.outside.getting_up()`，不再用 `hasattr`）。
 - RF-3 系列結束：`restroom_traffic.py` 1535 → 893 行，另 `restroom_routes` 167、`stall_lines` 337、`line_walking` 341、`arrivals` 103、`restroom_outside` 176、`floor_journey` 429。完整 pytest 1126 passed、2 xfailed（第一次 3 個 3D 測試因假物件缺 `outside` 失敗，修正後通過）；兩條 replay digest 不變（遊戲迴圈與 Panda 版）。
 
+### RF-4a 全校的廁所與 NPC 拆成 School
+
+Commit：aefa61b
+
+- `SceneManager` 持有新檔 `school.py` 的 `School`：各廁所的隔間、交通、碰撞地圖，各層的教室座位（`floor_ways`）與走廊、廁所屬於哪一層（`space_of`）；`start` 建各層交通（先 2F，用遊戲的 `rng` 依序抽種子，與原 `_start_floor_traffic` 相同）、`update` 每幀更新畫面外的門與所有交通、NPC 查詢、碰撞快照。玩家的部分每幀由 `SceneManager` 傳入；`SceneManager.bodies()`（補上玩家）與 `player_sees`（交給 `School` 當回呼）保留。`update_stall_doors` 移到 `game_map.py`。
+- 呼叫端改用 `manager.school.*`（測試 18 個檔、`view3d`、`debug3d`、`replay`、`tools/history_video.py`）；`update_stall_doors` 改從 `game_map` 匯入（4 個測試檔）；`test_figure3d`、`test_motion3d` 的假 manager 改成 `school=...`。`view3d` 原本用 `getattr(manager, "floor_ways", None)`，搬走後會靜靜地畫不出坐著的同學（`test_desks3d` 抓到），改成直接讀 `manager.school.floor_ways`。
+
+### RF-4b 撞人冷卻拆成 Bumps，場景搬到 floor_scene.py
+
+Commit：0fa78e9
+
+- 新檔 `bumps.py` 的 `Bumps`：玩家正在撞的人與各 NPC 的冷卻，`react` 回答這次誰會說話；便意與踉蹌仍由 `SceneManager.player_bumped` 處理。`RestroomScene`、`FloorScene` 與樓梯鏡頭常數搬到新檔 `floor_scene.py`；為了單向匯入，場景改問 `manager.playing`（新屬性），按鍵輔助 `_held` 移到 `player.held`。
+- 測試只改匯入與呼叫：`test_bumping` 的 `BUMP_COOLDOWN_S`、`BUMP_STAGGER_S` 改從 `bumps` 匯入、`_cool_down_bumps` → `bumps.cool_down`；13 個測試檔與 `test_game3d` 的 `RestroomScene`、`FloorScene`、`STAIR_PITCH_DEG` 改從 `floor_scene` 匯入；`test_hud3d` 讀原始碼檢查訊息改讀 `floor_scene.py`。
+- RF-4 結束：`scenes.py` 1091 → 512 行（另 `floor_scene` 381、`school` 250、`bumps` 51）。完整 pytest 1126 passed、2 xfailed；兩條 replay digest 不變（遊戲迴圈與 Panda 版）。RF 系列（RF-1～RF-4）到此結束，`NOTES.md` 的 RF 表移除，未做的部分移到 P3-25、P3-26。
+
 ## 已處理或不再處理的待辦
 
 編號是 `NOTES.md` 待辦的原編號，程式註解與固定情境會引用。V0 是原本的正式廁所，不再開發。
