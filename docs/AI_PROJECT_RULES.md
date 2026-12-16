@@ -30,7 +30,7 @@
 ## 4. 工作流程
 
 1. 由 Claude 實作程式碼。每個階段先提出具體計畫，經使用者確認後才實作。
-2. 實作後執行完整 pytest（`.venv/bin/python -m pytest -q -n auto --dist worksteal`，平行執行），回報改動檔案、測試結果、手動驗證步驟、`git status`、未解決問題。例外（2026-12-13 使用者同意）：M1c 的美術階段只跑相關測試（`frontend3d/tests`、`tests/test_floor_plan.py`）與兩條 `replay` 路線，完整 pytest 留到 M1c-5 跑一次；期間若改到遊戲邏輯仍要跑完整。
+2. 實作後執行必要的測試，回報改動檔案、測試結果、手動驗證步驟、`git status`、未解決問題。每個階段只跑必要的測試：改到的模組與直接相關的測試檔；行為不該改變的程式改動（重構等）加跑兩條 `replay`（遊戲迴圈版，兩條共約 5 秒；改到 `frontend3d` 的輸入或每幀流程時再加 `--panda --offscreen`）；行為改動的 digest 本來就會變，不必跑來比對，若改變則提交時更新「指令」記錄的 digest；沒有必要（例如只改文件）就不跑。完整 pytest 在一個大系列或大段落（例如 RF-3b、M1c 全部）結束時跑一次（2026-12-17 使用者同意，取代原本每階段跑完整 pytest 的規定）。完整 pytest 指令：`.venv/bin/python -m pytest -q -n auto --dist worksteal`（平行執行）。
 3. 使用者手動測試；回覆沒問題後，由 Claude 提交並 Push，不必再次詢問。使用者確認前不 Commit、不 Push。
 4. 只做當前階段；發現其他問題先回報，不順手修改。
 5. 階段提交後，把該版本改了什麼寫進 `docs/CHANGELOG.md`（依版本編號），並更新 `NOTES.md`（進度、待辦、已知問題；已完成的從這裡移走）。

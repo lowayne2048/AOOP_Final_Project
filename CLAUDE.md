@@ -17,7 +17,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 
 ## 工作流程（必須遵守）
 
-1. 每個階段：先提出具體計畫 → 使用者確認 → 實作 → 跑完整 pytest → 回報。例外（2026-12-13 使用者同意）：M1c 的美術階段只跑相關測試（`frontend3d/tests`、`tests/test_floor_plan.py`）與兩條 `replay` 路線，完整 pytest 留到 M1c-5 跑一次；期間若改到遊戲邏輯（NPC、便意、隔間、玩家移動等）仍要跑完整。
+1. 每個階段：先提出具體計畫 → 使用者確認 → 實作 → 跑必要的測試 → 回報。每個階段只跑必要的測試：改到的模組與直接相關的測試檔；行為不該改變的程式改動（重構等）加跑兩條 `replay`（遊戲迴圈版，兩條共約 5 秒；改到 `frontend3d` 的輸入或每幀流程時再加 `--panda --offscreen`）；行為改動的 digest 本來就會變，不必跑來比對，若改變則提交時更新「指令」記錄的 digest；沒有必要（例如只改文件）就不跑。完整 pytest 在一個大系列或大段落（例如 RF-3b、M1c 全部）結束時跑一次（2026-12-17 使用者同意，取代原本每階段跑完整 pytest 的規定）。
 2. 回報內容：改動檔案、測試結果、手動驗證步驟、`git status`、未解決問題。
 3. 使用者手動測試，回覆沒問題後，由 Claude 選擇性 `git add`（只加該階段的檔案，不用 `git add .`）、commit、push origin main，不必再問。
 4. 使用者確認前不 commit、不 push。先看 `git status`／`git log`，使用者可能已自行提交。
