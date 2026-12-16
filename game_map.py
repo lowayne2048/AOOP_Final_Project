@@ -9,7 +9,7 @@ from stall_manager import StallManager
 
 
 class GameMap:
-    """Collision geometry for one map; visual rendering lives in MapRenderer."""
+    """Collision geometry for one map (frontend3d draws it)."""
 
     # How far the "someone is using this doorway" zone reaches into the aisle
     # and into the stall, on each side of the closed door.

@@ -21,7 +21,6 @@ from map_data import (
     classroom_doors_x,
     hallway_restroom_door_x,
 )
-from map_renderer import MapRenderer
 from npc import (
     MaleDelinquentStudent,
     MaleLonerStudent,
@@ -203,7 +202,7 @@ def test_player_overlapping_an_npc_can_step_away() -> None:
 
 
 def test_hallway_and_restroom_npcs_block_the_player() -> None:
-    manager = SceneManager(MapRenderer(), npc_traffic=True, rng_seed=1)
+    manager = SceneManager(npc_traffic=True, rng_seed=1)
     manager.start_game("male")
     traffic = manager.traffic["mens"]
     trip = traffic._set_off()
@@ -684,7 +683,7 @@ def test_npc_kept_waiting_by_the_player_asks_once(cls, line) -> None:
 
 
 def test_excuse_is_shown_in_the_restroom() -> None:
-    manager = SceneManager(MapRenderer(), npc_traffic=True, rng_seed=1)
+    manager = SceneManager(npc_traffic=True, rng_seed=1)
     manager.start_game("male")
     door = next(door for door in HALLWAY_MAP.doors if door.destination == "mens")
     manager.enter_restroom(door)
@@ -726,7 +725,7 @@ def test_hallway_excuse_is_not_saved_for_later() -> None:
 
 
 def test_busy_hallway_has_nobody_on_top_of_anyone() -> None:
-    manager = SceneManager(MapRenderer(), npc_traffic=True, rng_seed=5)
+    manager = SceneManager(npc_traffic=True, rng_seed=5)
     manager.start_game("female")
     # The player stands in the lane NPCs take to the restrooms.
     manager.player.position.update(1700, HALLWAY_NPC_WESTBOUND_Y - 12)
@@ -1019,7 +1018,7 @@ def test_bodies_tell_how_long_someone_has_stood_still() -> None:
 
 
 def test_scene_manager_counts_how_long_the_player_has_stood_still() -> None:
-    manager = SceneManager(MapRenderer(), npc_traffic=False)
+    manager = SceneManager(npc_traffic=False)
     manager.start_game("male")
 
     for _ in range(30):

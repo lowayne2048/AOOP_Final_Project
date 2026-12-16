@@ -19,11 +19,10 @@ from collision import Bodies
 from game_map import GameMap
 from layout_prototypes import BODIES, LAYOUTS_BY_NAME, SPEED_SCALE
 from map_data import HALLWAY_MAPS, HOME_FLOOR, hallway_id
-from map_renderer import MapRenderer
 from npc import NPC, MaleNormalStudent
 from npc_trip import TripPhase
 from restroom_layout import TailJoinLayout
-from scenes import RestroomScene, SceneManager, update_stall_doors
+from scenes import SceneManager, update_stall_doors
 from stall_queue import PLAYER
 from stall_manager import StallManager
 from tail_join_traffic import (
@@ -103,9 +102,9 @@ def _here(trip) -> tuple[float, float]:
 
 
 def test_v5_runs_npcs_of_its_own_and_leaves_the_others_random_numbers() -> None:
-    plain = SceneManager(MapRenderer(), npc_traffic=True, rng_seed=7)
+    plain = SceneManager(npc_traffic=True, rng_seed=7)
     plain.start_game("male")
-    manager = SceneManager(MapRenderer(), layout=V5, npc_traffic=True, rng_seed=7)
+    manager = SceneManager(layout=V5, npc_traffic=True, rng_seed=7)
     manager.start_game("male")
     assert isinstance(manager.traffic[ROOM], TailJoinTraffic)
     assert set(manager.traffic) == set(plain.traffic)
@@ -114,18 +113,7 @@ def test_v5_runs_npcs_of_its_own_and_leaves_the_others_random_numbers() -> None:
             assert traffic._rng.getstate() == plain.traffic[room_id]._rng.getstate()
 
 
-def test_the_debug_overlay_draws_v5s_ways() -> None:
-    from debug_tools import _LANE, DebugTools
-    from map_data import SCREEN_SIZE
 
-    manager = SceneManager(MapRenderer(), layout=V5)
-    manager.start_game("male")
-    surface = pygame.Surface(SCREEN_SIZE)
-    manager.current_scene.render(surface)
-    DebugTools().draw(surface, manager)
-    offset = manager.current_scene.view_offset()
-    x, y = WAYS.in_lane.level_with((450, 0))
-    assert surface.get_at((round(x) + offset[0], round(y) + offset[1]))[:3] == _LANE
 
 
 # --- The ways ---------------------------------------------------------------------------
@@ -1183,26 +1171,6 @@ def test_a_circle_is_not_drawn_on_someone_on_their_way_into_it() -> None:
     line = queue.line
     trip.npc.place(ROOM, line.point(line.along(queue.spot(0)) + 12, line.across(queue.spot(0))))
     assert queue.spot(0) not in traffic.player_spots()
-
-
-def test_the_restroom_draws_the_players_circles_on_the_floor(monkeypatch) -> None:
-    drawn = []
-    monkeypatch.setattr(
-        MapRenderer, "draw_player_spot", lambda self, surface, centre, radius: drawn.append(centre)
-    )
-    manager = SceneManager(MapRenderer(), layout=V5, npc_traffic=True, rng_seed=7)
-    manager.start_game("male")
-    sketched = []
-    monkeypatch.setattr(RestroomScene, "_draw_layout_spots", lambda self: sketched.append(self))
-    manager.current_scene.render(pygame.Surface((800, 600)))
-    assert drawn and drawn == manager.traffic[ROOM].player_spots()
-    # Not the outlines of every place any more (prototypes with no NPCs
-    # still show them).
-    assert not sketched
-    plain = SceneManager(MapRenderer(), layout=LAYOUTS_BY_NAME["V4"], npc_traffic=True, rng_seed=7)
-    plain.start_game("male")
-    plain.current_scene.render(pygame.Surface((800, 600)))
-    assert sketched
 
 
 def test_the_head_waits_while_someone_is_between_it_and_the_door() -> None:

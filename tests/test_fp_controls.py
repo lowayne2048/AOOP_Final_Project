@@ -7,10 +7,8 @@ import pytest
 
 from debug_tools import FRAME_S
 from fp_camera import FP_PITCH_LIMIT_DEG
-from game import MIN_WINDOW_SIZE, aspect_locked_size
 from game_map import GameMap
 from map_data import HALLWAY_MAP, MENS_RESTROOM_MAP, STALL_WALL_X
-from map_renderer import MapRenderer
 from player import Player
 from scenes import FP_DRAG_DEG_PER_PX, FP_DRAG_MAX_REL_PX, FP_PITCH_DEG_S, FP_TURN_DEG_S, GameState, SceneManager
 
@@ -35,7 +33,7 @@ def _keys(**held) -> dict[int, bool]:
 
 
 def _game(where: str = "mens", *, first_person: bool = True) -> SceneManager:
-    manager = SceneManager(MapRenderer(), rng_seed=3)
+    manager = SceneManager(rng_seed=3)
     manager.start_game("male")
     manager.urgency.base_urgency = 0
     if where != "hallway":
@@ -294,20 +292,3 @@ def test_walking_into_a_restroom_looks_straight_ahead() -> None:
     manager.enter_restroom(door)
 
     assert manager.player.pitch_deg == 0
-
-
-# --- View settings and the window ------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "size, before, expected",
-    [
-        ((1600, 720), (1280, 720), (1600, 900)),   # wider: height follows
-        ((1280, 900), (1280, 720), (1600, 900)),   # taller: width follows
-        ((1500, 1000), (1280, 720), (1778, 1000)), # height changed more
-        ((1280, 720), (1280, 720), (1280, 720)),
-        ((200, 100), (1280, 720), MIN_WINDOW_SIZE),
-    ],
-)
-def test_the_window_is_brought_to_16_by_9(size, before, expected) -> None:
-    assert aspect_locked_size(size, before) == expected

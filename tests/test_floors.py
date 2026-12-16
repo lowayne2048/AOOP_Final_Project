@@ -28,7 +28,6 @@ from map_data import (
     restroom_id,
 )
 from behavior import EatingBehavior, SmokingBehavior
-from map_renderer import MapRenderer
 from npc_trip import TripPhase
 from restroom_traffic import RestroomTraffic
 from traffic_settings import (
@@ -66,7 +65,7 @@ def _keys(**held) -> dict[int, bool]:
 
 
 def _game(**options) -> SceneManager:
-    manager = SceneManager(MapRenderer(), **options)
+    manager = SceneManager(**options)
     manager.start_game("male")
     return manager
 
@@ -286,16 +285,14 @@ def test_debug_stalls_only_on_the_home_floor() -> None:
     assert all(stall.occupant is None for stall in stalls)
 
 
-def test_every_floor_renders_with_its_floor_shown() -> None:
+def test_every_floor_is_reached_by_its_stairs() -> None:
     manager = _game()
-    surface = pygame.Surface((1280, 720))
     for floor in FLOORS:
         arrival = _entrance(floor, floor - 1 if floor > 1 else floor + 1).rect
         manager.change_floor(
             StairEntrance(arrival, manager.floor, floor, (arrival[0], arrival[1] + 40))
         )
         assert manager.floor == floor
-        manager.render(surface)
 
 
 # --- NPCs -------------------------------------------------------------------
@@ -358,7 +355,7 @@ def test_restrooms_alternate_sides_from_floor_to_floor() -> None:
 
 def test_player_starts_in_a_middle_classroom() -> None:
     for gender, class_number in (("male", 4), ("female", 3)):
-        manager = SceneManager(MapRenderer())
+        manager = SceneManager()
         manager.start_game(gender)
         assert manager.player.class_number == class_number
         assert manager.floor == HOME_FLOOR

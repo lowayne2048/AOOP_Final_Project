@@ -13,7 +13,6 @@ from map_data import (
     STALL_QUEUE_SPACING,
     WOMENS_RESTROOM_MAP,
 )
-from map_renderer import MapRenderer
 from npc import (
     FemaleDelinquentStudent,
     FemaleLonerStudent,
@@ -24,7 +23,7 @@ from npc import (
     MaleNormalStudent,
 )
 from npc_trip import TripPhase
-from scenes import RestroomScene, SceneManager, _ordinal
+from scenes import RestroomScene, SceneManager
 from stall import Availability
 from stall_manager import StallManager
 from stall_queue import PLAYER, StallQueue
@@ -555,14 +554,8 @@ def _keys() -> dict[int, bool]:
     }
 
 
-def test_ordinal_places() -> None:
-    assert [_ordinal(n) for n in (1, 2, 3, 4, 11, 12, 13, 21, 22)] == [
-        "1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd",
-    ]
-
-
 def test_game_puts_the_player_in_line_and_shows_the_place() -> None:
-    manager = SceneManager(MapRenderer(), npc_traffic=True, rng_seed=5)
+    manager = SceneManager(npc_traffic=True, rng_seed=5)
     manager.start_game("male")
     door = next(door for door in HALLWAY_MAP.doors if door.destination == "mens")
     manager.enter_restroom(door)
@@ -580,7 +573,6 @@ def test_game_puts_the_player_in_line_and_shows_the_place() -> None:
     assert traffic.queue_for(stall).members[:2] == (waiting, PLAYER)
     assert scene.queue_place() == 2
     assert not scene.is_reserved_by_player(stall)
-    manager.render(pygame.Surface((1280, 720)))
 
     manager.return_to_hallway()
     manager.update(1 / 60, _keys())
@@ -644,35 +636,6 @@ def test_player_cannot_follow_an_npc_into_its_stall() -> None:
     assert not player.rect.colliderect(pygame.Rect(stall.door_rect))
 
 
-def test_npc_sharing_the_players_stall_is_always_drawn(monkeypatch) -> None:
-    manager = SceneManager(MapRenderer(), npc_traffic=True, rng_seed=1)
-    manager.start_game("male")
-    door = next(door for door in HALLWAY_MAP.doors if door.destination == "mens")
-    manager.enter_restroom(door)
-    scene = manager.current_scene
-    traffic = manager.traffic["mens"]
-    stall = next(s for s in scene.stall_manager.stalls.values() if s.occupant is None)
-    trip = traffic._set_off()
-    trip.npc.place("mens", stall.npc_use_point)
-    trip.stall = stall
-    scene.stall_manager.enter_stall(trip.npc, stall)
-    trip.enter(TripPhase.USING)
-    assert stall.door.is_fully_closed
-    assert trip.npc not in manager.visible_npcs("mens")
-    x, y = stall.inside_interaction_point
-    manager.player.position.update(x - 12 + 40, y - 12)
-    drawn = []
-    monkeypatch.setattr(
-        manager.renderer,
-        "draw_npc",
-        lambda surface, rect, gender: drawn.append(rect),
-    )
-
-    manager.render(pygame.Surface((1280, 720)))
-
-    assert trip.npc.rect in drawn
-
-
 @pytest.mark.parametrize(
     ("npc_types", "knock", "door_opened"),
     [
@@ -687,19 +650,6 @@ def test_personality_reactions(npc_types, knock, door_opened) -> None:
         assert npc.on_knock().message == knock
         assert npc.on_door_opened().message == door_opened
 
-
-def test_message_font_can_draw_chinese() -> None:
-    renderer = MapRenderer()
-    font = renderer.message_font
-
-    # The default pygame font draws every Chinese character as the same box.
-    assert font is not renderer.font
-    widths = {font.size(character)[0] for character in "有人催什麼"}
-    assert font.size("有人，等一下！")[0] > font.size("No")[0]
-    assert all(width > 10 for width in widths)
-
-
-# --- 07B-3a: a gap for someone to cross the line --------------------------------
 
 
 def test_line_opens_a_gap_by_stepping_back_and_keeps_its_order() -> None:

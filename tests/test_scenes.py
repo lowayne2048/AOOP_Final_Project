@@ -1,8 +1,6 @@
 import pygame
 import pytest
 
-from camera import Camera
-from game import Game
 from game_session import FailureReason
 from game_map import GameMap
 from hud import (
@@ -11,7 +9,6 @@ from hud import (
     PauseMenuAction,
 )
 from map_data import HALLWAY_MAP
-from map_renderer import MapRenderer
 from player import Player
 from scenes import GameState, HallwayScene, RestroomScene, SceneManager, StartScene
 from urgency import UrgencySystem
@@ -23,7 +20,7 @@ def initialize_pygame_font() -> None:
 
 
 def create_scene_manager() -> SceneManager:
-    return SceneManager(MapRenderer())
+    return SceneManager()
 
 
 def test_character_selection_sets_gender_and_starting_class() -> None:
@@ -71,16 +68,6 @@ def test_classroom_spawn_positions_match_selected_classes() -> None:
     manager.start_game("female")
     assert manager.player is not None
     assert manager.player.position.x == 1500
-
-
-def test_camera_stays_inside_world_at_both_ends() -> None:
-    camera = Camera(world_width=3200, viewport_width=1280)
-
-    camera.center_on(-500)
-    assert camera.x == 0
-
-    camera.follow(3200, 1)
-    assert camera.x == camera.max_x == 1920
 
 
 def test_player_cannot_leave_hallway_world_bounds() -> None:
@@ -306,13 +293,6 @@ def test_pause_menu_resume_uses_logical_position_and_does_not_forward_click(
     assert delivered_events == []
 
 
-def test_windowed_mouse_position_is_converted_to_logical_canvas_coordinates() -> None:
-    game = Game.__new__(Game)
-    game.screen = pygame.Surface((1920, 1200))
-
-    assert game._logical_mouse_position((960, 600)) == (640, 360)
-
-
 def test_playing_r_does_nothing() -> None:
     manager = create_scene_manager()
     manager.start_game("male")
@@ -474,7 +454,6 @@ def test_retry_preserves_character_class_and_failures_but_resets_attempt() -> No
     assert manager.player.class_number == 4
     assert manager.player.position.x == 1916
     assert manager.hallway_scene is not None
-    assert manager.hallway_scene.camera.x == 1288
     assert manager.urgency is not original_urgency
     assert manager.urgency is not None
     assert manager.urgency.base_urgency == 30

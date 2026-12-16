@@ -13,7 +13,6 @@ from floor_plan import CLASSROOM_DOOR, PLAYER_SEAT, COLUMNS, floor_plan
 from floor_traffic import DoorTurns
 from layout_prototypes import BODIES
 from map_data import FLOORS, HOME_FLOOR, hallway_id
-from map_renderer import MapRenderer
 from npc import MaleNormalStudent
 from npc_trip import NPCTrip, TripPhase
 from player_sight import sees
@@ -31,7 +30,7 @@ class _NoKeys:
 def _game(seed: int = 7) -> SceneManager:
     pygame.init()
     manager = SceneManager(
-        MapRenderer(), npc_traffic=True, rng_seed=seed, floor_plan=floor_plan(HOME_FLOOR)
+        npc_traffic=True, rng_seed=seed, floor_plan=floor_plan(HOME_FLOOR)
     )
     manager.urgency_frozen = True
     manager.first_person = True

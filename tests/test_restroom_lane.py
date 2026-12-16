@@ -24,7 +24,6 @@ from map_data import (
     hallway_restroom_door_x,
     HALLWAY_NPC_DOOR_Y,
 )
-from map_renderer import MapRenderer
 from npc import MaleNormalStudent
 from player import Player
 from npc_trip import NPCTrip, TripPhase
@@ -395,7 +394,7 @@ def _keys() -> dict[int, bool]:
     ],
 )
 def test_busy_restrooms_keep_moving_and_nobody_overlaps(seed, where) -> None:
-    manager = SceneManager(MapRenderer(), npc_traffic=True, rng_seed=seed)
+    manager = SceneManager(npc_traffic=True, rng_seed=seed)
     manager.start_game("male")
     if where is None:
         manager.player.position.update(1500, 650)

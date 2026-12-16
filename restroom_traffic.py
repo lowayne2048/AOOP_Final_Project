@@ -213,7 +213,7 @@ class RestroomTraffic:
         # Seconds since the bell (the traffic starts with the attempt).
         self._elapsed_s = 0.0
         self._next_arrival_s = self._draw_arrival_interval()
-        # 07T-2b: a scenario can stop new NPCs from setting off.
+        # 07T-2b: a test can stop new NPCs from setting off.
         self._arrivals_stopped = False
         # Who else is around (Task 06C-1); None while nobody collides.
         self._bodies: Bodies | None = None
@@ -390,8 +390,8 @@ class RestroomTraffic:
         self._begin_use(trip)
         return trip
 
-    # --- Set-ups for scenarios (07T-2b) ---------------------------------------
-    # Only scenarios call these: the game itself never does, so its random
+    # --- Set-ups for tests (07T-2b: once for the scenarios, removed in RF-2a)
+    # Only tests call these: the game itself never does, so its random
     # numbers are drawn as before.
 
     @property

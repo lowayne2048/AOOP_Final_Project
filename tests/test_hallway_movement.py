@@ -10,7 +10,6 @@ from map_data import (
     HALLWAY_MAP,
     classroom_spawn,
 )
-from map_renderer import MapRenderer
 from restroom_traffic import HALLWAY
 from player import Player
 from scenes import HallwayScene, RestroomScene, SceneManager
@@ -39,7 +38,7 @@ def _keys(**held) -> dict[int, bool]:
 
 
 def _game(**kwargs) -> SceneManager:
-    manager = SceneManager(MapRenderer(), **kwargs)
+    manager = SceneManager(**kwargs)
     manager.start_game("male")
     manager.urgency.base_urgency = 0
     return manager
@@ -142,22 +141,6 @@ def test_restroom_door_needs_the_player_to_touch_it_and_return_stands_outside() 
     assert rect.left == door.rect[0] + door.rect[2] + 24
     assert rect.centery == door_y
     assert not rect.colliderect(door.rect)
-
-
-def test_hallway_draws_whoever_is_lower_on_the_floor_in_front() -> None:
-    manager = _game(npc_traffic=True, rng_seed=3)
-    traffic = manager.traffic["mens"]
-    near = traffic._set_off()
-    far = traffic._set_off()
-    near.npc.position.y = 650
-    far.npc.position.y = 520
-    manager.player.position.y = 560
-    scene = manager.current_scene
-
-    order = scene.draw_order()
-
-    assert order.index(far.npc) < order.index(manager.player) < order.index(near.npc)
-    manager.render(pygame.Surface((1280, 720)))
 
 
 def test_classroom_spawn_is_on_the_floor() -> None:

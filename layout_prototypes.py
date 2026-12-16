@@ -1,9 +1,9 @@
-"""Candidate men's restroom layouts at real proportions (R1d-1 to R1d-1.4).
+"""Men's restroom layouts at real proportions (R1d-1 to R1d-1.4).
 
-Static prototypes to walk through in first person (``main.py --layout``):
-walls, stalls with working doors, toilets, urinals, sinks and windows, no
-NPCs. They follow the user's sketches V1-V4 (docs/art_references/V.jpg)
-and one more idea (V5); docs/R1D_LAYOUTS.md compares them.
+Of the candidates (the user's sketches V1-V4, docs/art_references/V.jpg,
+and one more idea, V5; docs/R1D_LAYOUTS.md compares them) only V5 is left
+(RF-2a): ``main.py --layout V5``, and every restroom of the big map
+(``v5_room``, floor_plan.py).
 
 Sizes live here, not in map_data.py, because these maps must not replace
 the real restrooms; the chosen layout moves into map_data.py when it is
@@ -120,7 +120,6 @@ WAY_HALF_WIDTH = 13
 QUEUE_ZONE = DOOR_AISLE + (QUEUE_CAPACITY - 1) * QUEUE_SPACING + PLAYER_SIZE
 
 PASSAGE = 60              # 1.2 m: two people pass each other, just
-CROSS_AISLE = 92          # in front of the entrance, below the lines
 ENTRANCE_WIDTH = 60       # 1.2 m doorway with no door
 # Room beside a stall door the entrance keeps clear of, so it does not
 # look straight at the door.
@@ -138,10 +137,7 @@ RAIL = (4, 16)            # a grab rail: thickness, how far it sticks out
 SINK_DEPTH = 28           # 0.56 m
 BASIN_PITCH = 40          # 0.8 m for each person washing
 SINK_BASINS = 2
-SINK_LENGTH = SINK_BASINS * BASIN_PITCH + 4
 SINK_USE_DEPTH = 30       # where someone washing stands
-SINK_SCREEN = (4, 30)     # between the sink and the accessible urinal
-SINK_WALL_GAP = 6         # from the sink to the hallway-side corner
 MIRROR_DEPTH = 2          # flat on the wall over the sink
 # Between whoever is washing and the way in (0.2 m; M1b.1: was 0.4, so the
 # room is six stalls wide).
@@ -160,7 +156,6 @@ WINDOW_DEPTH = 3          # stands just off the wall, so it is seen on it
 WINDOW_SPACING = 100
 SCREEN_THICKNESS = 8
 SCREEN_GAP = 84           # V5: from the hallway wall to the screen wall (1.7 m)
-URINALS_AT_LEAST = 5
 
 
 Wall = Literal["north", "east", "south", "west"]
@@ -178,11 +173,6 @@ class LayoutPrototype:
     entrance: RectData
     queue_spots: tuple[tuple[Point, ...], ...]
     room_id: str = field(default_factory=lambda: restroom_id("mens", HOME_FLOOR))
-
-    @property
-    def size_m(self) -> tuple[float, float]:
-        return (self.room[2] / PX_PER_M, self.room[3] / PX_PER_M)
-
 
 class _Room:
     """Builds one prototype: room-local coordinates, (0, 0) the room's
@@ -368,9 +358,6 @@ class _Room:
             )
         )
 
-    def solid(self, x: int, y: int, width: int, height: int) -> None:
-        self.walls.append(self.rect(x, y, width, height))
-
     # --- along the walls -------------------------------------------------------
 
     def window(self, x: int) -> None:
@@ -452,21 +439,6 @@ class _Room:
                 )
             )
 
-    def urinal_wall(self, wall: Literal["east", "west"], screen: bool = True) -> None:
-        """The urinal wall as in the sketches, from its hallway end up: the
-        sink, a screen (unless a wall already stands there), the accessible
-        urinal, then urinals from the top corner down to it."""
-        sink_start = self.height - SINK_WALL_GAP - SINK_LENGTH
-        self.sink(wall, sink_start)
-        screen_u = sink_start - 2 - SINK_SCREEN[0]
-        if screen:
-            self.fixtures.append(
-                Fixture("sink_screen", self.on_wall(wall, screen_u, 0, *SINK_SCREEN))
-            )
-        accessible = screen_u - 2 - ACCESSIBLE_PITCH // 2
-        self.accessible_urinal(wall, accessible)
-        self.urinal_run(wall, 0, accessible - ACCESSIBLE_PITCH // 2)
-
     # --- the map -------------------------------------------------------------
 
     def build(
@@ -516,88 +488,6 @@ class _Room:
         )
 
 
-# How long the urinal wall must be for URINALS_AT_LEAST urinals.
-URINAL_WALL = (
-    URINALS_AT_LEAST * URINAL_PITCH
-    + ACCESSIBLE_PITCH
-    + 4
-    + SINK_SCREEN[0]
-    + SINK_LENGTH
-    + SINK_WALL_GAP
-)
-
-
-def _last_door_end(bank: int, count: int = 3) -> int:
-    """Where the last of ``count`` stalls from ``bank`` has its door end."""
-    return bank + (count - 1) * STALL_PITCH + DOOR_MARGIN + STALL_DOOR
-
-
-def _v1() -> LayoutPrototype:
-    # The right wall from the top: tool closet, three stalls (doors facing
-    # left, lines running left); the entrance right below them. The left
-    # wall from the bottom: sink, accessible urinal, urinals.
-    width = STALL_ZONE + QUEUE_ZONE + PASSAGE + URINAL_ZONE
-    height = max(4 * STALL_PITCH + 120, URINAL_WALL)
-    entrance_x = width - ENTRANCE_WIDTH - 12
-    room = _Room(width, height, entrance_x)
-    room.closet("east", 0)
-    room.stall_bank("east", STALL_PITCH, 3)
-    room.urinal_wall("west")
-    room.windows_between(0, width - STALL_ZONE)
-    return room.build(
-        "V1",
-        "Tool closet and stalls down the right wall, doors facing left, "
-        "entrance right below them.",
-    )
-
-
-def _v2() -> LayoutPrototype:
-    # Stalls along the top wall from the left corner, doors facing down,
-    # lines running down towards the entrance; one passage on the right.
-    # Down the right wall: urinals from the top corner, the accessible
-    # urinal, the sink; the entrance to the sink's left, clear of anyone
-    # washing and of the stall doors.
-    # (The wall must hold URINAL_WALL; this height does.)
-    height = STALL_ZONE + QUEUE_ZONE + CROSS_AISLE
-    clear_of_sink = SINK_DEPTH + SINK_USE_DEPTH + SINK_CLEARANCE + ENTRANCE_WIDTH
-    width = max(
-        3 * STALL_PITCH + PASSAGE + URINAL_ZONE,
-        _last_door_end(0) + DOOR_SIGHT_MARGIN + clear_of_sink,
-    )
-    entrance_x = width - clear_of_sink
-    room = _Room(width, height, entrance_x)
-    room.stall_bank("north", 0, 3)
-    room.urinal_wall("east")
-    room.windows_between(3 * STALL_PITCH, width)
-    return room.build(
-        "V2",
-        "Stalls along the top wall from the left, lines towards the entrance, "
-        "one passage on the right.",
-    )
-
-
-def _v3() -> LayoutPrototype:
-    # The right wall from the top: tool closet, three stalls (doors facing
-    # left), a solid block; the left wall from the bottom: sink, accessible
-    # urinal, urinals; the entrance in the bottom wall left of middle,
-    # clear of anyone at the sink.
-    width = STALL_ZONE + QUEUE_ZONE + PASSAGE + URINAL_ZONE
-    height = URINAL_WALL
-    block = height - 4 * STALL_PITCH
-    entrance_x = SINK_DEPTH + SINK_USE_DEPTH + SINK_CLEARANCE
-    room = _Room(width, height, entrance_x)
-    room.closet("east", 0)
-    room.stall_bank("east", STALL_PITCH, 3)
-    room.solid(width - STALL_ZONE, 4 * STALL_PITCH, STALL_ZONE, block)
-    room.urinal_wall("west")
-    room.windows_between(0, width - STALL_ZONE)
-    return room.build(
-        "V3",
-        "Tool closet, stalls and a solid block down the right wall; entrance "
-        "along the bottom wall past the sink.",
-    )
-
-
 def _v4_room(
     height: int,
     *,
@@ -607,7 +497,7 @@ def _v4_room(
     room_id: str | None = None,
     women: bool = False,
 ) -> tuple[_Room, int]:
-    """V4 and V5: urinals down the left wall, then a passage, then three
+    """V5 (and once V4): urinals down the left wall, then a passage, then three
     stalls and the tool closet along the top wall; the entrance in the
     bottom wall, clear of anyone at the sink at the bottom of the left wall
     and of the stall doors. Returns the room and where the stalls start.
@@ -629,18 +519,6 @@ def _v4_room(
     room.closet("north", bank + 3 * STALL_PITCH)
     room.windows_between(0, bank)
     return room, bank
-
-
-def _v4() -> LayoutPrototype:
-    height = STALL_ZONE + QUEUE_ZONE + CROSS_AISLE
-    room, _ = _v4_room(height)
-    room.urinal_wall("west")
-    return room.build(
-        "V4",
-        "Stalls and a tool closet along the top wall at the right, lines "
-        "towards the hallway; passages on both sides; entrance near the "
-        "bottom-left corner.",
-    )
 
 
 # M1b.1: 9 m deep, as deep as a classroom; the passage below the lines
@@ -801,13 +679,7 @@ def _behind_the_screen(
     )
 
 
-LAYOUTS: tuple[LayoutPrototype, ...] = (_v1(), _v2(), _v3(), _v4(), _v5())
+# RF-2a: V1 to V4 are gone (main.py --layout plays V5 only).
+LAYOUTS: tuple[LayoutPrototype, ...] = (_v5(),)
 LAYOUTS_BY_NAME = {layout.name: layout for layout in LAYOUTS}
 
-
-def list_layouts() -> str:
-    """Every layout's name, size and what it is, one block each."""
-    return "\n".join(
-        f"{layout.name}  {layout.size_m[0]:.1f} x {layout.size_m[1]:.1f} m\n    {layout.description}"
-        for layout in LAYOUTS
-    )

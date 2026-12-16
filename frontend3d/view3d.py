@@ -35,7 +35,7 @@ from frontend3d.scene3d import build_scene
 from frontend3d.sight3d import Sight, in_view
 from frontend3d.world3d import PX_PER_M, floor_height, to_world
 
-SPOT_COLOR = (1.0, 1.0, 1.0, 0.55)  # map_renderer.draw_player_spot: glowing white
+SPOT_COLOR = (1.0, 1.0, 1.0, 0.55)  # glowing white (as the top-down view drew it)
 SPOT_GLOW = (1.0, 1.0, 1.0, 0.2)
 SPOT_GLOW_PX = 5
 SPOT_LIFT_PX = 0.4  # over the floor's top
@@ -144,13 +144,14 @@ class View3D:
         self._all_shown = SHOW_ALL_FRAMES
 
     def _is_v5(self, scene) -> bool:
-        """The layout that is kept (V1 to V4 stay boxes)."""
+        """The V5 room of main.py --layout V5 (the other restrooms there,
+        V0, stay boxes)."""
         layout = self.manager.layout
-        return layout is not None and layout.name == "V5" and scene.game_map.data is layout.map
+        return layout is not None and scene.game_map.data is layout.map
 
     def npcs_about(self, scene) -> dict:
         """Who might be seen, and on which floor (GROUND: there is only the
-        one): those in plain sight of someone there (as RestroomScene.render)
+        one): those in plain sight of someone there (SceneManager.visible_npcs)
         and whoever shares the player's stall; on the big map every floor's."""
         here = getattr(scene, "floor", GROUND)
         places = {here: scene.stall_manager.restroom_id}

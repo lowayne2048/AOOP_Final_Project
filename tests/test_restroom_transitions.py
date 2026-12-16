@@ -5,7 +5,6 @@ import pygame
 import pytest
 
 from map_data import HALLWAY_MAP
-from map_renderer import MapRenderer
 from map_data import MENS_RESTROOM_MAP
 from scenes import HALLWAY_ARRIVAL_GAP, HallwayScene, RestroomScene, SceneManager
 
@@ -33,7 +32,7 @@ def _keys(**held) -> dict[int, bool]:
 
 
 def _game(gender: str = "male") -> SceneManager:
-    manager = SceneManager(MapRenderer())
+    manager = SceneManager()
     manager.start_game(gender)
     return manager
 
@@ -62,34 +61,6 @@ def _finish_transition(manager: SceneManager) -> None:
 
 def _press_e(manager: SceneManager) -> None:
     manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_e}))
-
-
-def _texts_rendered(monkeypatch, manager: SceneManager) -> list[str]:
-    """Every string the renderer's fonts draw during one frame."""
-    texts = []
-    renderer = manager.renderer
-    for name in ("font", "small_font", "message_font"):
-        font = getattr(renderer, name, None)
-        if font is None:
-            continue
-        original = font.render
-
-        def record(text, *args, _original=original, **kwargs):
-            texts.append(text)
-            return _original(text, *args, **kwargs)
-
-        monkeypatch.setattr(renderer, name, _FontProxy(font, record))
-    manager.render(pygame.Surface((1280, 720)))
-    return texts
-
-
-class _FontProxy:
-    def __init__(self, font, render) -> None:
-        self._font = font
-        self.render = render
-
-    def __getattr__(self, name):
-        return getattr(self._font, name)
 
 
 @pytest.mark.parametrize(
@@ -224,15 +195,13 @@ def test_e_by_the_exit_does_not_leave() -> None:
     assert not manager.in_transition
 
 
-def test_no_enter_or_exit_prompts(monkeypatch) -> None:
+def test_no_exit_prompt() -> None:
+    """(RF-2a: the hallway has no prompts at all; a restroom's are its
+    key_hint, as the 3D view shows them.)"""
     manager = _game()
     door = _door("mens")
-    left, top, width, height = door.rect
-    manager.player.position.update(left + width + 6, top + height // 2 - 12)
-    hallway_texts = _texts_rendered(monkeypatch, manager)
 
     manager.enter_restroom(door)
-    restroom_texts = _texts_rendered(monkeypatch, manager)
+    hint = manager.current_scene.key_hint()
 
-    assert not any("Enter" in text for text in hallway_texts)
-    assert not any("Exit" in text for text in restroom_texts)
+    assert hint is None or "Exit" not in hint

@@ -18,7 +18,6 @@ from floor_plan import floor_plan, floor_location
 from floor_traffic import FloorTraffic
 from layout_prototypes import RUN_SPEED
 from map_data import FLOORS, HOME_FLOOR, hallway_id
-from map_renderer import MapRenderer
 from npc import FemaleNormalStudent, MaleNormalStudent
 from npc_trip import TripPhase
 from scenes import SceneManager
@@ -36,7 +35,7 @@ class _NoKeys:
 def _game(seed: int = 7, gender: str = "male") -> SceneManager:
     pygame.init()
     manager = SceneManager(
-        MapRenderer(), npc_traffic=True, rng_seed=seed, floor_plan=floor_plan(HOME_FLOOR)
+        npc_traffic=True, rng_seed=seed, floor_plan=floor_plan(HOME_FLOOR)
     )
     manager.urgency_frozen = True
     manager.first_person = True
@@ -75,7 +74,7 @@ def test_every_restroom_of_every_floor_has_its_own_npcs_and_no_others_run() -> N
 
 def test_without_traffic_the_big_map_stays_empty() -> None:
     pygame.init()
-    manager = SceneManager(MapRenderer(), rng_seed=7, floor_plan=floor_plan(HOME_FLOOR))
+    manager = SceneManager(rng_seed=7, floor_plan=floor_plan(HOME_FLOOR))
     manager.start_game("male")
     assert manager.traffic == {} and manager.all_npcs() == []
 

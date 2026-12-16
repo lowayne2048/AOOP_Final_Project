@@ -4,7 +4,6 @@ import pygame
 import pytest
 
 from map_data import HALLWAY_MAP
-from map_renderer import MapRenderer
 from scenes import GameState, HallwayScene, RestroomScene, SceneManager
 from transition import FadeTransition, Transition
 
@@ -32,7 +31,7 @@ def _keys(**held) -> dict[int, bool]:
 
 
 def _manager_in_transition() -> SceneManager:
-    manager = SceneManager(MapRenderer())
+    manager = SceneManager()
     manager.start_game("male")
     door = next(door for door in HALLWAY_MAP.doors if door.destination == "mens")
     manager.walk_into_restroom(door)
@@ -164,14 +163,3 @@ def test_starting_over_drops_an_unfinished_transition() -> None:
     manager.change_character()
     manager.start_game("male")
     assert manager.transition is None
-
-
-def test_fade_is_drawn_while_transitioning() -> None:
-    manager = _manager_in_transition()
-    manager.update(0.25, _keys())
-    surface = pygame.Surface((1280, 720))
-
-    manager.render(surface)
-
-    # The middle of the screen is fully dark at the midpoint.
-    assert surface.get_at((640, 360))[:3] == (0, 0, 0)

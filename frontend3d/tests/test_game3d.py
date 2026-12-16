@@ -300,3 +300,30 @@ def test_the_stairs_replay_is_the_same_in_the_game_loop_and_in_3d() -> None:
     drawn = _json([sys.executable, "-m", "frontend3d.replay", "--route", "stairs", "--panda", "--offscreen"])
     assert drawn["digest"] == game["digest"]
     assert game["floors"] == [1, 2, 3] and game["heights"] == [0.0, 360] and game["last_floor"] == 1
+
+
+@pytest.mark.parametrize("gender", ["male", "female"])
+def test_with_no_options_the_big_map_opens_at_the_start_screen(gender) -> None:
+    """RF-2a: main.py with no options: the start screen first (its menu
+    drawn by menu3d), then the big map at the desk of whoever was picked."""
+    from scenes import FloorScene, GameState, StartScene
+
+    frontend = Frontend(new_game(None, replay.SEED), NodePath("render"), NodePath("camera"))
+    manager = frontend.manager
+    assert manager.state is GameState.START and isinstance(manager.current_scene, StartScene)
+    menu = menu_of(manager)
+    labels = {button.label for button in menu.buttons}
+    assert {"男生", "女生"} <= labels
+    frontend.step(1 / 60)
+    assert manager.state is GameState.START  # nothing happens until a pick
+
+    (button,) = [b for b in menu.buttons if b.label == ("男生" if gender == "male" else "女生")]
+    x, y, width, height = button.rect
+    frontend.input.click((x + width // 2, y + height // 2))
+    frontend.step(1 / 60)
+
+    assert manager.state is GameState.PLAYING
+    assert isinstance(manager.current_scene, FloorScene)
+    assert manager.player.gender == gender
+    assert manager.first_person_controls and manager.urgency_frozen
+    assert frontend.view.game_scene() is manager.current_scene

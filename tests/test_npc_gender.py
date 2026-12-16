@@ -8,7 +8,6 @@ import pytest
 from behavior import EatingBehavior, SmokingBehavior
 from gender import Gender
 from map_data import HALLWAY_MAP, MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP
-from map_renderer import MapRenderer
 from npc import (
     NPC,
     DelinquentPersonality,
@@ -217,7 +216,7 @@ def test_traffic_settings_reject_npc_types_under_the_wrong_gender() -> None:
 
 
 def test_game_fills_each_restroom_with_its_own_gender() -> None:
-    manager = SceneManager(MapRenderer(), npc_traffic=True, rng_seed=3)
+    manager = SceneManager(npc_traffic=True, rng_seed=3)
     manager.start_game("male")
 
     for restroom_id, gender in (("mens", Gender.MALE), ("womens", Gender.FEMALE)):

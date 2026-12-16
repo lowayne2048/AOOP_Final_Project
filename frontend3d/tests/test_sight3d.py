@@ -305,3 +305,26 @@ def test_on_the_stairs_they_are_drawn_as_high_as_the_steps() -> None:
         _put(npc, *at)
         view._sync_npcs(scene, 1 / 60)
         assert view.npcs[npc.npc_id].getZ() * PX_PER_M == pytest.approx(floor_height(2) + up, abs=0.5)
+
+
+def test_whoever_shares_the_players_stall_is_always_about(monkeypatch) -> None:
+    """(RF-2a: moved here from the top-down test_stall_queue, which drew it.)
+    Someone in the stall the player is in, its door shut, is not in plain
+    sight, yet the view keeps them about."""
+    from npc import MaleNormalStudent
+
+    frontend = _frontend()
+    manager, view = frontend.manager, frontend.view
+    scene = manager.current_scene
+    stall = next(s for s in scene.stall_manager.stalls.values() if s.occupant is None and s.restroom_id.startswith("mens"))
+    npc = MaleNormalStudent("sharer", "Sharer")
+    npc.place(stall.restroom_id, stall.npc_use_point)
+    scene.stall_manager.enter_stall(npc, stall)
+    x, y = stall.inside_interaction_point
+    manager.player.position.update(x - manager.player.width / 2, y - manager.player.height / 2)
+    assert scene.current_stall() is stall
+    assert npc not in _in_plain_sight(manager)
+
+    assert npc in view.npcs_about(scene)
+    monkeypatch.setattr(type(scene), "current_stall", lambda self: None)
+    assert npc not in view.npcs_about(scene)

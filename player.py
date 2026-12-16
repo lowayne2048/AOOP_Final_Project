@@ -197,6 +197,3 @@ class Player:
         for stall, result in game_map.push_doors(self.rect, previous, direction):
             if all(stall is not pushed for pushed, _ in self.door_contacts):
                 self.door_contacts.append((stall, result))
-
-    def draw(self, surface: pygame.Surface) -> None:
-        pygame.draw.rect(surface, self.color, self.rect)

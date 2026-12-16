@@ -6,11 +6,11 @@
 ## 1. 專案背景
 
 - 專案：AOOP 期末專題《等廁所模擬器》（Toilet Waiting Simulator）。
-- 技術：Python 3.12、Pygame（遊戲模擬與俯視畫面）、Panda3D（第一人稱畫面）、pytest；開發環境：VS Code、WSL Ubuntu、虛擬環境 `.venv`；版本控制：GitHub。
+- 技術：Python 3.12、Pygame（遊戲模擬與輸入事件）、Panda3D（第一人稱畫面，RF-2a 起是唯一的畫面）、pytest；開發環境：VS Code、WSL Ubuntu、虛擬環境 `.venv`；版本控制：GitHub。
 - Repository：`lowayne2048/AOOP_Final_Project`，分支 `main`。開發時以本機 Workspace 最新檔案為準。
 - 目標包含 OOP 的繼承、多型、封裝、組合；NPC 行為及每個隔間獨立狀態是核心設計。
 
-- 廁所布局（2026-12-11 使用者決定）：原本的正式廁所稱為 **V0**；V0～V4 不再開發，之後只做 V5（`--layout V5`）。改 `layout_prototypes.py` 時不必維持 V1～V4 的結果（使用者：不要再理 V1～V4）。
+- 廁所布局（2026-12-11 使用者決定）：原本的正式廁所稱為 **V0**；V0～V4 不再開發，之後只做 V5。2026-12-16 使用者決定俯視版、V0～V4、V5 單間模式都退役（RF-2）：V1～V4 已移除（RF-2a），V0 與舊走廊在 RF-2b 移除前，自動測試照常要通過。
 
 ## 2. 回答方式
 

@@ -17,7 +17,6 @@ from map_data import (
     classroom_door_x,
     hallway_restroom_door_x,
 )
-from map_renderer import MapRenderer
 from npc_trip import TripPhase
 from restroom_traffic import HALLWAY, RestroomTraffic
 from traffic_settings import TrafficSettings
@@ -472,7 +471,7 @@ def _keys() -> dict[int, bool]:
 
 
 def _game(seed: int = 21) -> SceneManager:
-    manager = SceneManager(MapRenderer(), npc_traffic=True, rng_seed=seed)
+    manager = SceneManager(npc_traffic=True, rng_seed=seed)
     manager.start_game("male")
     manager.urgency.base_urgency = 0
     return manager
@@ -484,18 +483,15 @@ def _play(manager: SceneManager, seconds: float) -> None:
         manager.update(1 / 60, _keys())
 
 
-def test_npcs_show_up_in_the_hallway_and_the_restroom_on_screen() -> None:
+def test_npcs_show_up_in_the_hallway_and_the_restroom() -> None:
     manager = _game()
-    screen = pygame.Surface((1280, 720))
     _play(manager, 20)
 
     assert manager.visible_npcs(HALLWAY)
-    manager.render(screen)
 
     door = next(door for door in HALLWAY_MAP.doors if door.destination == "mens")
     manager.enter_restroom(door)
     _play(manager, 60)
-    manager.render(screen)
     assert isinstance(manager.current_scene, RestroomScene)
 
 

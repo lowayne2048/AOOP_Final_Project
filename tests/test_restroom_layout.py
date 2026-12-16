@@ -21,8 +21,6 @@ from map_data import (
     STALL_WALL_X,
 )
 from restroom_layout import Lane, QueueLine, RestroomLayout, compose, dot, queue_line_for
-from stall_manager import StallManager
-from stall_queue import StallQueue
 
 REAL_STALLS = [
     pytest.param(config, id=config.stall_id)
@@ -77,13 +75,7 @@ def test_the_real_restrooms_lanes_entry_and_exit_are_the_constants() -> None:
 
 
 def test_maps_without_npcs_have_no_ways_for_them() -> None:
-    # R1d-3b: V5 runs NPCs now; V4 (like V1-V3) still has none.
-    layout = LAYOUTS_BY_NAME["V4"]
-    assert layout.map.npc_layout is None
-    assert all(config.queue is None for config in layout.map.stalls)
-    stall = next(iter(StallManager.from_map_data(layout.map).stalls.values()))
-    with pytest.raises(ValueError):
-        StallQueue(stall)
+    # (RF-2a: V1-V4, which had stalls and no ways, are gone.)
     assert MAPS["exterior"].npc_layout is None
 
 

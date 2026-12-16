@@ -6,7 +6,6 @@ import pytest
 
 from game_map import GameMap
 from map_data import HALLWAY_MAP, MENS_RESTROOM_MAP, RESTROOM_NPC_UP_X, WOMENS_RESTROOM_MAP
-from map_renderer import MapRenderer
 from npc import MaleNPC, MaleNormalStudent
 from npc_trip import TripPhase
 from player import Player
@@ -40,7 +39,7 @@ def _keys(**held) -> dict[int, bool]:
 
 
 def _restroom(restroom_id: str = "mens", **kwargs) -> tuple[SceneManager, RestroomScene]:
-    manager = SceneManager(MapRenderer(), **kwargs)
+    manager = SceneManager(**kwargs)
     manager.start_game("male" if restroom_id == "mens" else "female")
     door = next(door for door in HALLWAY_MAP.doors if door.destination == restroom_id)
     manager.enter_restroom(door)
@@ -248,29 +247,22 @@ def test_game_map_does_not_push_a_shut_door_walked_along() -> None:
     assert stall.door.is_fully_closed
 
 
-def test_prompts_no_longer_offer_f_outside(monkeypatch) -> None:
+def test_prompts_no_longer_offer_f_outside() -> None:
     manager, scene = _restroom()
     stall = scene.stall_manager.get_stall("mens-1")
-    shown = []
-    monkeypatch.setattr(
-        scene,
-        "_draw_screen_message",
-        lambda surface, message, bottom, **kwargs: shown.append(message),
-    )
-    screen = pygame.Surface((1280, 720))
 
     _stand(manager.player, stall.interaction_point)
-    scene.render(screen)
+    outside = scene.key_hint()
     _stand(manager.player, manager.current_scene.game_map.data.doors[0].rect_center)
-    scene.render(screen)
+    at_exit = scene.key_hint()
     _stand(manager.player, stall.inside_interaction_point)
-    scene.render(screen)
+    inside = scene.key_hint()
 
-    assert shown[0] == "E: Knock"
+    assert outside == "E: Knock"
     # 06B: the exit is walked through, so standing at it shows no prompt.
-    assert len(shown) == 2
-    assert "F: Open Door" in shown[1]
-    assert not any("Pull" in message for message in shown)
+    assert at_exit is None
+    assert "F: Open Door" in inside
+    assert not any("Pull" in hint for hint in (outside, inside))
 
 
 # --- NPCs only know what they can see -------------------------------------------

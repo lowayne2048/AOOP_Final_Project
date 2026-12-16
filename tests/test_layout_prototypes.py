@@ -18,7 +18,6 @@ from layout_prototypes import (
     SINK_CLEARANCE,
     SINK_USE_DEPTH,
     WALK_SPEED,
-    list_layouts,
 )
 from main import parse_args
 from map_data import (
@@ -29,7 +28,6 @@ from map_data import (
     RESTROOM_MAPS,
     WOMENS_RESTROOM_MAP,
 )
-from map_renderer import MapRenderer
 from render_geometry import cast_ray
 from scenes import GameState, RestroomScene, SceneManager
 from stall_manager import StallManager
@@ -48,7 +46,7 @@ def initialize_pygame_font() -> None:
 
 
 def _start(layout, **kwargs) -> tuple[SceneManager, RestroomScene]:
-    manager = SceneManager(MapRenderer(), layout=layout, **kwargs)
+    manager = SceneManager(layout=layout, **kwargs)
     manager.start_game("male")
     scene = manager.current_scene
     assert isinstance(scene, RestroomScene)
@@ -107,14 +105,14 @@ def _reaches(seen, point, within: float = 6.0) -> bool:
 
 
 def test_a_layout_replaces_only_this_managers_mens_restroom() -> None:
-    layout = LAYOUTS_BY_NAME["V4"]
-    manager = SceneManager(MapRenderer(), layout=layout)
+    layout = LAYOUTS_BY_NAME["V5"]
+    manager = SceneManager(layout=layout)
 
     assert manager.RESTROOM_MAPS["mens"] is layout.map
     assert manager.RESTROOM_MAPS["womens"] is RESTROOM_MAPS["womens"]
     assert RESTROOM_MAPS["mens"] is MENS_RESTROOM_MAP
     assert SceneManager.RESTROOM_MAPS["mens"] is MENS_RESTROOM_MAP
-    assert SceneManager(MapRenderer()).RESTROOM_MAPS["mens"] is MENS_RESTROOM_MAP
+    assert SceneManager().RESTROOM_MAPS["mens"] is MENS_RESTROOM_MAP
 
 
 def _assert_at_spawn(player, spawn) -> None:
@@ -137,21 +135,8 @@ def test_the_player_starts_inside_the_layout_at_its_entrance(layout) -> None:
     assert entrance.left <= manager.player.rect.centerx <= entrance.right
 
 
-def test_the_layout_has_no_npcs_and_leaves_other_restrooms_random_numbers() -> None:
-    plain = SceneManager(MapRenderer(), npc_traffic=True, rng_seed=7)
-    plain.start_game("male")
-    manager, _ = _start(LAYOUTS_BY_NAME["V4"], npc_traffic=True, rng_seed=7)
-
-    assert "mens" not in manager.traffic
-    assert set(manager.traffic) == set(plain.traffic) - {"mens"}
-    for room_id, traffic in manager.traffic.items():
-        assert traffic._rng.getstate() == plain.traffic[room_id]._rng.getstate()
-    _run(manager, 2.0)
-    assert manager.npcs_at("mens") == []
-
-
 def test_leaving_and_coming_back_uses_the_layouts_entrance() -> None:
-    layout = LAYOUTS_BY_NAME["V2"]
+    layout = LAYOUTS_BY_NAME["V5"]
     manager, _ = _start(layout)
     manager.return_to_hallway()
 
@@ -248,7 +233,7 @@ def test_windows_are_on_the_far_wall_and_in_stalls_against_it(layout) -> None:
             assert any(interior.contains(window) for window in windows), stall.stall_id
 
 
-@pytest.mark.parametrize("name", ["V1", "V3", "V4", "V5"])
+@pytest.mark.parametrize("name", ["V5"])
 def test_the_tool_closet_looks_like_a_stall_but_never_opens(name) -> None:
     layout = LAYOUTS_BY_NAME[name]
     (closet,) = _fixtures(layout, "closet_door")
@@ -351,72 +336,31 @@ def test_the_player_can_push_in_shut_lock_and_use_every_stall(layout, index) -> 
     assert manager.state is GameState.SUCCESS
 
 
-# --- Seeing it -------------------------------------------------------------------------
-
-
-def test_the_top_down_view_marks_where_the_lines_would_stand() -> None:
-    layout = LAYOUTS_BY_NAME["V4"]
-    manager, scene = _start(layout)
-    spot = layout.queue_spots[1][2]
-
-    scene.render(pygame.Surface(map_data.SCREEN_SIZE))
-
-    ring = {scene.surface.get_at((spot[0] + dx, spot[1]))[:3] for dx in (10, 11, 12)}
-    assert (90, 120, 150) in ring
-
-
 # --- main.py -----------------------------------------------------------------------------
 
 
-def test_main_takes_a_layout_and_lists_them() -> None:
-    args = parse_args(["--layout", "V4"])
-    assert args.layout == "V4"
-    assert args.debug
+def test_main_takes_a_layout() -> None:
+    """RF-2a: only V5 is left; it plays in 3D, with no tools unless asked."""
+    args = parse_args(["--layout", "V5"])
+    assert args.layout == "V5"
+    assert not args.debug
     assert parse_args([]).layout is None
-    with pytest.raises(SystemExit):
-        parse_args(["--layout", "V4", "--scenario", sorted(_scenario_names())[0]])
-    listing = list_layouts()
-    for layout in LAYOUTS:
-        assert layout.name in listing
-
-
-def _scenario_names():
-    from scenarios import SCENARIOS_BY_NAME
-
-    return SCENARIOS_BY_NAME
-
-
-def test_the_debug_overlay_draws_no_npc_lanes_in_a_layout() -> None:
-    from debug_tools import _LANE, DebugTools
-    from map_data import RESTROOM_NPC_UP_X
-
-    def lane_pixel(manager) -> tuple[int, int, int]:
-        surface = pygame.Surface(map_data.SCREEN_SIZE)
-        manager.current_scene.render(surface)
-        DebugTools().draw(surface, manager)
-        offset = manager.current_scene.view_offset()
-        return surface.get_at((RESTROOM_NPC_UP_X + offset[0], 300 + offset[1]))[:3]
-
-    plain = SceneManager(MapRenderer())
-    plain.start_game("male")
-    plain.enter_restroom_directly("mens")
-    manager, _ = _start(LAYOUTS_BY_NAME["V4"])
-
-    assert lane_pixel(plain) == _LANE
-    assert lane_pixel(manager) != _LANE
+    for options in (["--layout", "V4"], ["--layout", "V5", "--map"]):
+        with pytest.raises(SystemExit):
+            parse_args(options)
 
 
 def test_the_player_walks_at_real_speed_only_inside_a_layout() -> None:
     """Real speeds (1.4 m/s walking, 5 m/s running), sped up twice with the
     game's time (R1d-3b)."""
-    manager, _ = _start(LAYOUTS_BY_NAME["V4"])
+    manager, _ = _start(LAYOUTS_BY_NAME["V5"])
     player = manager.player
     assert (player.speed, player.run_speed) == (WALK_SPEED, RUN_SPEED) == (140.0, 500.0)
 
     manager.return_to_hallway()
     assert (player.speed, player.run_speed) == (220, 360)
 
-    plain = SceneManager(MapRenderer())
+    plain = SceneManager()
     plain.start_game("male")
     plain.enter_restroom_directly("mens")
     assert (plain.player.speed, plain.player.run_speed) == (220, 360)
@@ -605,7 +549,7 @@ def test_the_stalls_are_no_deeper_than_that_needs(monkeypatch) -> None:
     depth = layout_prototypes.STALL_DEPTH - 2
     monkeypatch.setattr(layout_prototypes, "STALL_DEPTH", depth)
     monkeypatch.setattr(layout_prototypes, "STALL_ZONE", depth + layout_prototypes.PARTITION)
-    for build in (layout_prototypes._v1, layout_prototypes._v4):
+    for build in (layout_prototypes._v5,):
         shallow = build()
         config = shallow.map.stalls[0]
         assert any(
@@ -637,7 +581,7 @@ def test_the_door_shuts_with_the_player_at_either_end_of_the_toilet(layout, gend
 
 @pytest.mark.parametrize("gender", ["male", "female"])
 def test_in_a_layout_the_player_has_a_persons_body_turned_the_way_they_face(gender) -> None:
-    manager, scene = _start(LAYOUTS_BY_NAME["V4"])
+    manager, scene = _start(LAYOUTS_BY_NAME["V5"])
     manager.start_game(gender)
     player = manager.player
     across, depth = BODIES[gender]
@@ -655,7 +599,7 @@ def test_in_a_layout_the_player_has_a_persons_body_turned_the_way_they_face(gend
 
 
 def test_the_body_does_not_flip_back_and_forth_near_a_diagonal() -> None:
-    manager, _ = _start(LAYOUTS_BY_NAME["V4"])
+    manager, _ = _start(LAYOUTS_BY_NAME["V5"])
     player = manager.player
     across, depth = BODIES["male"]
     player.yaw_deg = -50.0  # past the diagonal, within the margin
@@ -670,7 +614,7 @@ def test_the_body_does_not_flip_back_and_forth_near_a_diagonal() -> None:
 
 
 def test_the_body_waits_to_turn_where_it_would_hit_a_wall() -> None:
-    layout = LAYOUTS_BY_NAME["V4"]
+    layout = LAYOUTS_BY_NAME["V5"]
     manager, scene = _start(layout)
     player = manager.player
     across, depth = BODIES["male"]
@@ -692,12 +636,12 @@ def test_the_body_waits_to_turn_where_it_would_hit_a_wall() -> None:
 
 
 def test_the_square_body_comes_back_outside_the_layout() -> None:
-    manager, _ = _start(LAYOUTS_BY_NAME["V4"])
+    manager, _ = _start(LAYOUTS_BY_NAME["V5"])
     assert manager.player.rect.size == BODIES["male"]
     manager.return_to_hallway()
     assert manager.player.rect.size == (24, 24)
 
-    plain = SceneManager(MapRenderer())
+    plain = SceneManager()
     plain.start_game("male")
     plain.enter_restroom_directly("mens")
     assert plain.player.rect.size == (24, 24)

@@ -36,7 +36,6 @@ from game_map import GameMap
 from layout_prototypes import BODIES, LAYOUTS_BY_NAME
 from main import parse_args
 from map_data import FLOORS, FP_FIXTURE_HEIGHTS, FP_FIXTURE_RISES, FP_STORE, LEFT_RESTROOM, RectData
-from map_renderer import MapRenderer
 from scenes import FLOOR_START_YAW_DEG, FloorScene, GameState, SceneManager
 from stall_manager import StallManager
 from walk_grid import Obstacles, WalkGrid, find_path, smooth
@@ -688,7 +687,7 @@ def test_every_stall_door_can_be_reached_from_the_desk(plan, gender) -> None:
 
 
 def _game(gender: str = "male") -> SceneManager:
-    manager = SceneManager(MapRenderer(), floor_plan=floor_plan(2))
+    manager = SceneManager(floor_plan=floor_plan(2))
     manager.first_person = True
     manager.urgency_frozen = True
     manager.start_game(gender)
@@ -706,9 +705,6 @@ def test_the_big_map_starts_at_the_desk_facing_the_blackboard(plan, gender, clas
     assert player.yaw_deg == FLOOR_START_YAW_DEG == 0  # M1b.1: the board is to the east
     assert player.body == BODIES[gender]
     assert manager.first_person_controls
-    # The top-down map follows the player: they are in its middle.
-    offset = manager.current_scene.view_offset()
-    assert (player.rect.centerx + offset[0], player.rect.centery + offset[1]) == (640, 360)
 
 
 def test_walking_from_the_desk_into_a_stall_and_using_it_wins(plan, monkeypatch) -> None:

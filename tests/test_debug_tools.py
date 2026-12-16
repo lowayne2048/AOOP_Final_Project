@@ -1,12 +1,11 @@
-"""07T-2a: developer tools (time control, overlay, start options)."""
+"""07T-2a: developer tools (time control, start options; RF-2a: the top-down
+overlay is gone, frontend3d/tests/test_debug3d.py has the 3D tools)."""
 
 import pygame
 import pytest
 
-from debug_tools import FRAME_S, MAX_CATCH_UP, SPEEDS, DebugClock, DebugTools
+from debug_tools import FRAME_S, MAX_CATCH_UP, SPEEDS, DebugClock
 from main import parse_args
-from map_data import HALLWAY_MAP
-from map_renderer import MapRenderer
 from scenes import SceneManager
 
 
@@ -21,7 +20,7 @@ def _keys() -> dict[int, bool]:
 
 
 def _game(seed: int = 3) -> SceneManager:
-    manager = SceneManager(MapRenderer(), npc_traffic=True, rng_seed=seed)
+    manager = SceneManager(npc_traffic=True, rng_seed=seed)
     manager.start_game("male")
     return manager
 
@@ -82,23 +81,6 @@ def test_speed_goes_up_and_down_within_its_steps() -> None:
 # --- Keys -------------------------------------------------------------------
 
 
-def test_number_keys_work_the_tools_and_other_keys_go_to_the_game() -> None:
-    manager = _game()
-    tools = DebugTools()
-
-    assert tools.handle_key(pygame.K_1, manager) and not tools.overlay
-    assert tools.handle_key(pygame.K_2, manager) and tools.clock.paused
-    assert tools.handle_key(pygame.K_3, manager)
-    assert tools.clock.frames(FRAME_S) == 1
-    assert tools.handle_key(pygame.K_5, manager) and tools.clock.speed == 2
-    assert tools.handle_key(pygame.K_4, manager) and tools.clock.speed == 1
-    assert tools.handle_key(pygame.K_6, manager) and manager.urgency_frozen
-    assert tools.handle_key(pygame.K_6, manager) and not manager.urgency_frozen
-    # R1b, R1c: 7 to 9 work the first-person view (tests/test_fp_view.py).
-    for key in (pygame.K_w, pygame.K_e, pygame.K_ESCAPE, pygame.K_0):
-        assert not tools.handle_key(key, manager)
-
-
 def test_frozen_urgency_neither_rises_nor_fails() -> None:
     manager = _game()
     manager.urgency.base_urgency = 99.5
@@ -112,56 +94,6 @@ def test_frozen_urgency_neither_rises_nor_fails() -> None:
 
     assert manager.urgency.base_urgency == 99.5
     assert manager.attempt.active
-
-
-# --- Overlay ----------------------------------------------------------------
-
-
-def _snapshot(manager: SceneManager):
-    return [
-        (trip.npc.npc_id, tuple(trip.npc.position), trip.phase, list(trip.walker.waypoints))
-        for traffic in manager.traffic.values()
-        for trip in traffic.trips
-    ], manager.rng.getstate()
-
-
-@pytest.mark.parametrize("where", ["hallway", "mens"])
-def test_overlay_draws_without_changing_the_game(where) -> None:
-    manager = _game()
-    if where != "hallway":
-        door = next(d for d in HALLWAY_MAP.doors if d.destination == where)
-        manager.enter_restroom(door)
-    for _ in range(60 * 60):
-        manager.urgency.base_urgency = 0
-        manager.update(FRAME_S, _keys())
-    surface = pygame.Surface((1280, 720))
-    manager.render(surface)
-    before_pixels = pygame.image.tobytes(surface, "RGB")
-    before = _snapshot(manager)
-
-    DebugTools(seed=3).draw(surface, manager)
-
-    assert _snapshot(manager) == before
-    assert pygame.image.tobytes(surface, "RGB") != before_pixels
-
-
-def test_overlay_off_draws_nothing() -> None:
-    manager = _game()
-    surface = pygame.Surface((1280, 720))
-    manager.render(surface)
-    before = pygame.image.tobytes(surface, "RGB")
-    tools = DebugTools()
-    tools.overlay = False
-
-    tools.draw(surface, manager)
-
-    assert pygame.image.tobytes(surface, "RGB") == before
-
-
-def test_overlay_draws_on_the_start_screen_too() -> None:
-    manager = SceneManager(MapRenderer(), npc_traffic=True, rng_seed=1)
-    surface = pygame.Surface((1280, 720))
-    DebugTools().draw(surface, manager)
 
 
 # --- Start options ------------------------------------------------------------

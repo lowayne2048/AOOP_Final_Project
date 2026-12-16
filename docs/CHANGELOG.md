@@ -1256,6 +1256,13 @@ Commit：ffcce8a
 - P1-1 門的小問題、P1-2 已解決；P1-3 與「設計如此」三條不再處理（見下方「已處理或不再處理的待辦」）。
 - 規則：RF 系列免做新舊對照（`CLAUDE.md` 流程第 12 點、`docs/AI_PROJECT_RULES.md`）。
 
+### RF-2a 俯視版退役
+
+- 沒加參數的 `main.py` 改開 Panda3D 大地圖，先出現開始畫面選男女（`menu3d` 本來就會畫 `StartScene`；`game3d.new_game(None, seed)`）；便意照舊凍結（使用者決定）。`--map` 跳過開始畫面；`--layout` 只剩 V5。退役前的版本打成 tag `before-rf2`。
+- 刪除 `game.py`（Pygame 視窗）、`camera.py`、`map_renderer.py`、`scenarios.py`（`--scenario`、`--list-scenarios`）、`--list-layouts`；`scenes.py` 拿掉所有 `render()` 與繪圖器（`SceneManager` 不再傳 `MapRenderer`）；`hud.py` 只留按鈕位置與點擊；`debug_tools.py` 只留 `DebugClock`；`layout_prototypes.py` 刪除 V1～V4 與只有它們用的函式、常數。
+- 3D 版沒有隔間的故障、清潔中標示與抽菸、吃東西的線索（只有俯視畫面畫過），記在 README 已知問題。
+- 測試 1423 → 1277：刪除只測俯視畫面、俯視除錯工具、Pygame 視窗、情境檔、V1～V4 的測試（`test_scenarios.py` 整檔 17 個；V1～V4 的參數組合）；共用隔間的 NPC 一定看得到改在 3D 測（`test_sight3d`）；提示文字改由 `key_hint()` 檢查；新增開始畫面進大地圖的測試。`replay` 兩條 digest 不變。
+
 ## 已處理或不再處理的待辦
 
 編號是 `NOTES.md` 待辦的原編號，程式註解與固定情境會引用。V0 是原本的正式廁所，不再開發。
@@ -1271,3 +1278,4 @@ Commit：ffcce8a
 - **P1-3**：（俯視版，不再處理）玩家從廁所回到走廊、或從樓梯到達另一層時，出現位置沒避開 NPC，可能重疊（樓梯到達點在往左車道上）。只有舊版遊戲有過場，大地圖沒有；2026-12-16 使用者決定俯視版退役（RF-2）。
 - （設計決策，不再處理）人形身體與真實速度套用到 V0（要連 NPC 身體、隊伍間距、推門、便意門檻、下課長度一起改並做新舊對照）：V0 隨俯視版退役（RF-2），不需要。
 - （原「設計如此」，2026-12-16 使用者決定移除：前兩條過時，第三條因玩家在隔間裡已看不到外面而不需要）玩家站在 NPC 的目標點時 NPC 只能等並說「借過」；V0 推門發現有人後去排最短的有人隊伍、而不是就地排；玩家進隔間後外面沒人排隊時 NPC 有時不去確認那間。
+- **P2-3**：介面中文化。俯視版退役（RF-2a）後只剩 3D 版，已全部中文。

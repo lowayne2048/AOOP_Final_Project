@@ -8,11 +8,10 @@ import pygame
 
 def run(seed, seconds=200, player=(290, 110)):
     pygame.font.init()
-    from map_renderer import MapRenderer
     from scenes import SceneManager
     from layout_prototypes import LAYOUTS_BY_NAME
     from stall_queue import PLAYER
-    m = SceneManager(MapRenderer(), layout=LAYOUTS_BY_NAME["V5"], npc_traffic=True, rng_seed=seed)
+    m = SceneManager(layout=LAYOUTS_BY_NAME["V5"], npc_traffic=True, rng_seed=seed)
     m.start_game("male")
     if player is not None:
         m.player.position.update(*player)

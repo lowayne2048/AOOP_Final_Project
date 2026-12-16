@@ -6,7 +6,6 @@ import pytest
 from game_session import FailureReason
 from hud import GameOverAction
 from map_data import HALLWAY_MAP, MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP
-from map_renderer import MapRenderer
 from npc import MaleNormalStudent
 from scenes import GameState, RestroomScene, SceneManager
 from stall import Availability, LockState, ResultCode
@@ -38,7 +37,7 @@ def _start_in_restroom(
     *,
     debug_stalls: bool = False,
 ) -> tuple[SceneManager, RestroomScene]:
-    manager = SceneManager(MapRenderer(), debug_stalls=debug_stalls)
+    manager = SceneManager(debug_stalls=debug_stalls)
     manager.start_game(gender)
     door = next(door for door in HALLWAY_MAP.doors if door.destination == restroom_id)
     manager.enter_restroom(door)
@@ -428,14 +427,3 @@ def test_success_panel_buttons(action: GameOverAction, expected_state: GameState
     )
 
     assert manager.state is expected_state
-
-
-def test_success_panel_is_drawn_over_the_restroom() -> None:
-    manager, scene = _start_in_restroom("mens", "male")
-    _win(manager, scene)
-    surface = pygame.Surface((1280, 720))
-
-    manager.render(surface)
-
-    panel = manager.success_panel.PANEL_RECT
-    assert surface.get_at((panel.x + 20, panel.y + 40))[:3] == (34, 56, 44)

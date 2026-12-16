@@ -1,13 +1,14 @@
 """T1-2a: the game in Panda3D: its own simulation (SceneManager), drawn in 3D.
 
     .venv/bin/python -m frontend3d.game3d                 # V5, as main.py --layout V5
+    .venv/bin/python -m frontend3d.game3d --layout ""     # RF-2a: the start screen, as main.py
     .venv/bin/python -m frontend3d.game3d --seed 7 --fixed
     .venv/bin/python -m frontend3d.game3d --map male      # T1-2b: the big map, as main.py --map
     .venv/bin/python -m frontend3d.game3d --report [V5] [--no-shadows] [--no-per-pixel]  # frame times, JSON
 
-Each frame as game.py's: the frame's events to SceneManager.handle_event,
-then turn_view and update with the held keys; render() is never called, the
-3D view reads the state instead (View3D). WASD walk, Shift run, left-drag or
+Each frame as the Pygame window's was (game.py, gone in RF-2a): the frame's
+events to SceneManager.handle_event, then turn_view and update with the held
+keys; the 3D view reads the state (View3D). WASD walk, Shift run, left-drag or
 arrows look, E / L / F at a stall, Esc pause, M the small map; close the
 window to quit. The number keys are the developer tools' (A2c, debug3d):
 main.py --debug. ``--fixed``: every frame 1/60 s (as the debug tools' clock).
@@ -26,7 +27,7 @@ from frontend3d.input3d import InputAdapter
 
 FRAME_S = 1 / 60
 MAX_DT_S = 0.1  # a longer frame (the window dragged) counts as this
-FRAME_RATE = 60  # as game.py's clock.tick(60)
+FRAME_RATE = 60
 SHOTS = Path("frontend3d_shots")
 
 
@@ -51,24 +52,26 @@ def frame_stats(times_ms: list[float]) -> dict[str, float]:
 def new_game(layout: str | None = "V5", seed: int | None = None, big_map: str | None = None):
     """The game as main.py --layout starts it (NPCs on, straight into the
     layout in first person, urgency frozen: --debug and key 6 let it run); with
-    ``big_map`` ("male" or "female"), as main.py --map: at the desk on 2F."""
+    ``big_map`` ("male" or "female"), as main.py --map: at the desk on 2F.
+    RF-2a: with neither, as main.py with no options: the big map, from the
+    start screen (the player picks male or female there)."""
     load_pygame()
     from floor_plan import floor_plan
     from layout_prototypes import LAYOUTS_BY_NAME
     from map_data import HOME_FLOOR
-    from map_renderer import MapRenderer
     from scenes import SceneManager
 
+    on_the_big_map = big_map is not None or not layout
     manager = SceneManager(
-        MapRenderer(),
         npc_traffic=True,
         rng_seed=seed,
-        layout=LAYOUTS_BY_NAME[layout] if big_map is None and layout else None,
-        floor_plan=floor_plan(HOME_FLOOR) if big_map is not None else None,
+        layout=None if on_the_big_map else LAYOUTS_BY_NAME[layout],
+        floor_plan=floor_plan(HOME_FLOOR) if on_the_big_map else None,
     )
     manager.urgency_frozen = True
     manager.first_person = True
-    manager.start_game(big_map or "male")
+    if big_map is not None or not on_the_big_map:
+        manager.start_game(big_map or "male")
     return manager
 
 

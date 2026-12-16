@@ -7,7 +7,6 @@ import pytest
 
 from behavior import EatingBehavior, NormalUseBehavior, SmokingBehavior
 from map_data import HALLWAY_MAP, MENS_RESTROOM_MAP, RESTROOM_MAPS, WOMENS_RESTROOM_MAP
-from map_renderer import MapRenderer
 from npc import MaleDelinquentStudent, MaleLonerStudent, MaleNormalStudent
 from npc_trip import TripPhase
 from restroom_traffic import HALLWAY, RestroomTraffic
@@ -378,7 +377,7 @@ def test_long_run_keeps_npcs_and_stalls_consistent() -> None:
 
 
 def _manager(**kwargs) -> SceneManager:
-    return SceneManager(MapRenderer(), npc_traffic=True, rng_seed=21, **kwargs)
+    return SceneManager(npc_traffic=True, rng_seed=21, **kwargs)
 
 
 def _occupants(manager: SceneManager) -> dict:
@@ -393,7 +392,7 @@ def test_restrooms_start_with_few_people_inside() -> None:
     # 05C: the bell has just rung, so most students are still in class.
     seen = []
     for seed in range(30):
-        manager = SceneManager(MapRenderer(), npc_traffic=True, rng_seed=seed)
+        manager = SceneManager(npc_traffic=True, rng_seed=seed)
         manager.start_game("male")
 
         # 07A-1: every floor's restrooms have their own traffic.
@@ -522,7 +521,7 @@ def test_retry_starts_fresh_traffic() -> None:
 
 
 def test_debug_mode_turns_traffic_off_and_keeps_debug_npcs() -> None:
-    manager = SceneManager(MapRenderer(), debug_stalls=True, npc_traffic=True)
+    manager = SceneManager(debug_stalls=True, npc_traffic=True)
     manager.start_game("male")
     door = next(door for door in HALLWAY_MAP.doors if door.destination == "mens")
     manager.enter_restroom(door)
@@ -538,7 +537,7 @@ def test_debug_mode_turns_traffic_off_and_keeps_debug_npcs() -> None:
 
 
 def test_traffic_is_off_unless_asked_for() -> None:
-    manager = SceneManager(MapRenderer())
+    manager = SceneManager()
     manager.start_game("male")
 
     assert manager.traffic == {}

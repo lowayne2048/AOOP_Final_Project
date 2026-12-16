@@ -1,7 +1,7 @@
 """T1-2a: replay one recorded input in the game's own loop and in the 3D
 front end; every frame's state must be the same (docs/T1_PANDA3D_PLAN.md).
 
-    .venv/bin/python -m frontend3d.replay                       # game.py's way, render() each frame
+    .venv/bin/python -m frontend3d.replay                       # the game's way: pygame events
     .venv/bin/python -m frontend3d.replay --panda [--offscreen]  # input3d + view3d, drawn each frame
     ... --route stairs                                       # T1-2b: the big map's stairs
 
@@ -12,10 +12,10 @@ lock it, try F (locked), use the toilet. T1-2b, ``--route stairs``: the
 big map (as main.py --map male), from 2F's hallway in front of the left
 staircase up to 3F and down to 1F, turning on the landings and running a
 flight.
-The game's way turns it into what pygame would give game.py (its own table
+The game's way turns it into what pygame would give the game (its own table
 of keys, not input3d's): KEYDOWN / KEYUP, MOUSEBUTTONDOWN and MOUSEMOTION,
-held keys; and draws each frame (from above) as game.py does, so a
-render() that changed the game would show here.
+held keys, as the Pygame window gave them (game.py; RF-2a removed it and
+the drawing from above it did each frame).
 """
 
 from __future__ import annotations
@@ -150,15 +150,12 @@ def state(manager) -> tuple:
 
 
 def run_game_loop(route: str = "V5") -> dict:
-    """As game.py's loop would see the input (its own key table)."""
+    """As the Pygame window's loop saw the input (its own key table)."""
     load_pygame()
     import pygame
 
     script = ROUTES[route]["script"]
     manager = start_route(route)
-    from game import SCREEN_SIZE
-
-    surface = pygame.Surface(SCREEN_SIZE)
     keys = {
         "w": pygame.K_w, "a": pygame.K_a, "s": pygame.K_s, "d": pygame.K_d,
         "e": pygame.K_e, "f": pygame.K_f, "l": pygame.K_l, "r": pygame.K_r,
@@ -199,7 +196,6 @@ def run_game_loop(route: str = "V5") -> dict:
         pressed_keys = _Held(held)
         manager.turn_view(FRAME_S, pressed_keys)
         manager.update(FRAME_S, pressed_keys)
-        manager.render(surface)
         trace.add(manager)
     return trace.result()
 

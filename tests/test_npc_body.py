@@ -15,7 +15,6 @@ from collision import Bodies
 from layout_prototypes import BODIES, LAYOUTS, LAYOUTS_BY_NAME
 from npc import FemaleNormalStudent, MaleNormalStudent
 from npc_walker import NPCWalker
-from map_renderer import MapRenderer
 from scenes import SceneManager
 from stall_manager import StallManager
 
@@ -153,7 +152,7 @@ def test_a_square_npc_at_the_toilet_would_keep_the_door_open() -> None:
 
 def test_npcs_in_the_real_game_stay_squares() -> None:
     pygame.font.init()
-    manager = SceneManager(MapRenderer(), npc_traffic=True, rng_seed=1)
+    manager = SceneManager(npc_traffic=True, rng_seed=1)
     manager.start_game("male")
     keys = defaultdict(bool)  # no key held
     for _ in range(600):

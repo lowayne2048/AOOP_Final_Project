@@ -9,7 +9,6 @@ from map_data import (
     MENS_RESTROOM_MAP,
     WOMENS_RESTROOM_MAP,
 )
-from map_renderer import MapRenderer
 from npc import FemaleNormalStudent, MaleDelinquentStudent, MaleNormalStudent
 from player import Player
 from scenes import GameState, RestroomScene, SceneManager
@@ -31,7 +30,7 @@ def _keys() -> dict[int, bool]:
 
 
 def _create_manager(*, debug_stalls: bool = False) -> SceneManager:
-    return SceneManager(MapRenderer(), debug_stalls=debug_stalls)
+    return SceneManager(debug_stalls=debug_stalls)
 
 
 def _enter_restroom(manager: SceneManager, restroom_id: str) -> RestroomScene:
@@ -336,36 +335,23 @@ def player_width() -> int:
         (Availability.CLEANING, DoorState.OPEN),
     ],
 )
-def test_status_markers_are_visible_and_driven_by_stall_model(
+def test_status_is_driven_by_stall_model(
     availability: Availability,
     door_state: DoorState,
 ) -> None:
+    """(RF-2a: the top-down markers are gone; the 3D view shows none yet.)"""
     stall_manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
     stall = stall_manager.get_stall("mens-1")
     stall.set_availability(availability)
     if door_state is DoorState.OPEN:
         stall.pull_door()
         stall.update_door(0.4)
-    game_map = GameMap(MENS_RESTROOM_MAP, stall_manager)
-    renderer = MapRenderer()
-    surface = pygame.Surface((800, 600))
-
-    renderer.draw(surface, game_map)
-
-    door = pygame.Rect(stall.door_rect)
-    text = "OUT OF ORDER" if availability is Availability.OUT_OF_ORDER else "CLEANING"
-    label = renderer.small_font.render(text, True, (255, 255, 255))
-    badge = label.get_rect(center=(door.right + 92, door.centery)).inflate(10, 6)
-    expected_color = (
-        (165, 58, 52)
-        if availability is Availability.OUT_OF_ORDER
-        else (190, 137, 40)
-    )
-    assert surface.get_at((badge.left + 2, badge.top + 2))[:3] == expected_color
+    assert stall.availability is availability
     assert stall.door_state is door_state
 
 
-def test_renderer_draws_behavior_clues_from_occupant() -> None:
+def test_behavior_clues_come_from_the_occupant() -> None:
+    """(RF-2a: the top-down view drew them; the 3D view shows none yet.)"""
     stall_manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
     stall = stall_manager.get_stall("mens-1")
     npc = MaleDelinquentStudent(
@@ -375,13 +361,8 @@ def test_renderer_draws_behavior_clues_from_occupant() -> None:
         behavior_context={"smoking_allowed": True},
     )
     stall_manager.enter_stall(npc, stall)
-    game_map = GameMap(MENS_RESTROOM_MAP, stall_manager)
-    surface = pygame.Surface((800, 600))
 
-    MapRenderer().draw(surface, game_map)
-
-    x, y, _, _ = stall.door_rect
-    assert surface.get_at((x + 14 + 22, y + 10))[:3] == (145, 148, 151)
+    assert stall.occupant is npc
     assert npc.visible_clues == (EventCode.SMOKE,)
 
 

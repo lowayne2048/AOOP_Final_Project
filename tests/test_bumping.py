@@ -6,7 +6,6 @@ import pytest
 
 from game_map import GameMap
 from map_data import HALLWAY_MAP
-from map_renderer import MapRenderer
 from npc import (
     FemaleLonerStudent,
     MaleDelinquentStudent,
@@ -39,7 +38,7 @@ def _keys(**held) -> dict[int, bool]:
 
 
 def _game() -> SceneManager:
-    manager = SceneManager(MapRenderer(), npc_traffic=True, rng_seed=0)
+    manager = SceneManager(npc_traffic=True, rng_seed=0)
     manager.start_game("male")
     return manager
 
@@ -111,7 +110,6 @@ def test_walking_into_an_npc_in_the_hallway_shows_its_line() -> None:
             break
 
     assert manager.hallway_scene.message.text == npc.BUMP_LINE
-    manager.render(pygame.Surface((1280, 720)))
 
 
 def test_walking_into_an_npc_in_a_restroom_shows_its_line() -> None:

@@ -11,7 +11,6 @@ from collision import Bodies
 from game_map import GameMap
 from layout_prototypes import BODIES, LAYOUTS_BY_NAME
 from map_data import HALLWAY_MAPS, HOME_FLOOR, hallway_id
-from map_renderer import MapRenderer
 from npc import MaleNormalStudent
 from npc_walker import NPCWalker
 from queue_space import QueueSpace
@@ -351,7 +350,7 @@ def _shut_at(obstacles, point) -> bool:
 
 
 def test_the_lines_people_stand_in_cost_more_to_walk_through() -> None:
-    manager = SceneManager(MapRenderer(), layout=V5, npc_traffic=True, rng_seed=4)
+    manager = SceneManager(layout=V5, npc_traffic=True, rng_seed=4)
     manager.start_game("male")
     traffic = manager.traffic[ROOM]
     queue = traffic.queues[1]
@@ -413,7 +412,7 @@ def test_by_the_old_measure_it_would_be(monkeypatch) -> None:
 
 
 def test_only_v5s_npcs_walk_this_way() -> None:
-    manager = SceneManager(MapRenderer(), layout=V5, npc_traffic=True, rng_seed=4)
+    manager = SceneManager(layout=V5, npc_traffic=True, rng_seed=4)
     manager.start_game("male")
     keys = defaultdict(bool)
     for _ in range(120):
@@ -429,33 +428,9 @@ def test_only_v5s_npcs_walk_this_way() -> None:
 
 
 def test_v5_works_out_its_grids_before_anyone_needs_one() -> None:
-    manager = SceneManager(MapRenderer(), layout=V5, npc_traffic=True, rng_seed=4)
+    manager = SceneManager(layout=V5, npc_traffic=True, rng_seed=4)
     manager.start_game("male")
     manager.update(FRAME, defaultdict(bool))
     router = manager.traffic[ROOM].router
     assert set(router._grids) == set(BODIES.values())
     assert router.search_times == []
-
-
-def test_the_debug_overlay_draws_the_lines_room_and_a_way_found() -> None:
-    from debug_tools import _FOUND_WAY, _QUEUE_SPACE, DebugTools
-    from map_data import SCREEN_SIZE
-
-    manager = SceneManager(MapRenderer(), layout=V5, npc_traffic=True, rng_seed=3)
-    manager.start_game("male")
-    traffic = manager.traffic[ROOM]
-    queue = traffic.queues[0]
-    while not queue.is_full:
-        queue.join(MaleNormalStudent(f"x{len(queue)}", "X"))
-    trip = traffic.trips[0]
-    trip.npc.place(ROOM, (420, 500))
-    trip.walker.waypoints = [(420, 440), (560, 440)]
-    trip.walker._way_end = (420, 440)
-    surface = pygame.Surface(SCREEN_SIZE)
-    manager.current_scene.render(surface)
-    tools = DebugTools()
-    tools.draw(surface, manager)
-    offset = manager.current_scene.view_offset()
-    (rect,) = traffic.queue_space.rects()
-    assert surface.get_at((rect.left + offset[0], rect.centery + offset[1]))[:3] == _QUEUE_SPACE
-    assert surface.get_at((490 + offset[0], 440 + offset[1]))[:3] == _FOUND_WAY

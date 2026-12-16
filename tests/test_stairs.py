@@ -14,7 +14,6 @@ from floor_plan import FLIGHT, LANDING, ROOF, STAIR_WALL, TREAD, floor_plan
 from game_map import GameMap
 from layout_prototypes import BODIES
 from map_data import FLOORS, FP_EYE_HEIGHT, FP_FIXTURE_HEIGHTS, FP_FLOOR_HEIGHT, FP_RISER, restroom_id
-from map_renderer import MapRenderer
 from scenes import STAIR_PITCH_DEG, FloorScene, GameState, SceneManager
 from stall_manager import StallManager
 from walk_grid import Obstacles, WalkGrid, find_path, smooth
@@ -29,7 +28,7 @@ def initialize_pygame_font() -> None:
 
 
 def _game(gender: str = "male") -> SceneManager:
-    manager = SceneManager(MapRenderer(), floor_plan=floor_plan(2))
+    manager = SceneManager(floor_plan=floor_plan(2))
     manager.first_person = True
     manager.urgency_frozen = True
     manager.start_game(gender)
@@ -218,7 +217,7 @@ def test_under_the_ground_floors_flight_up_is_open_as_far_as_the_store_room() ->
 def test_out_of_the_ground_floors_hallway_as_far_as_the_planter() -> None:
     # M1c-1: no parapet there: over the hallway's edge onto the walkway, to
     # the planter along it; M1c-5: at its ends to the map's edge, nothing
-    # there; the view from above too.
+    # there. (RF-2a: the view from above, which reached that far too, is gone.)
     manager = _game()
     scene = manager.current_scene
     player = manager.player
@@ -237,7 +236,6 @@ def test_out_of_the_ground_floors_hallway_as_far_as_the_planter() -> None:
     assert not blocked(body) and blocked(body.move(0, 1))
     body.midleft = (0, outside)
     assert not blocked(body) and blocked(body.move(-1, 0))
-    assert scene.surface.get_height() >= scene.plan.map.walkable_bounds[3]
 
 
 def test_going_up_a_floor_to_a_restroom_there_and_using_it_wins(monkeypatch) -> None:

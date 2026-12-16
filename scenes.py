@@ -9,7 +9,6 @@ from random import Random
 import pygame
 
 from behavior import EatingBehavior, NormalUseBehavior, SmokingBehavior
-from camera import Camera
 from classmates import classmates
 from classroom_ways import FloorGround, FloorWays
 from collision import Bodies
@@ -30,7 +29,6 @@ from hud import (
     PauseMenu,
     PauseMenuAction,
     SuccessPanel,
-    UrgencyHUD,
 )
 from map_data import (
     FLOORS,
@@ -43,9 +41,6 @@ from map_data import (
     RESTROOM_KINDS,
     RESTROOM_MAPS,
     MapData,
-    PLAYER_SIZE,
-    RESTROOM_VIEW_SIZE,
-    SCREEN_SIZE,
     Door,
     StairEntrance,
     classroom_spawn,
@@ -55,13 +50,10 @@ from map_data import (
     floor_of,
     restroom_kind,
 )
-from map_renderer import MapRenderer
 from npc import NPC, MaleDelinquentStudent, MaleNormalStudent
 from npc_walker import STILL_SPEED
-from restroom_layout import TailJoinLayout
 from restroom_traffic import RestroomTraffic
-from scenarios import Scenario, ScenarioRun
-from tail_join_traffic import PLAYER_SPOT_RADIUS, TailJoinTraffic
+from tail_join_traffic import TailJoinTraffic
 from traffic_settings import traffic_settings
 from player import Player
 from player_sight import sees
@@ -102,7 +94,6 @@ EYE_FOLLOW_S = 0.08
 STAIR_PITCH_DEG = math.degrees(math.atan(0.5 * FP_RISER / TREAD))
 AUTO_PITCH_DEG_S = 45.0
 MANUAL_PITCH_HOLD_S = 1.5
-# R1b: the top-down map in a corner of the first-person view.
 
 
 def _held(pressed_keys: Sequence[bool], key: int) -> bool:
@@ -127,16 +118,13 @@ class SceneManager:
 
     def __init__(
         self,
-        renderer: MapRenderer,
         *,
         debug_stalls: bool = False,
         npc_traffic: bool = False,
         rng_seed: int | None = None,
-        scenario: Scenario | None = None,
         layout: LayoutPrototype | None = None,
         floor_plan: FloorPlan | None = None,
     ) -> None:
-        self.renderer = renderer
         # M1b: a whole floor of the big map to play on instead of the
         # hallway and restrooms (M4: with NPCs of its own); the player
         # starts at their desk.
@@ -149,12 +137,8 @@ class SceneManager:
         self._speeds_outside: tuple[float, float] | None = None
         if layout is not None:
             self.RESTROOM_MAPS = {**RESTROOM_MAPS, layout.room_id: layout.map}
-        # 07T-2b: a scenario to set up at the start of every attempt (it
-        # brings its own NPCs, so the traffic runs).
-        self.scenario = scenario
-        self.scenario_run: ScenarioRun | None = None
-        # Debug scenarios stay fixed, so random NPC traffic is off with them.
-        self.npc_traffic = (npc_traffic or scenario is not None) and not debug_stalls
+        # Debug stalls stay fixed, so random NPC traffic is off with them.
+        self.npc_traffic = npc_traffic and not debug_stalls
         self.rng = Random(rng_seed)
         self.stall_managers: dict[str, StallManager] = {}
         self.traffic: dict[str, RestroomTraffic] = {}
@@ -167,7 +151,6 @@ class SceneManager:
         self.floor_ways: dict[int, FloorWays] = {}
         # M4-2: what is in the way in each floor's hallway and classrooms.
         self._grounds: dict[str, FloorGround] = {}
-        self.hud = UrgencyHUD()
         self.pause_menu = PauseMenu()
         self.game_over_panel = GameOverPanel()
         self.success_panel = SuccessPanel()
@@ -197,8 +180,8 @@ class SceneManager:
         # 07B-3a.2: how long the player has stood where they are (NPCs wait
         # for, rather than go round, someone who just stopped).
         self.player_still_s = 0.0
-        # The player is seen in first person (frontend3d draws it; render()
-        # is the top-down view): moved the way they face (Player.yaw_deg).
+        # The player is seen in first person (frontend3d draws it): moved
+        # the way they face (Player.yaw_deg); False, by the map's directions.
         self.first_person = False
         self.current_scene: StartScene | HallwayScene | RestroomScene = StartScene(self)
 
@@ -311,8 +294,6 @@ class SceneManager:
 
         if self.attempt is not None and dt > 0:
             self.attempt.elapsed_s += dt
-            if self.scenario_run is not None:
-                self.scenario_run.update(self.attempt.elapsed_s)
         self._cool_down_bumps(dt)
         previous_position = self.player.position.copy()
         climbing = isinstance(self.transition, StairTransition)
@@ -339,35 +320,6 @@ class SceneManager:
         self.urgency.update_values(dt, activity, actual_speed)
         if self.urgency.check_failure():
             self.finish_attempt(FailureReason.URGENCY)
-
-    def render(self, surface: pygame.Surface) -> None:
-        self.current_scene.render(surface)
-        if self.transition is not None:
-            self.transition.draw(surface)
-        if self.urgency is not None:
-            self.hud.draw(surface, self.urgency)
-            self.hud.draw_floor(surface, floor_label(self.floor))
-        if self.state is GameState.PAUSED:
-            self.pause_menu.draw(surface)
-        elif self.state is GameState.RESTART_CONFIRM:
-            self.pause_menu.draw(surface)
-            self.pause_menu.draw_give_up_confirmation(surface)
-        elif self.state is GameState.GAME_OVER:
-            if self.character_session is not None and self.failure_reason is not None:
-                self.game_over_panel.draw(
-                    surface,
-                    self.character_session,
-                    self.failure_reason,
-                    self.game_over_remaining,
-                    self.GAME_OVER_DURATION,
-                )
-        elif self.state is GameState.SUCCESS:
-            if self.character_session is not None and self.attempt is not None:
-                self.success_panel.draw(
-                    surface,
-                    self.character_session,
-                    self.attempt,
-                )
 
     @property
     def first_person_controls(self) -> bool:
@@ -447,7 +399,7 @@ class SceneManager:
         self.player = player
         self.floor = HOME_FLOOR
         self.hallway_scenes = {
-            floor: HallwayScene(self, player, self.renderer, floor) for floor in FLOORS
+            floor: HallwayScene(self, player, floor) for floor in FLOORS
         }
         self.hallway_scene = self.hallway_scenes[self.floor]
         self.current_scene = self.hallway_scene
@@ -457,17 +409,11 @@ class SceneManager:
         self._bump_cooldowns = {}
         self.player_still_s = 0.0
         if self.npc_traffic and self.floor_plan is None:
-            self._start_npc_traffic(
-                populate=self.scenario is None or self.scenario.background
-            )
+            self._start_npc_traffic()
         self.failure_reason = None
         self.game_over_remaining = 0.0
         self.mouse_position = (-1, -1)
         self.state = GameState.PLAYING
-        self.scenario_run = None
-        if self.scenario is not None:
-            self.scenario_run = ScenarioRun(self.scenario, self)
-            self.scenario_run.set_up()
         if self.layout is not None:
             self.enter_restroom_directly(self.layout.room_id)
         if self.floor_plan is not None:
@@ -482,7 +428,7 @@ class SceneManager:
         player = self.player
         assert player is not None and player.class_number is not None
         self.floor = plan.floor
-        self.current_scene = FloorScene(self, player, self.renderer, plan)
+        self.current_scene = FloorScene(self, player, plan)
         player.speed, player.run_speed = LAYOUT_WALK_SPEED, LAYOUT_RUN_SPEED
         player.yaw_deg = FLOOR_START_YAW_DEG
         player.pitch_deg = 0.0
@@ -607,12 +553,11 @@ class SceneManager:
         self.player.position.update(entrance.arrival)
         self.floor = entrance.to_floor
         self.hallway_scene = self.hallway_scenes[self.floor]
-        self.hallway_scene.camera.center_on(self.player.rect.centerx)
         self.current_scene = self.hallway_scene
 
     def enter_restroom_directly(self, room_id: str) -> None:
         """Into a restroom on the player's floor at once, as if through its
-        hallway door, with no transition (07T-2b: scenarios)."""
+        hallway door, with no transition (the V5 layout, and tests)."""
         assert self.hallway_scene is not None
         door = next(
             door for door in self.hallway_scene.game_map.data.doors
@@ -646,7 +591,6 @@ class SceneManager:
         self.current_scene = RestroomScene(
             self,
             self.player,
-            self.renderer,
             restroom_map,
             stall_manager,
         )
@@ -688,15 +632,12 @@ class SceneManager:
                 )
 
     def _start_traffic_for(self, restroom_map: MapData, *, populate: bool = True) -> None:
-        """The NPC traffic of one restroom; ``populate`` False (07T-2b, a
-        scenario without background traffic) leaves its stalls empty."""
+        """The NPC traffic of one restroom; ``populate`` False (once for
+        07T-2b's scenarios; tests) leaves its stalls empty."""
         # Drawn first, so a layout prototype leaves the other restrooms'
         # random numbers as they were.
         seed = self.rng.randrange(2**32)
         layout_room = self.is_layout_room(restroom_map.stalls[0].restroom_id)
-        if layout_room and not isinstance(restroom_map.npc_layout, TailJoinLayout):
-            # V1-V4: no NPCs.
-            return
         stall_manager = self._stall_manager_for(restroom_map)
         if layout_room:
             # R1d-3b: V5 runs NPCs of its own (people's bodies, real speeds
@@ -979,14 +920,6 @@ def _no_stall_reserved(stall: Stall) -> bool:
     return False
 
 
-def _ordinal(number: int) -> str:
-    if 10 <= number % 100 <= 20:
-        suffix = "th"
-    else:
-        suffix = {1: "st", 2: "nd", 3: "rd"}.get(number % 10, "th")
-    return f"{number}{suffix}"
-
-
 # Gap between a restroom door and the player arriving back in the hallway,
 # so the door does not send them straight back in.
 HALLWAY_ARRIVAL_GAP = 24
@@ -1026,19 +959,6 @@ class SceneMessage:
             self.text = None
 
 
-def draw_screen_message(
-    surface: pygame.Surface,
-    message: str,
-    bottom: int,
-    font: pygame.font.Font,
-) -> None:
-    label = font.render(message, True, (30, 30, 30))
-    box = label.get_rect(midbottom=(SCREEN_SIZE[0] // 2, bottom)).inflate(24, 12)
-    pygame.draw.rect(surface, (245, 245, 235), box, border_radius=6)
-    pygame.draw.rect(surface, (65, 68, 74), box, 2, border_radius=6)
-    surface.blit(label, label.get_rect(center=box.center))
-
-
 def update_stall_doors(
     game_map: GameMap,
     dt: float,
@@ -1069,9 +989,6 @@ def update_stall_doors(
 class StartScene:
     def __init__(self, manager: SceneManager) -> None:
         self.manager = manager
-        self.title_font = pygame.font.Font(None, 64)
-        self.button_font = pygame.font.Font(None, 38)
-        self.hint_font = pygame.font.Font(None, 26)
         self.selected_gender = "male"
         self.buttons = {
             "male": pygame.Rect(390, 350, 220, 86),
@@ -1102,50 +1019,18 @@ class StartScene:
     def update(self, dt: float, pressed_keys: Sequence[bool]) -> None:
         pass
 
-    def render(self, surface: pygame.Surface) -> None:
-        surface.fill((226, 235, 239))
-        title = self.title_font.render("Toilet Waiting Simulator", True, (38, 51, 62))
-        surface.blit(title, title.get_rect(center=(SCREEN_SIZE[0] // 2, 235)))
-        for gender, button in self.buttons.items():
-            color = (75, 126, 181) if gender == "male" else (181, 91, 132)
-            pygame.draw.rect(surface, color, button, border_radius=10)
-            selected = gender == self.selected_gender
-            border_color = (245, 205, 110) if selected else (40, 48, 57)
-            border_width = 5 if selected else 3
-            pygame.draw.rect(
-                surface,
-                border_color,
-                button,
-                border_width,
-                border_radius=10,
-            )
-            label = "Male Character" if gender == "male" else "Female Character"
-            text = self.button_font.render(label, True, (255, 255, 255))
-            surface.blit(text, text.get_rect(center=button.center))
-        hint = self.hint_font.render(
-            "A/D or Arrow Keys: Select | Enter: Confirm",
-            True,
-            (48, 58, 68),
-        )
-        surface.blit(hint, hint.get_rect(center=(SCREEN_SIZE[0] // 2, 490)))
-
-
 class HallwayScene:
     def __init__(
         self,
         manager: SceneManager,
         player: Player,
-        renderer: MapRenderer,
         floor: int = HOME_FLOOR,
     ) -> None:
         self.manager = manager
         self.player = player
-        self.renderer = renderer
         self.floor = floor
         self.location = hallway_id(floor)
         self.game_map = GameMap(HALLWAY_MAPS[floor])
-        self.camera = Camera(self.game_map.data.walkable_bounds[2], SCREEN_SIZE[0])
-        self.camera.center_on(self.player.rect.centerx)
         # 07C-3: what an NPC said to the player, shown for a moment.
         self.message = SceneMessage()
 
@@ -1171,7 +1056,6 @@ class HallwayScene:
             bumped = [npcs[i] for i in self.player.bumped]
             for line in self.manager.player_bumped(bumped, running=running):
                 self.message.show(line)
-        self.camera.follow(self.player.rect.centerx, dt)
         if self.manager.in_transition:
             return
         door = self.touched_door()
@@ -1194,39 +1078,6 @@ class HallwayScene:
                 return entrance
         return None
 
-    def view_offset(self) -> tuple[int, int]:
-        """Where the hallway's (0, 0) is drawn on the screen."""
-        return (-round(self.camera.x), 0)
-
-    def render(self, surface: pygame.Surface) -> None:
-        self.renderer.draw_hallway(surface, self.game_map, self.camera.x)
-        offset = self.view_offset()[0]
-        for person in self.draw_order():
-            if person is self.player:
-                self._draw_player(surface, offset)
-            else:
-                self.renderer.draw_npc(surface, person.rect.move(offset, 0), person.gender)
-        if self.message.text is not None:
-            draw_screen_message(
-                surface, self.message.text, SCREEN_SIZE[1] - 50, self.renderer.message_font
-            )
-
-    def draw_order(self) -> list:
-        """Everyone in the hallway, farthest first: whoever stands lower on
-        the floor is nearer the viewer and is drawn over the others."""
-        people = [*self.manager.visible_npcs(self.location), self.player]
-        return sorted(people, key=lambda person: person.rect.bottom)
-
-    def _draw_player(self, surface: pygame.Surface, offset: int) -> None:
-        rect = self.player.rect.move(offset, 0)
-        pygame.draw.rect(surface, self.player.color, rect)
-        if self.player.class_number is not None:
-            text = self.renderer.small_font.render(
-                f"Class {self.player.class_number}", True, (25, 30, 35)
-            )
-            surface.blit(text, text.get_rect(midbottom=(rect.centerx, rect.top - 4)))
-
-
 class RestroomScene:
     MESSAGE_DURATION = 2.0
 
@@ -1234,20 +1085,17 @@ class RestroomScene:
         self,
         manager: SceneManager,
         player: Player,
-        renderer: MapRenderer,
         restroom_map: MapData,
         stall_manager: StallManager | None = None,
     ) -> None:
         self.manager = manager
         self.player = player
-        self.renderer = renderer
         self.stall_manager = (
             stall_manager
             if stall_manager is not None
             else StallManager.from_map_data(restroom_map)
         )
         self.game_map = GameMap(restroom_map, self.stall_manager)
-        self.surface = pygame.Surface(RESTROOM_VIEW_SIZE)
         self.interaction_message: str | None = None
         self.message_remaining = 0.0
 
@@ -1334,52 +1182,6 @@ class RestroomScene:
             if self.message_remaining == 0:
                 self.interaction_message = None
 
-    def render(self, surface: pygame.Surface) -> None:
-        self.renderer.draw(self.surface, self.game_map)
-        traffics = self.traffics()
-        for traffic in traffics:
-            # R1d-3c-2d: where the player may line up, on the floor.
-            for spot in traffic.player_spots():
-                self.renderer.draw_player_spot(self.surface, spot, PLAYER_SPOT_RADIUS)
-        npcs = self.manager.visible_npcs(self.stall_manager.restroom_id)
-        own_stall = self.current_stall()
-        if (
-            own_stall is not None
-            and own_stall.occupant is not None
-            and self.is_here(own_stall.occupant)
-            and own_stall.occupant not in npcs
-        ):
-            # Whoever shares the player's stall is always in plain sight.
-            npcs.append(own_stall.occupant)
-        for npc in npcs:
-            self.renderer.draw_npc(self.surface, npc.rect, npc.gender)
-        if not traffics and self.manager.is_layout_room(self.stall_manager.restroom_id):
-            # Prototypes without NPCs: where their lines would stand.
-            self._draw_layout_spots()
-        self.player.draw(self.surface)
-        surface.fill((0, 0, 0))
-        surface.blit(self.surface, self.view_offset())
-
-        hint = self.key_hint()
-        if hint is not None:
-            self._draw_screen_message(surface, hint, SCREEN_SIZE[1] - 14)
-
-        if self.interaction_message is not None:
-            self._draw_screen_message(
-                surface,
-                self.interaction_message,
-                SCREEN_SIZE[1] - 50,
-                font=self.renderer.message_font,
-            )
-
-        place = self.queue_place()
-        if place is not None:
-            self._draw_screen_message(
-                surface,
-                f"In line: {_ordinal(place)}",
-                SCREEN_SIZE[1] - 86,
-            )
-
     def key_hint(self) -> str | None:
         """The keys the player may press here, as shown at the bottom of
         the screen (T1-2a: read by the 3D view too)."""
@@ -1399,27 +1201,12 @@ class RestroomScene:
             return "E: Knock"
         return None
 
-    def _draw_layout_spots(self) -> None:
-        """R1d-1: where the lines of a layout prototype would stand."""
-        assert self.manager.layout is not None
-        for line in self.manager.layout.queue_spots:
-            for spot in line:
-                pygame.draw.circle(self.surface, (90, 120, 150), spot, PLAYER_SIZE // 2, 1)
-
     def fp_camera(self) -> FirstPersonCamera:
         """The first-person view from the player's eyes (R1b)."""
         return FirstPersonCamera(
             self.player.rect.center,
             self.player.yaw_deg,
             pitch_deg=self.player.pitch_deg,
-        )
-
-    @staticmethod
-    def view_offset() -> tuple[int, int]:
-        """Where the restroom's (0, 0) is drawn on the screen (centred)."""
-        return (
-            (SCREEN_SIZE[0] - RESTROOM_VIEW_SIZE[0]) // 2,
-            (SCREEN_SIZE[1] - RESTROOM_VIEW_SIZE[1]) // 2,
         )
 
     def _report_door_contacts(self) -> None:
@@ -1497,26 +1284,12 @@ class RestroomScene:
         self.interaction_message = message
         self.message_remaining = self.MESSAGE_DURATION
 
-    def _draw_screen_message(
-        self,
-        surface: pygame.Surface,
-        message: str,
-        bottom: int,
-        *,
-        font: pygame.font.Font | None = None,
-    ) -> None:
-        draw_screen_message(
-            surface, message, bottom, self.renderer.font if font is None else font
-        )
-
-
 class FloorScene(RestroomScene):
     """M1b: a whole floor of the big map (floor_plan) in one scene: the
     classrooms, the hallway, both restrooms and the stairwells, walked in
     first person with no scene change. Stalls work as in a restroom (both
-    restrooms' at once: one stall manager for the floor). ``render`` is the
-    map from above, following the player (frontend3d draws what they see).
-    M4-1: every floor's restrooms have NPCs (floor_traffic).
+    restrooms' at once: one stall manager for the floor). frontend3d draws
+    what the player sees. M4-1: every floor's restrooms have NPCs (floor_traffic).
 
     M2a: every floor, one at a time: the stairs are walked (map_data.Step),
     the player as high as the step they stand on (``elevation``, px over
@@ -1529,11 +1302,10 @@ class FloorScene(RestroomScene):
         self,
         manager: SceneManager,
         player: Player,
-        renderer: MapRenderer,
         plan: FloorPlan,
     ) -> None:
         stalls = StallManager(plan.location_id, plan.map.stalls, any_restroom=True)
-        super().__init__(manager, player, renderer, plan.map, stalls)
+        super().__init__(manager, player, plan.map, stalls)
         self.plans = {
             floor: plan if floor == plan.floor else floor_plan(floor) for floor in MAP_FLOORS
         }
@@ -1547,11 +1319,6 @@ class FloorScene(RestroomScene):
         self.eye_elevation = 0.0
         self._auto_pitch = False
         self._pitch_hold_s = 0.0
-        _, _, width, height = plan.map.walkable_bounds
-        # (M1c-1: the ground floor's reaches farther, out to its planters.)
-        sky = max((rect[1] + rect[3] for other in self.plans.values() for rect in other.map.sky), default=height)
-        # The whole floor, drawn only where it is seen (_view).
-        self.surface = pygame.Surface((width, max(height, sky)))
 
     @property
     def floor(self) -> int:
@@ -1658,18 +1425,3 @@ class FloorScene(RestroomScene):
         player.pitch_deg += max(-step, min(step, difference))
         if uphill is None and player.pitch_deg == 0.0:
             self._auto_pitch = False
-
-    def _view(self, size: tuple[int, int]) -> pygame.Rect:
-        rect = pygame.Rect((0, 0), size)
-        rect.center = self.player.rect.center
-        return rect
-
-    def view_offset(self) -> tuple[int, int]:  # type: ignore[override]
-        """Where the floor's (0, 0) is drawn on the screen: the player in
-        the middle."""
-        view = self._view(SCREEN_SIZE)
-        return (-view.x, -view.y)
-
-    def render(self, surface: pygame.Surface) -> None:
-        self.surface.set_clip(self._view(SCREEN_SIZE))
-        super().render(surface)
