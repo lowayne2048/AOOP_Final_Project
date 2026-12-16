@@ -13,7 +13,8 @@ from restroom_traffic import RestroomTraffic
 from traffic_settings import TrafficSettings, traffic_settings
 from game_map import GameMap
 from game_session import FailureReason
-from scenes import FloorScene, GameState, RestroomScene, SceneManager, update_stall_doors
+from game_map import update_stall_doors
+from scenes import FloorScene, GameState, RestroomScene, SceneManager
 from tests.big_map import go_into, npc_restroom, restroom_traffic
 from stall import Availability, DoorState, LockState
 from stall_manager import StallManager
@@ -379,7 +380,7 @@ def _manager(**kwargs) -> SceneManager:
 def _occupants(manager: SceneManager) -> dict:
     return {
         stall.stall_id: stall.occupant
-        for stall_manager in manager.stall_managers.values()
+        for stall_manager in manager.school.stall_managers.values()
         for stall in stall_manager.stalls.values()
     }
 
@@ -392,8 +393,8 @@ def test_restrooms_start_with_few_people_inside() -> None:
         manager.start_game("male")
 
         # 07A-1: every floor's restrooms have their own traffic.
-        assert set(manager.traffic) == set(RESTROOM_MAPS)
-        for room_id, traffic in manager.traffic.items():
+        assert set(manager.school.traffic) == set(RESTROOM_MAPS)
+        for room_id, traffic in manager.school.traffic.items():
             stalls = traffic.stall_manager.stalls  # (RF-2b: the big map's, the room's own)
             inside = sum(stall.occupant is not None for stall in stalls.values())
             # 07A-2: each floor starts with its own share taken (1F is the
@@ -450,7 +451,7 @@ def test_npc_never_takes_the_stall_the_player_waits_at() -> None:
     # go first), so take a stall that is empty and stand at its door.
     mens = [stall for stall in scene.stall_manager.stalls.values() if stall.restroom_id == "mens"]
     waiting_at = next(stall for stall in mens if stall.occupant is None)
-    assert len(manager.traffic["mens"].queue_for(waiting_at)) == 0
+    assert len(manager.school.traffic["mens"].queue_for(waiting_at)) == 0
     player.position.update(
         waiting_at.interaction_point[0] - player.width // 2,
         waiting_at.interaction_point[1] - player.height // 2,
@@ -474,7 +475,7 @@ def test_off_screen_doors_close_after_an_npc_leaves() -> None:
     def left_open() -> list[str]:
         return [
             stall.stall_id
-            for stall_manager in manager.stall_managers.values()
+            for stall_manager in manager.school.stall_managers.values()
             for stall in stall_manager.stalls.values()
             if not stall.door.is_fully_closed and stall.occupant is None
         ]
@@ -492,7 +493,7 @@ def test_off_screen_doors_close_after_an_npc_leaves() -> None:
 
     def step(dt: float) -> None:
         manager.update(dt, _keys())
-        for stall_manager in manager.stall_managers.values():
+        for stall_manager in manager.school.stall_managers.values():
             for stall in stall_manager.stalls.values():
                 if stall.occupant is not None:
                     reused.add(stall.stall_id)
@@ -500,7 +501,7 @@ def test_off_screen_doors_close_after_an_npc_leaves() -> None:
     _run(step, 3)
     still_open = [
         stall.stall_id
-        for stall_manager in manager.stall_managers.values()
+        for stall_manager in manager.school.stall_managers.values()
         for stall in stall_manager.stalls.values()
         if not stall.door.is_fully_closed
         and stall.stall_id in open_for_long
@@ -512,17 +513,17 @@ def test_off_screen_doors_close_after_an_npc_leaves() -> None:
 def test_retry_starts_fresh_traffic() -> None:
     manager = _manager()
     manager.start_game("male")
-    old = dict(manager.traffic)
+    old = dict(manager.school.traffic)
 
     manager.finish_attempt(FailureReason.GIVE_UP)
     manager.retry_current_character()
 
-    assert set(manager.traffic) == set(RESTROOM_MAPS)
-    assert all(manager.traffic[key] is not old[key] for key in old)
+    assert set(manager.school.traffic) == set(RESTROOM_MAPS)
+    assert all(manager.school.traffic[key] is not old[key] for key in old)
 
 
 def test_traffic_is_off_unless_asked_for() -> None:
     manager = SceneManager()
     manager.start_game("male")
 
-    assert manager.traffic == {}
+    assert manager.school.traffic == {}

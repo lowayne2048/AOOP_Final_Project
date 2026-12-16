@@ -152,7 +152,7 @@ def test_the_circles_glow_where_the_game_says_the_player_may_line_up() -> None:
     frontend = _frontend()
     view = frontend.view
     scene = frontend.manager.current_scene
-    traffic = frontend.manager.traffic["mens"]  # 2F's men's, where the player is
+    traffic = frontend.manager.school.traffic["mens"]  # 2F's men's, where the player is
 
     def shown():
         return [node for node in view.spots if not node.isHidden()]
@@ -272,7 +272,7 @@ def test_in_the_game_they_turn_round_sit_down_and_get_up_where_the_game_has_them
     frontend = Frontend(new_game(7, "male"), NodePath("render"), NodePath("camera"))
     manager, view = frontend.manager, frontend.view
     monkeypatch.setattr(view, "shown_npcs", view.npcs_about)
-    traffic, trip = manager.traffic[kind], None
+    traffic, trip = manager.school.traffic[kind], None
     for _ in range(60 * 60):
         frontend.step(1 / 60)
         trip = next((trip for trip in traffic.trips if trip.phase is TripPhase.ENTERING), None)

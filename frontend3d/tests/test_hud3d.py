@@ -149,7 +149,7 @@ def test_the_small_map_gives_no_one_and_no_open_door_away() -> None:
     standing = [MaleNormalStudent(f"standing-{index}", f"standing-{index}") for index in range(3)]
     for index, npc in enumerate(standing):
         npc.place(manager.player_location(), (400, 250 + 50 * index))
-    manager.visible_npcs = lambda location: list(standing)
+    manager.school.visible_npcs = lambda location: list(standing)
     for stall in manager.current_scene.stall_manager.stalls.values():
         stall.door.snap_open()
     assert drawn() == before

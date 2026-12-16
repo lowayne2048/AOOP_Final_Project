@@ -67,10 +67,10 @@ def people_of(manager) -> list[Person]:
     """Every NPC where the player is, in sight or not."""
     location, player = manager.player_location(), manager.player
     people = []
-    for traffic in manager.traffic.values() if location is not None else ():
+    for traffic in manager.school.traffic.values() if location is not None else ():
         for trip in traffic.trips:
             npc, walker = trip.npc, trip.walker
-            if manager.space_of(npc.location) != location:
+            if manager.school.space_of(npc.location) != location:
                 continue
             number = npc.npc_id.rsplit("-", 1)[-1]
             label, blocker, place = f"{number} {PHASES[trip.phase]}", walker.blocked_by, None
@@ -118,9 +118,9 @@ class DebugTools3D:
     def panel_lines(self, manager, drawing: list[str]) -> list[str]:
         """The panel, ``drawing`` (how it is being drawn) over the keys."""
         location, player = manager.player_location(), manager.player
-        here = [npc for npc in manager.all_npcs() if npc.location == location] if location is not None else []
+        here = [npc for npc in manager.school.all_npcs() if npc.location == location] if location is not None else []
         overlaps = sum(a.rect.colliderect(b.rect) for a, b in itertools.combinations(here, 2))
-        passes = sum(traffic.pass_throughs for traffic in manager.traffic.values())
+        passes = sum(traffic.pass_throughs for traffic in manager.school.traffic.values())
         elapsed = manager.attempt.elapsed_s if manager.attempt is not None else 0.0
         lines = [
             f"時間 {elapsed:.1f} 秒　{self.clock.speed} 倍速" + ("　暫停中" if self.clock.paused else ""),
@@ -258,7 +258,7 @@ class DebugView(Layer):
         def box(segs, color, x, y, width, height) -> None:
             line(segs, color, ((x, y), (x + width, y), (x + width, y + height), (x, y + height), (x, y)))
 
-        for traffic in manager.traffic_at(manager.player_location()):
+        for traffic in manager.school.traffic_at(manager.player_location()):
             if getattr(traffic.ways, "polylines", None) is None:
                 continue
             for points in traffic.ways.polylines():

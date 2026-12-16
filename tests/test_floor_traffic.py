@@ -57,8 +57,8 @@ def _stand(manager: SceneManager, point) -> None:
 
 def test_every_restroom_of_every_floor_has_its_own_npcs_and_no_others_run() -> None:
     manager = _game()
-    assert len(ROOMS) == 6 and set(manager.traffic) == set(ROOMS)
-    for room_id, traffic in manager.traffic.items():
+    assert len(ROOMS) == 6 and set(manager.school.traffic) == set(ROOMS)
+    for room_id, traffic in manager.school.traffic.items():
         assert isinstance(traffic.outside, FloorJourney) and traffic.restroom_id == room_id
         women = room_id.startswith("womens")
         assert len(traffic.queues) == (5 if women else 3)
@@ -68,7 +68,7 @@ def test_every_restroom_of_every_floor_has_its_own_npcs_and_no_others_run() -> N
     # player meets.
     stalls = manager.current_scene.stall_manager.stalls
     for room_id in ("mens", "womens"):
-        for stall_id, stall in manager.traffic[room_id].stall_manager.stalls.items():
+        for stall_id, stall in manager.school.traffic[room_id].stall_manager.stalls.items():
             assert stalls[stall_id] is stall
 
 
@@ -76,7 +76,7 @@ def test_without_traffic_the_big_map_stays_empty() -> None:
     pygame.init()
     manager = SceneManager(rng_seed=7, floor_plan=floor_plan(HOME_FLOOR))
     manager.start_game("male")
-    assert manager.traffic == {} and manager.all_npcs() == []
+    assert manager.school.traffic == {} and manager.school.all_npcs() == []
 
 
 @pytest.mark.parametrize("room_id", ROOMS)
@@ -84,8 +84,8 @@ def test_every_way_can_be_walked_by_a_persons_body(room_id: str) -> None:
     """In to each door and each place in each line (up the line, or up
     beside it to cut in) and out from each door: clear of everything."""
     manager = _game()
-    traffic = manager.traffic[room_id]
-    bodies = Bodies((), maps=manager._restroom_game_maps)
+    traffic = manager.school.traffic[room_id]
+    bodies = Bodies((), maps=manager.school._restroom_game_maps)
     ways = traffic.ways
 
     def at(point):
@@ -121,7 +121,7 @@ def test_the_way_out_ends_clear_of_the_wall_whichever_way_a_body_lies(room_id: s
     """Coming to it on a slant (round someone), a body lies along y there:
     the doorway is part of the restroom."""
     manager = _game()
-    traffic = manager.traffic[room_id]
+    traffic = manager.school.traffic[room_id]
     npc = traffic.new_trip().npc
     for across in (True, False):
         size = npc.body_size_facing((1, 0) if across else (0, 1))
@@ -165,8 +165,8 @@ def test_a_break_on_the_big_map(seed: int) -> None:
     seen: dict[str, set] = defaultdict(set)
     for _ in range(round(140 / FRAME)):
         manager.update(FRAME, keys)
-        for room_id, traffic in manager.traffic.items():
-            floor_space = manager.space_of(room_id)
+        for room_id, traffic in manager.school.traffic.items():
+            floor_space = manager.school.space_of(room_id)
             now = set(traffic.npcs)
             gone[room_id] += len(seen[room_id] - now)
             seen[room_id] = now
@@ -174,7 +174,7 @@ def test_a_break_on_the_big_map(seed: int) -> None:
                 npc, walker = trip.npc, trip.walker
                 phases[room_id].add(trip.phase)
                 if trip not in traffic.outside._visitors and trip not in traffic.outside._climbing:  # M5-1
-                    assert manager.space_of(npc.location) == floor_space
+                    assert manager.school.space_of(npc.location) == floor_space
                 here = _here(trip)
                 if npc in last:
                     assert math.dist(here, last[npc]) < 4, npc.npc_id
@@ -214,16 +214,16 @@ def test_in_the_hallway_and_in_the_restroom_are_in_each_others_way() -> None:
 def test_the_player_meets_everyone_on_their_floor_and_nobody_elses() -> None:
     manager = _game()
     floor = manager.current_scene.stall_manager.restroom_id
-    here = {npc for room in ("mens", "womens") for npc in manager.traffic[room].npcs}
-    assert here and set(manager.npcs_at(floor)) == here
+    here = {npc for room in ("mens", "womens") for npc in manager.school.traffic[room].npcs}
+    assert here and set(manager.school.npcs_at(floor)) == here
     assert {trip.restroom_id for trip in manager.current_scene.traffics()} == {"mens", "womens"}
     bodies = manager.bodies()
     assert set(bodies.npcs_at("mens")) == here == set(bodies.npcs_at("womens"))
     assert bodies.player_rect_at("womens") == manager.player.rect
     assert bodies.player_rect_at("mens-3F") is None
     manager.current_scene._change_floor(1)
-    upstairs = {npc for room in ("mens-3F", "womens-3F") for npc in manager.traffic[room].npcs}
-    assert set(manager.npcs_at(manager.player_location())) == upstairs
+    upstairs = {npc for room in ("mens-3F", "womens-3F") for npc in manager.school.traffic[room].npcs}
+    assert set(manager.school.npcs_at(manager.player_location())) == upstairs
 
 
 # --- The player in line ---------------------------------------------------------------------
@@ -234,10 +234,10 @@ def test_the_player_lines_up_in_either_restroom(room_id: str) -> None:
     """Into the circle of a line, and they are next: no NPC takes that
     stall; out of it into another line, and that stall is free again."""
     manager = _game()
-    for traffic in manager.traffic.values():
+    for traffic in manager.school.traffic.values():
         traffic.stop_arrivals()
     scene = manager.current_scene
-    traffic = manager.traffic[room_id]
+    traffic = manager.school.traffic[room_id]
     trips = {trip.stall for trip in traffic.trips}
     free = [queue for queue in traffic.queues if queue.stall not in trips]
     first, second = free[0], free[-1]

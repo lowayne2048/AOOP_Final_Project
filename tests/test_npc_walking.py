@@ -8,7 +8,8 @@ import pytest
 from game_map import GameMap
 from npc_trip import TripPhase
 from traffic_settings import TrafficSettings
-from scenes import GameState, RestroomScene, SceneManager, update_stall_doors
+from game_map import update_stall_doors
+from scenes import GameState, RestroomScene, SceneManager
 from tests.big_map import go_into, npc_restroom, restroom_traffic
 from stall import Availability, DoorState, LockState
 from map_data import HOME_FLOOR as _HOME_FLOOR, hallway_id as _hallway_id
@@ -376,7 +377,7 @@ def _play(manager: SceneManager, seconds: float) -> None:
 
 def _in_the_hallway(manager: SceneManager) -> list:
     """(RF-2b: the big map's floor is one place; its hallway is a part.)"""
-    return [npc for npc in manager.visible_npcs(manager.player_location()) if npc.location == HALLWAY]
+    return [npc for npc in manager.school.visible_npcs(manager.player_location()) if npc.location == HALLWAY]
 
 
 def test_npcs_show_up_in_the_hallway_and_the_restroom() -> None:
@@ -388,7 +389,7 @@ def test_npcs_show_up_in_the_hallway_and_the_restroom() -> None:
     go_into(manager, "mens")
     _play(manager, 60)
     assert isinstance(manager.current_scene, RestroomScene)
-    assert any(npc.location == "mens" for npc in manager.visible_npcs(manager.player_location()))
+    assert any(npc.location == "mens" for npc in manager.school.visible_npcs(manager.player_location()))
 
 
 def test_npcs_walk_while_the_player_is_in_the_other_place() -> None:
@@ -407,7 +408,7 @@ def test_pause_freezes_walking_npcs() -> None:
     _play(manager, 20)
     walkers = {
         trip.npc: trip.npc.position.copy()
-        for traffic in manager.traffic.values()
+        for traffic in manager.school.traffic.values()
         for trip in traffic.trips
     }
     manager.state = GameState.PAUSED
@@ -422,7 +423,7 @@ def test_restroom_on_screen_doors_treat_npcs_as_obstacles() -> None:
     manager = _game(seed=4)
     go_into(manager, "mens")
     scene = manager.current_scene
-    traffic = manager.traffic["mens"]
+    traffic = manager.school.traffic["mens"]
 
     # (RF-2b-1: two minutes of the whole building, eleven NPCs through the
     # doors.)

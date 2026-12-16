@@ -208,7 +208,7 @@ def test_hallway_and_restroom_npcs_block_the_player() -> None:
     manager.start_game("male")
     go_into(manager, "mens")
     stand_at(manager, (1000, 553))  # out in the hallway
-    traffic = manager.traffic["mens"]
+    traffic = manager.school.traffic["mens"]
     trip = traffic._set_off()
     trip.waypoints = []
     trip.npc.place(hallway_id(HOME_FLOOR), (manager.player.rect.centerx + 40, manager.player.rect.centery))
@@ -501,7 +501,7 @@ def test_busy_hallway_has_nobody_on_top_of_anyone() -> None:
     for frame in range(90 * 60):
         manager.urgency.base_urgency = 0
         manager.update(1 / 60, _keys())
-        hallway = [npc for npc in manager.all_npcs() if npc.location == HALLWAY]
+        hallway = [npc for npc in manager.school.all_npcs() if npc.location == HALLWAY]
         assert _overlapping(hallway) == [], frame
         assert not any(npc.rect.colliderect(manager.player.rect) for npc in hallway)
 

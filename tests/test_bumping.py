@@ -57,7 +57,7 @@ def _in_the_hallway() -> SceneManager:
 
 def _npc_beside_player(manager: SceneManager, location: str, dx: int = -30):
     """An NPC from the traffic, put just left of the player."""
-    trip = next(trip for traffic in manager.traffic.values() for trip in traffic.trips)
+    trip = next(trip for traffic in manager.school.traffic.values() for trip in traffic.trips)
     # No route left: it stands where it is put.
     trip.waypoints = []
     player = manager.player
@@ -112,7 +112,7 @@ def test_each_npc_has_its_own_cooldown() -> None:
 
 def test_walking_into_an_npc_in_the_hallway_shows_its_line() -> None:
     manager = _in_the_hallway()
-    while not any(traffic.trips for traffic in manager.traffic.values()):
+    while not any(traffic.trips for traffic in manager.school.traffic.values()):
         manager.update(1 / 60, _keys())
     npc = _npc_beside_player(manager, hallway_id(HOME_FLOOR))
     scene = manager.current_scene
@@ -134,7 +134,7 @@ def test_walking_into_an_npc_in_a_restroom_shows_its_line() -> None:
     npc = MaleDelinquentStudent("bumped", "Bumped")
     npc.place("mens", (manager.player.rect.centerx - 30, manager.player.rect.centery))
     here = scene.stall_manager.restroom_id  # (the floor)
-    manager.npcs_at = lambda location: [npc] if location == here else []
+    manager.school.npcs_at = lambda location: [npc] if location == here else []
 
     for _ in range(10):
         scene.update(1 / 60, _keys(a=True))
@@ -207,7 +207,7 @@ def test_player_reels_for_a_moment_after_a_bump() -> None:
 ))
 def test_running_into_an_npc_in_the_hallway_costs_more() -> None:
     manager = _in_the_hallway()
-    while not any(traffic.trips for traffic in manager.traffic.values()):
+    while not any(traffic.trips for traffic in manager.school.traffic.values()):
         manager.update(1 / 60, _keys())
     _npc_beside_player(manager, hallway_id(HOME_FLOOR), dx=-40)
     manager.urgency.temporary_urgency = 0

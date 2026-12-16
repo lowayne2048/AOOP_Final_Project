@@ -1,4 +1,4 @@
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
 import pygame
 
@@ -140,3 +140,30 @@ class GameMap:
             0,
         )
         return any(zone.colliderect(rect) for rect in nearby_rects)
+
+
+def update_stall_doors(
+    game_map: GameMap,
+    dt: float,
+    npc_context: tuple[list[pygame.Rect], set[Stall]],
+    extra_rects: Sequence[pygame.Rect] = (),
+) -> None:
+    """Advance every stall door of a restroom.
+
+    Everyone present (the player, if given, and NPCs) is an obstacle a
+    closing door stops short of. An NPC in a doorway, or walking out through
+    its door, keeps that door open: NPCs do not push doors aside, so it must
+    not swing shut in front of them. The player does not hold doors (05D):
+    a door closes until it touches them, and they push it open again by
+    walking into it.
+    """
+    if game_map.stall_manager is None:
+        return
+    npc_rects, held = npc_context
+    rects = (*extra_rects, *npc_rects)
+    for stall in game_map.stall_manager.stalls.values():
+        hold_open = stall in held or game_map.should_hold_stall_door_open(
+            stall,
+            npc_rects,
+        )
+        stall.update_door(dt, hold_open=hold_open, obstacles=rects)

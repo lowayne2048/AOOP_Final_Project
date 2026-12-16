@@ -235,7 +235,7 @@ def tour_topdown(manager, shot):
         for _ in range(3 * 40):
             if max(abs(goal[0] - player.rect.centerx), abs(goal[1] - player.rect.centery)) <= 12:
                 return
-            people = [npc.rect for npc in manager.npcs_at(scene.stall_manager.restroom_id)]
+            people = [npc.rect for npc in manager.school.npcs_at(scene.stall_manager.restroom_id)]
             try:
                 points = path(scene.game_map, player.rect.center, goal, people)
             except NoWay:

@@ -224,7 +224,7 @@ def test_game_fills_each_restroom_with_its_own_gender() -> None:
     for restroom_id, gender in (("mens", Gender.MALE), ("womens", Gender.FEMALE)):
         occupants = [
             stall.occupant
-            for stall in manager.traffic[restroom_id].stall_manager.stalls.values()  # (RF-2b: 2F's)
+            for stall in manager.school.traffic[restroom_id].stall_manager.stalls.values()  # (RF-2b: 2F's)
             if stall.occupant is not None
         ]
         assert occupants

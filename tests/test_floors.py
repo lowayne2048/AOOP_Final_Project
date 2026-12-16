@@ -35,7 +35,8 @@ from traffic_settings import (
     traffic_settings,
 )
 from floor_plan import floor_location
-from scenes import FloorScene, SceneManager, update_stall_doors
+from game_map import update_stall_doors
+from scenes import FloorScene, SceneManager
 from tests.big_map import npc_restroom, restroom_traffic
 
 

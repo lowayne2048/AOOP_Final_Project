@@ -198,7 +198,7 @@ def _in_plain_sight(manager) -> dict:
     # (M5-1: from any restroom's traffic, on any floor's hallway.)
     return {
         npc: floor
-        for room_id, traffic in manager.traffic.items()
+        for room_id, traffic in manager.school.traffic.items()
         for place, floor in ((room_id, floor_of(room_id)), *((hallway_id(floor), floor) for floor in (1, 2, 3)))
         for npc in traffic.visible_npcs(place)
     }
@@ -214,8 +214,8 @@ def test_everyone_of_every_floor_may_be_seen_in_the_restrooms_too() -> None:
         view.sync(1 / 60)
         everyone = _in_plain_sight(manager)
         assert view.npcs_about(manager.current_scene) == everyone
-        rooms |= {npc.location for npc in everyone if npc.location in manager.traffic}
-    assert rooms == set(manager.traffic)  # (there was someone in each of the six)
+        rooms |= {npc.location for npc in everyone if npc.location in manager.school.traffic}
+    assert rooms == set(manager.school.traffic)  # (there was someone in each of the six)
 
 
 @pytest.mark.parametrize("floor", [1, 2, 3])
@@ -228,7 +228,7 @@ def test_the_player_in_a_restroom_sees_the_people_in_it(floor) -> None:
         scene._change_floor(floor - scene.floor)
         scene.elevation = scene.eye_elevation = 0.0
     for room in scene.plan.npc_restrooms:
-        traffic = manager.traffic[room.room_id]
+        traffic = manager.school.traffic[room.room_id]
         entry = traffic._ways.entry
         for _ in range(60 * 60):
             people = [npc for npc in traffic.visible_npcs(room.room_id) if math.dist(npc.position, entry) > 60]

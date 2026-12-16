@@ -168,8 +168,8 @@ def test_every_phase_has_its_chinese() -> None:
 def test_everyone_here_is_listed_with_what_blocks_them() -> None:
     frontend, _ = _crowded()
     manager = frontend.manager
-    trips = {trip.npc: trip for traffic in manager.traffic.values() for trip in traffic.trips}
-    here = [npc for npc in trips if manager.space_of(npc.location) == manager.player_location()]  # the floor
+    trips = {trip.npc: trip for traffic in manager.school.traffic.values() for trip in traffic.trips}
+    here = [npc for npc in trips if manager.school.space_of(npc.location) == manager.player_location()]  # the floor
     people = people_of(manager)
     assert [person.npc for person in people] == here
     assert all(PHASES[trips[p.npc].phase] in p.label and p.label.startswith(p.number + " ") for p in people)
@@ -242,7 +242,7 @@ def test_the_overlay_changes_nothing_in_the_game_and_works_on_the_big_map() -> N
     big = _frontend("male")
     _show(big, tools, *parts)
     # M4-1: the people of both restrooms of the floor (and of no other).
-    here = {npc for room in ("mens", "womens") for npc in big.manager.traffic[room].npcs}
+    here = {npc for room in ("mens", "womens") for npc in big.manager.school.traffic[room].npcs}
     assert here and {person.npc for person in people_of(big.manager)} == here
     assert len(_texts(parts[0].on_map)) == len(here)
     big.manager.change_character()  # no one is being played

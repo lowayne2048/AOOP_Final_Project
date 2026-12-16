@@ -29,7 +29,7 @@ BODIES = {"male": (0.50, 0.26), "female": (0.40, 0.28)}
 def _frontend():
     frontend = Frontend(new_game(7, "male"), NodePath("render"), NodePath("camera"))
     frontend.view.sight = lambda scene: lambda point, floor, up=0.0: True
-    for traffic in frontend.manager.traffic.values():
+    for traffic in frontend.manager.school.traffic.values():
         traffic.stop_arrivals()
     return frontend
 
@@ -57,7 +57,7 @@ def test_the_hands_are_on_the_desk_not_in_it_and_the_knees_under_it(gender) -> N
 
 def test_the_whole_class_sits_at_its_desks_in_two_pieces_each() -> None:
     frontend = _frontend()
-    ways, desks = frontend.manager.floor_ways[HOME_FLOOR], frontend.view.desks
+    ways, desks = frontend.manager.school.floor_ways[HOME_FLOOR], frontend.view.desks
     assert set(desks.sitters) == set(ways.seated.values())
     frontend.step(DT)
     chats = {}
@@ -80,7 +80,7 @@ def test_the_whole_class_sits_at_its_desks_in_two_pieces_each() -> None:
 def test_up_and_down_without_a_jump_as_the_same_one() -> None:
     frontend = _frontend()
     manager, view = frontend.manager, frontend.view
-    ways, traffic = manager.floor_ways[HOME_FLOOR], manager.traffic["mens"]
+    ways, traffic = manager.school.floor_ways[HOME_FLOOR], manager.school.traffic["mens"]
     traffic._bodies = manager.bodies()
     trip = _set_off(traffic, ways)
     seat, npc = traffic.outside.seat_of(trip), trip.npc
@@ -120,11 +120,11 @@ def test_up_and_down_without_a_jump_as_the_same_one() -> None:
 def test_whoever_is_gone_from_another_class_and_the_last_game_are_let_go() -> None:
     frontend = _frontend()
     manager, view = frontend.manager, frontend.view
-    ways = manager.floor_ways[HOME_FLOOR]
+    ways = manager.school.floor_ways[HOME_FLOOR]
     number = next(number for number in ways.classrooms if number != ways.home)
     seat = ways.classrooms[number].seats[0]
-    trip = manager.traffic["mens"].new_trip()
-    manager.traffic["mens"]._trips.remove(trip)
+    trip = manager.school.traffic["mens"].new_trip()
+    manager.school.traffic["mens"]._trips.remove(trip)
     ways.sees = lambda point: True
     ways.sit_down(seat, trip.npc)
     frontend.step(DT)
@@ -135,13 +135,13 @@ def test_whoever_is_gone_from_another_class_and_the_last_game_are_let_go() -> No
     old = set(view.desks.sitters)
     manager.start_game("male")
     frontend.step(DT)
-    assert set(view.desks.sitters) == set(manager.floor_ways[HOME_FLOOR].seated.values()) and not old & set(view.desks.sitters)
+    assert set(view.desks.sitters) == set(manager.school.floor_ways[HOME_FLOOR].seated.values()) and not old & set(view.desks.sitters)
     assert view.desks.root.getNumChildren() == len(view.desks.sitters)
 
 
 def test_beside_the_chair_at_the_end_and_over_it_at_the_start() -> None:
     frontend = _frontend()
-    ways = frontend.manager.floor_ways[HOME_FLOOR]
+    ways = frontend.manager.school.floor_ways[HOME_FLOOR]
     seat = next(iter(ways.seated))
     figure, motion, node = Figure(Look("female", 1.58, "bob"), *BODIES["female"]), Motion("female", "a"), NodePath("node")
     figure.node.reparentTo(node)

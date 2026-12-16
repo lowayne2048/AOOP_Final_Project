@@ -243,7 +243,7 @@ def test_standing_up_where_the_player_does_not_look() -> None:
     """Its own class if its seat is not seen; another class's otherwise;
     nowhere if every seat is seen."""
     manager = _game()
-    traffic = manager.traffic["mens"]
+    traffic = manager.school.traffic["mens"]
     floor = traffic.outside._floor
     traffic._bodies = manager.bodies()
     floor.sees = lambda point: False
@@ -269,9 +269,9 @@ def test_standing_up_where_the_player_does_not_look() -> None:
 
 def test_back_at_a_seat_of_another_class_it_sits_until_nobody_looks() -> None:
     manager = _game()
-    for traffic in manager.traffic.values():
+    for traffic in manager.school.traffic.values():
         traffic.stop_arrivals()
-    traffic = manager.traffic["mens"]
+    traffic = manager.school.traffic["mens"]
     floor = traffic.outside._floor
     traffic._bodies = manager.bodies()
     trip = traffic.send_out_from(traffic.ways.out_lane.start)
@@ -297,9 +297,9 @@ def test_back_at_a_seat_of_another_class_it_sits_until_nobody_looks() -> None:
 def test_the_player_in_a_doorway_sends_people_out_by_the_other_door() -> None:
     """Someone already on their way to that door turns back."""
     manager = _game()
-    for traffic in manager.traffic.values():
+    for traffic in manager.school.traffic.values():
         traffic.stop_arrivals()
-    traffic = manager.traffic["mens"]
+    traffic = manager.school.traffic["mens"]
     floor = traffic.outside._floor
     floor.sees = lambda point: False
     traffic._bodies = manager.bodies()
@@ -321,7 +321,7 @@ def test_the_player_in_a_doorway_sends_people_out_by_the_other_door() -> None:
 
 
 def _walker_in_the_hallway(manager: SceneManager, here, waypoints):
-    traffic = manager.traffic["mens"]
+    traffic = manager.school.traffic["mens"]
     npc = traffic.new_trip().npc
     npc.place(hallway_id(HOME_FLOOR), here)
     walker = traffic.trip_of(npc).walker
@@ -332,8 +332,8 @@ def _walker_in_the_hallway(manager: SceneManager, here, waypoints):
 
 def test_outside_the_restroom_nobody_steps_into_a_wall() -> None:
     manager = _game()
-    ground = manager.traffic["mens"].outside._floor.ground
-    room = manager.traffic["mens"].outside._floor.classrooms[3]
+    ground = manager.school.traffic["mens"].outside._floor.ground
+    room = manager.school.traffic["mens"].outside._floor.classrooms[3]
     here = (room.outside["back"][0] + 150, room.outside["back"][1])
     npc, walker = _walker_in_the_hallway(manager, here, [(here[0], room.aisles[2])])
     for _ in range(180):
@@ -345,7 +345,7 @@ def test_outside_the_restroom_nobody_steps_into_a_wall() -> None:
 def test_a_route_that_first_leads_away_is_getting_on() -> None:
     """Out by the far door, say: not stuck (it would push through people)."""
     manager = _game()
-    y = manager.traffic["mens"].outside._floor.hallway_top + 75
+    y = manager.school.traffic["mens"].outside._floor.hallway_top + 75
     npc, walker = _walker_in_the_hallway(manager, (2000, y), [(2600, y), (2600, y + 30), (1900, y + 30)])
     for _ in range(180):
         walker.walk(FRAME, manager.bodies())
@@ -369,7 +369,7 @@ def test_a_break_seen_from_the_hallway() -> None:
         manager.update(FRAME, _NoKeys())
         here = {}
         bodies = manager.bodies()
-        for room_id, traffic in manager.traffic.items():
+        for room_id, traffic in manager.school.traffic.items():
             floor = int(room_id[-2]) if room_id.endswith("F") else HOME_FLOOR
             for trip in traffic.trips:
                 npc = trip.npc
@@ -390,7 +390,7 @@ def test_a_break_seen_from_the_hallway() -> None:
             position, floor, seat = last[npc]
             assert math.dist(position, seat.spot) < 30
             if manager.player_sees(floor, position):  # M4-4: sitting there
-                assert manager.floor_ways[floor].seated[seat] in (npc, npc.looks_like)
+                assert manager.school.floor_ways[floor].seated[seat] in (npc, npc.looks_like)
         last = here
     assert came > 50 and gone > 20
 

@@ -372,7 +372,7 @@ def test_retry_rebuilds_stalls_and_change_character_clears_them() -> None:
 
     manager.finish_attempt(FailureReason.URGENCY)
     manager.change_character()
-    assert manager.stall_managers == {}
+    assert manager.school.stall_managers == {}
 
 
 def test_pause_and_game_over_block_restroom_interactions_and_freeze_messages() -> None:

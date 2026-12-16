@@ -42,7 +42,7 @@ def test_people_go_to_another_floor_and_home_again(monkeypatch, seed, going) -> 
     climbed_high = False
     for _ in range(round(200 / FRAME)):
         manager.update(FRAME, _NoKeys())
-        for room_id, traffic in manager.traffic.items():
+        for room_id, traffic in manager.school.traffic.items():
             for trip in traffic.trips:
                 npc = trip.npc
                 if npc.location is None:
@@ -73,4 +73,4 @@ def test_nobody_moves_on_unless_every_line_is_long(monkeypatch) -> None:
     manager = _game(7)
     for _ in range(round(100 / FRAME)):
         manager.update(FRAME, _NoKeys())
-        assert not any(traffic.outside._visitors or traffic.outside._moving_to for traffic in manager.traffic.values())
+        assert not any(traffic.outside._visitors or traffic.outside._moving_to for traffic in manager.school.traffic.values())

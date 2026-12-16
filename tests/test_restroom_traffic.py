@@ -21,7 +21,7 @@ from layout_prototypes import BODIES, LAYOUTS_BY_NAME, SPEED_SCALE
 from npc import NPC, MaleNormalStudent
 from npc_trip import TripPhase
 from restroom_layout import TailJoinLayout
-from scenes import update_stall_doors
+from game_map import update_stall_doors
 from stall_queue import PLAYER
 from stall_manager import StallManager
 from line_walking import MOVE_UP_AFTER, MOVE_UP_PACE, LineWalking

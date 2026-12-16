@@ -27,12 +27,12 @@ def _set_off(traffic, ways):
 
 def test_only_the_players_class_is_sat_in_and_the_same_again_with_the_seed() -> None:
     manager = _game(7)
-    assert manager.floor_ways[HOME_FLOOR].home == manager.player.class_number
-    seated = manager.floor_ways[HOME_FLOOR].seated
+    assert manager.school.floor_ways[HOME_FLOOR].home == manager.player.class_number
+    seated = manager.school.floor_ways[HOME_FLOOR].seated
     assert len(seated) == CLASSMATES == len(set(map(id, seated.values())))
     assert {seat.class_number for seat in seated} == {manager.player.class_number}
     assert sum(npc.gender is Gender.FEMALE for npc in seated.values()) == CLASSMATES // 2
-    for floor, ways in manager.floor_ways.items():
+    for floor, ways in manager.school.floor_ways.items():
         assert floor == HOME_FLOOR or (ways.home is None and not ways.seated)
     chairs = {tuple(f.rect) for f in manager.current_scene.plan.map.fixtures if f.kind == "chair"}
     for seat in seated:
@@ -40,7 +40,7 @@ def test_only_the_players_class_is_sat_in_and_the_same_again_with_the_seed() -> 
         assert (x - 10, y - 10, 20, 20) in chairs and seat.spot[1] - y == DESK[1] / 2 + 2
 
     def who(game):
-        return [(seat.index, type(npc), npc.walk_speed) for seat, npc in game.floor_ways[HOME_FLOOR].seated.items()]
+        return [(seat.index, type(npc), npc.walk_speed) for seat, npc in game.school.floor_ways[HOME_FLOOR].seated.items()]
 
     assert who(manager) == who(_game(7)) != who(_game(8))
 
@@ -48,9 +48,9 @@ def test_only_the_players_class_is_sat_in_and_the_same_again_with_the_seed() -> 
 @pytest.mark.parametrize("kind", ["mens", "womens"])
 def test_a_classmate_gets_up_seen_goes_and_sits_down_again(kind) -> None:
     manager = _game(7)
-    for traffic in manager.traffic.values():
+    for traffic in manager.school.traffic.values():
         traffic.stop_arrivals()
-    ways, traffic = manager.floor_ways[HOME_FLOOR], manager.traffic[kind]
+    ways, traffic = manager.school.floor_ways[HOME_FLOOR], manager.school.traffic[kind]
     ways.sees = lambda point: True
     traffic._bodies = manager.bodies()
     before = dict(ways.seated)
@@ -82,13 +82,13 @@ def test_nobody_is_there_twice_nor_lost_in_a_break() -> None:
     """Everyone of the class is at their desk or out as one NPC; those out
     at the bell take the empty seats."""
     manager = _game(1)  # M4-4.1: five of class 3 go out (seed 3: only one)
-    ways = manager.floor_ways[HOME_FLOOR]
+    ways = manager.school.floor_ways[HOME_FLOOR]
     class_ = set(ways.seated.values())
     went = set()
     for _ in range(round(100 / FRAME)):
         manager.update(FRAME, _NoKeys())
         # (Any floor's restroom: M5-1 sends some up or down the stairs.)
-        trips = [trip for traffic in manager.traffic.values() for trip in traffic.trips]
+        trips = [trip for traffic in manager.school.traffic.values() for trip in traffic.trips]
         out = [trip.npc.looks_like for trip in trips if trip.npc.looks_like is not None]
         sitting = [npc for seat, npc in ways.seated.items() if seat.class_number == ways.home]
         assert len(set(out)) == len(out) and not set(out) & set(sitting)

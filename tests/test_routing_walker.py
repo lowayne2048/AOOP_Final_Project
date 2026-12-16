@@ -360,7 +360,7 @@ def _the_big_maps_mens() -> SceneManager:
 
 def test_the_lines_people_stand_in_cost_more_to_walk_through() -> None:
     manager = _the_big_maps_mens()
-    traffic = manager.traffic[ROOM]
+    traffic = manager.school.traffic[ROOM]
     ways = next(room for room in floor_plan(HOME_FLOOR).npc_restrooms if room.room_id == ROOM).map.npc_layout
     dx, dy = V5_TO_MENS
     queue = traffic.queues[1]
@@ -428,8 +428,8 @@ def test_every_restrooms_npcs_walk_this_way() -> None:
     keys = defaultdict(bool)
     for _ in range(120):
         manager.update(FRAME, keys)
-    assert any(traffic.trips for traffic in manager.traffic.values())
-    for traffic in manager.traffic.values():
+    assert any(traffic.trips for traffic in manager.school.traffic.values())
+    for traffic in manager.school.traffic.values():
         for trip in traffic.trips:
             assert isinstance(trip.walker, RoutingWalker)
         assert isinstance(traffic, RestroomTraffic)
@@ -439,6 +439,6 @@ def test_every_restrooms_npcs_walk_this_way() -> None:
 def test_v5_works_out_its_grids_before_anyone_needs_one() -> None:
     manager = _the_big_maps_mens()
     manager.update(FRAME, defaultdict(bool))
-    router = manager.traffic[ROOM].router
+    router = manager.school.traffic[ROOM].router
     assert set(router._grids) == set(BODIES.values())
     assert router.search_times == []

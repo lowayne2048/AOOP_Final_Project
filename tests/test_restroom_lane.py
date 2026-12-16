@@ -62,11 +62,11 @@ def test_busy_restrooms_keep_moving_and_nobody_overlaps(seed, where) -> None:
     for _ in range(120 * 60):
         manager.urgency.base_urgency = 0
         manager.update(1 / 60, _keys())
-        npcs = [npc for npc in manager.all_npcs() if npc.location is not None]
+        npcs = [npc for npc in manager.school.all_npcs() if npc.location is not None]
         if _overlaps(npcs):
             overlapping_frames += 1
         bodies = manager.bodies()
-        for traffic in manager.traffic.values():
+        for traffic in manager.school.traffic.values():
             for trip in traffic.trips:
                 if trip.phase is TripPhase.TO_CLASSROOM:
                     finished.add(trip)
@@ -80,4 +80,4 @@ def test_busy_restrooms_keep_moving_and_nobody_overlaps(seed, where) -> None:
 
     assert len(finished) >= 6
     assert overlapping_frames <= 30
-    assert sum(traffic.pass_throughs for traffic in manager.traffic.values()) <= 2
+    assert sum(traffic.pass_throughs for traffic in manager.school.traffic.values()) <= 2

@@ -139,7 +139,7 @@ class View3D:
         here = scene.floor
         # (A whole floor each, its restrooms too: SceneManager.space_of.)
         places = {floor: plan.location_id for floor, plan in scene.plans.items()}
-        npcs = {npc: floor for floor, place in places.items() for npc in self.manager.visible_npcs(place)}
+        npcs = {npc: floor for floor, place in places.items() for npc in self.manager.school.visible_npcs(place)}
         own = scene.current_stall()
         if own is not None and own.occupant is not None and scene.is_here(own.occupant):
             npcs.setdefault(own.occupant, here)
@@ -170,11 +170,11 @@ class View3D:
 
     def walkers(self) -> dict:
         """Each NPC's walker (how it moves: NPCWalker.velocity, .faces)."""
-        return {trip.npc: trip.walker for traffic in self.manager.traffic.values() for trip in traffic.trips}
+        return {trip.npc: trip.walker for traffic in self.manager.school.traffic.values() for trip in traffic.trips}
 
     def seats(self) -> dict:
         """Whoever sits, or is to sit down: on what, facing which way."""
-        found = {trip.npc: stall_seat(trip) for traffic in self.manager.traffic.values() for trip in traffic.trips}
+        found = {trip.npc: stall_seat(trip) for traffic in self.manager.school.traffic.values() for trip in traffic.trips}
         return {npc: seat for npc, seat in found.items() if seat is not None}
 
     def _sync_npcs(self, scene, dt: float) -> None:
@@ -184,11 +184,11 @@ class View3D:
         walkers = self.walkers()
         seats = self.seats()
         still = getattr(self.manager, "state", GameState.PLAYING) is not GameState.PLAYING  # caught in their stride
-        floor_ways = getattr(self.manager, "floor_ways", None)
+        floor_ways = self.manager.school.floor_ways
         if floor_ways:
             made = {npc: self.figures.get(npc_id) for npc_id, npc in self._whose.items()}
             self.desks.sync(floor_ways, 0.0 if still else dt, self.sight(scene), made.get, {npc.looks_like for npc in walkers})
-        rising = {npc: at for traffic in self.manager.traffic.values() for npc, at in traffic.outside.getting_up().items()}
+        rising = {npc: at for traffic in self.manager.school.traffic.values() for npc, at in traffic.outside.getting_up().items()}
         self._forget_the_gone({npc.npc_id: npc for npc in (*walkers, *shown)})
         for npc, walker in walkers.items():
             if npc in shown:
@@ -259,7 +259,7 @@ class View3D:
         they walk in."""
         until = perf_counter() + MAKING_S
         traffics = scene.traffics()
-        traffics += [traffic for traffic in self.manager.traffic.values() if traffic not in traffics]
+        traffics += [traffic for traffic in self.manager.school.traffic.values() if traffic not in traffics]
         for trip in [trip for traffic in traffics for trip in traffic.trips]:
             figure = self._figure(trip.npc)
             while figure.node is None:

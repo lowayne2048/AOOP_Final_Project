@@ -178,7 +178,7 @@ def test_in_the_game_those_walking_step_and_the_paused_hold_still() -> None:
         walk(1)
         swings.append(joints["leg_left"].getP())
     assert max(swings) > 15 and min(swings) < -10
-    view.manager = SimpleNamespace(traffic=view.manager.traffic, state=GameState.PAUSED)
+    view.manager = SimpleNamespace(school=view.manager.school, state=GameState.PAUSED)
     view._sync_npcs(scene, DT)
     held = joints["leg_left"].getP(), joints["shin_right"].getP()
     for _ in range(30):

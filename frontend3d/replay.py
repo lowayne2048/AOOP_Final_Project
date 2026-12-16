@@ -123,15 +123,15 @@ def _people_and_stalls(manager) -> tuple:
     player = manager.player
     npcs = []
     queues = []
-    for room_id in sorted(manager.traffic):
-        traffic = manager.traffic[room_id]
+    for room_id in sorted(manager.school.traffic):
+        traffic = manager.school.traffic[room_id]
         for trip in traffic.trips:
             npcs.append((trip.npc.npc_id, tuple(trip.npc.rect), trip.phase.name))
         for queue in traffic.queues:
             queues.append(tuple(getattr(member, "npc_id", repr(member)) for member in queue.members))
     stalls = []
-    for room_id in sorted(manager.stall_managers):
-        for stall_id, stall in sorted(manager.stall_managers[room_id].stalls.items()):
+    for room_id in sorted(manager.school.stall_managers):
+        for stall_id, stall in sorted(manager.school.stall_managers[room_id].stalls.items()):
             stalls.append((stall_id, stall.availability.name, stall.lock_state.name, round(stall.door.angle_deg, 9)))
     return (
         manager.state.name,

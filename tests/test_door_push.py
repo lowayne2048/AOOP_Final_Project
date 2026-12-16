@@ -427,7 +427,7 @@ def test_npc_still_cannot_get_into_the_players_stall_when_it_opens_the_door() ->
 
 def test_game_tells_the_player_when_an_npc_pushes_their_door() -> None:
     manager, scene = _restroom(npc_traffic=True, rng_seed=9)
-    traffic = manager.traffic["mens"]
+    traffic = manager.school.traffic["mens"]
     for stall in scene.stall_manager.stalls.values():
         if stall.stall_id != "mens-1":
             stall.set_availability(Availability.OUT_OF_ORDER)

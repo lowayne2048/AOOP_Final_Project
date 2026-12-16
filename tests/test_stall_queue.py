@@ -454,7 +454,7 @@ def test_game_puts_the_player_in_line_and_shows_the_place() -> None:
     scene = manager.current_scene
     assert isinstance(scene, RestroomScene)
     stall = scene.stall_manager.get_stall("mens-3")
-    traffic = manager.traffic["mens"]
+    traffic = manager.school.traffic["mens"]
     queue = traffic.queue_for(stall)
     circle = queue.spot(len(queue))
     assert circle in traffic.player_spots()
