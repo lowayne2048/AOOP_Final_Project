@@ -21,12 +21,14 @@ long it stays and whether it locks the door come from the NPC and its
 behavior; this module decides *when* someone sets off, *which* stall they
 take and moves them along, one step per trip phase (``RestroomTraffic._steps``).
 
-On its own a restroom's NPCs come in at its entry and are gone once out;
-FloorTraffic (the big map) has them walk from their classrooms and back.
-
 RF-3b: RestroomTraffic coordinates; the parts it has do the rest. Which way
 to walk is ``routes`` (RestroomRoutes), the lines and the player's place in
-them ``lines`` (StallLines), a way round people standing ``router``.
+them ``lines`` (StallLines), how NPCs in a line walk ``line_walking``
+(LineWalking), who comes next and when ``arrivals`` (Arrivals), a way round
+people standing ``router``. RF-3c: where NPCs come from and go to outside
+the restroom is ``outside`` (restroom_outside): on its own they come in at
+its entry and are gone once out (EntranceOnly); on the big map they walk
+from their classrooms and back (FloorJourney, floor_journey.py).
 """
 from __future__ import annotations
 
@@ -42,10 +44,11 @@ from collision import Bodies
 from map_data import Point, floor_of, hallway_id
 from npc import NPC
 from npc_trip import NPCTrip, TripPhase
-from npc_walker import EXCUSE_AFTER_S, NPCWalker
+from npc_walker import EXCUSE_AFTER_S
 from queue_space import QueueSpace
 from line_walking import LineWalking
 from restroom_layout import TailJoinLayout
+from restroom_outside import EntranceOnly, Outside, body_at
 from restroom_routes import RestroomRoutes
 from routing_walker import Router, RoutingWalker
 from stall_lines import StallLines
@@ -62,18 +65,14 @@ def _here(trip: NPCTrip) -> Point:
     return (trip.npc.position.x, trip.npc.position.y)
 
 
-def _body_at(point: Point) -> pygame.Rect:
-    rect = pygame.Rect(0, 0, NPC.SIZE, NPC.SIZE)
-    rect.center = (round(point[0]), round(point[1]))
-    return rect
-
-
 class RestroomTraffic:
     """Runs the NPC trips in one restroom (V5, R1d-3b: its lines joined
     from their tails).
 
-    On its own its NPCs come in at the entry and are gone once out of the
-    exit; FloorTraffic has them walk from their classrooms and back.
+    Where its NPCs come from and go to outside it is ``outside``'s (RF-3c):
+    on its own (EntranceOnly, the default) they come in at the entry and are
+    gone once out of the exit; on the big map (FloorJourney) they walk from
+    their classrooms and back.
     ``bodies`` are the person's bodies its NPCs take, by gender, and
     ``speed_scale`` the px/s they walk for every real m/s
     (NPC.walk_speed_range).
@@ -93,6 +92,7 @@ class RestroomTraffic:
         layout: TailJoinLayout,
         bodies: Mapping[str, Body],
         speed_scale: float,
+        outside: Outside | None = None,
     ) -> None:
         self._person_bodies = dict(bodies)
         gender = stall_manager.gender
@@ -163,6 +163,9 @@ class RestroomTraffic:
         # Which stalls were reserved last frame (for an NPC turned away from
         # its line by the player, update_player, to pick again).
         self._is_reserved: StallFilter = lambda stall: False
+        # RF-3c: where NPCs come from and go to outside the restroom.
+        self.outside: Outside = EntranceOnly() if outside is None else outside
+        self.outside.attach(self)
 
     @property
     def stall_manager(self) -> StallManager:
@@ -195,6 +198,21 @@ class RestroomTraffic:
     def elapsed_s(self) -> float:
         """Seconds since the bell."""
         return self._elapsed_s
+
+    @property
+    def bodies(self) -> Bodies | None:
+        """Who is in the way this frame (None: nobody collides)."""
+        return self._bodies
+
+    def adopt(self, trip: NPCTrip) -> None:
+        """``trip`` is this restroom's from now on (M5-1: from another
+        floor's)."""
+        self._trips.append(trip)
+
+    def release(self, trip: NPCTrip) -> None:
+        """``trip`` is no longer this restroom's: gone, back at its seat or
+        another floor's."""
+        self._trips.remove(trip)
 
     @property
     def next_arrival_s(self) -> float:
@@ -274,7 +292,7 @@ class RestroomTraffic:
 
     def _occupy(self, stall: Stall) -> NPCTrip:
         """A new NPC already inside ``stall``, using it."""
-        trip = self._new_trip()
+        trip = self.new_trip()
         trip.npc.place(self.restroom_id, stall.npc_use_point)
         trip.stall = stall
         result = self._stall_manager.enter_stall(trip.npc, stall)
@@ -310,7 +328,7 @@ class RestroomTraffic:
         queue = self.lines.queue_for(stall)
         trips = []
         for _ in range(count):
-            trip = self._new_trip()
+            trip = self.new_trip()
             index = queue.join(trip.npc)
             trip.queue = queue
             trip.npc.place(self.restroom_id, queue.spot(index))
@@ -321,7 +339,7 @@ class RestroomTraffic:
     def send_out_from(self, point: Point, class_number: int | None = None) -> NPCTrip:
         """A new NPC at ``point`` in the restroom, on its way out and back
         to its classroom (``class_number``, or one drawn as usual)."""
-        trip = self._new_trip()
+        trip = self.new_trip()
         if class_number is not None:
             trip.class_number = class_number
         trip.npc.place(self.restroom_id, point)
@@ -329,15 +347,9 @@ class RestroomTraffic:
         return trip
 
     def send_in(self) -> NPCTrip | None:
-        """A new NPC at this restroom's entry, about to walk in; None while
-        someone stands there (try again later)."""
-        if self._bodies is not None and not self._bodies.is_free(
-            self.restroom_id, _body_at(self._ways.entry)
-        ):
-            return None
-        trip = self._new_trip()
-        self._step_out_of_classroom(trip)
-        return trip
+        """A new NPC just outside this restroom, about to walk in; None while
+        that cannot be (someone stands there: try again later)."""
+        return self.outside.send_in()
 
     def update(
         self,
@@ -359,6 +371,7 @@ class RestroomTraffic:
         self._is_reserved = is_reserved
         self._move_trips(dt, is_reserved, bodies)
         self.lines.note_who_stands_in_line()
+        self.outside.after_update()
 
     def _move_trips(
         self, dt: float, is_reserved: StallFilter, bodies: Bodies | None
@@ -401,10 +414,10 @@ class RestroomTraffic:
 
     # --- Getting past a line (07B-3a) ----------------------------------------
 
-    def _place_if_free(self, trip: NPCTrip, location: str, point: Point) -> bool:
+    def place_if_free(self, trip: NPCTrip, location: str, point: Point) -> bool:
         """Step through a door to ``point``, unless someone stands there."""
         if self._bodies is not None and not self._bodies.is_free(
-            location, _body_at(point)
+            location, body_at(point)
         ):
             return False
         trip.npc.place(location, point)
@@ -413,19 +426,23 @@ class RestroomTraffic:
     # --- Trip steps ---------------------------------------------------------
 
     def _advance(self, trip: NPCTrip, dt: float, is_reserved: StallFilter) -> None:
+        if self.outside.skips(trip):
+            return
         self._steps[trip.phase](trip, dt, is_reserved)
 
     def _step_to_restroom(
         self, trip: NPCTrip, dt: float, is_reserved: StallFilter
     ) -> None:
+        if not self.outside.on_the_way(trip, dt):
+            return
         if trip.npc.location is None:
-            self._step_out_of_classroom(trip)
+            self.outside.set_off(trip)
         elif trip.npc.location == self.restroom_id:
             # R1d-3b: in through the way in (``_arrive``); the stalls are
             # seen at its end. (In the real restrooms nobody is in here yet.)
             if trip.walk(dt, self._bodies):
                 self._head_for_a_stall(trip, is_reserved)
-        elif trip.walk(dt, self._bodies) and self._place_if_free(
+        elif trip.walk(dt, self._bodies) and self.outside.place(
             trip, self.restroom_id, self._ways.entry
         ):
             self._arrive(trip, is_reserved)
@@ -496,36 +513,21 @@ class RestroomTraffic:
             self._head_for_exit(trip)
 
     def _step_to_exit(self, trip: NPCTrip, dt: float, is_reserved: StallFilter) -> None:
-        """RF-3a: out of a restroom on its own, gone (FloorTraffic: on into
-        the hallway and back to a seat)."""
+        """Out of the restroom's exit: outside's from there."""
         if trip.walk(dt, self._bodies):
-            self._gone(trip)
+            self.outside.out(trip)
 
     def _step_to_classroom(
         self, trip: NPCTrip, dt: float, is_reserved: StallFilter
     ) -> None:
-        """(FloorTraffic's: a restroom on its own sends nobody back.)"""
-        self._gone(trip)
-
-    def _gone(self, trip: NPCTrip) -> None:
-        trip.npc.location = None
-        self._trips.remove(trip)
+        self.outside.step_home(trip, dt)
 
     def _set_off(self) -> NPCTrip:
-        """A new NPC sets off for this restroom: in at its entry as soon as
-        nobody stands there (until then nowhere yet). FloorTraffic: from a
-        seat in a classroom."""
-        trip = self._new_trip()
-        self._step_out_of_classroom(trip)
+        """A new NPC sets off for this restroom (outside's: from where; until
+        it can, it is nowhere yet)."""
+        trip = self.new_trip()
+        self.outside.set_off(trip)
         return trip
-
-    def _step_out_of_classroom(self, trip: NPCTrip) -> bool:
-        """RF-3a: a restroom on its own has no classrooms: in at the entry
-        unless someone stands there (FloorTraffic: up from a seat)."""
-        if not self._place_if_free(trip, self.restroom_id, self._ways.entry):
-            return False
-        self._arrive(trip, self._is_reserved)
-        return True
 
     def _head_for_a_stall(self, trip: NPCTrip, is_reserved: StallFilter) -> None:
         """Pick a stall by what can be seen from the aisle.
@@ -533,8 +535,11 @@ class RestroomTraffic:
         A stall seen to be empty (door open, nobody in it) comes first, then
         one that might be free (door shut, nobody waiting: worth a try).
         With neither, line up for one known to be taken; with every line
-        full, go back.
+        full, go back. M5-1: outside may send it elsewhere instead.
         """
+        if self.outside.goes_elsewhere(trip):
+            self._head_for_exit(trip)
+            return
         trip.stall = None
         trip.has_turn = False
         looks = {
@@ -839,9 +844,10 @@ class RestroomTraffic:
 
     # --- Helpers ------------------------------------------------------------
 
-    def _new_trip(self) -> NPCTrip:
+    def new_trip(self) -> NPCTrip:
+        """A new NPC's trip, nowhere yet."""
         npc, class_number = self.arrivals.new_person()
-        trip = NPCTrip(npc, class_number, self._walker_for(npc))
+        trip = NPCTrip(npc, class_number, self.outside.walker_for(npc))
         self._trips.append(trip)
         if self._bodies is not None:
             self._bodies.include(npc)
@@ -849,10 +855,8 @@ class RestroomTraffic:
         assert isinstance(walker, RoutingWalker)
         walker.heading_on = lambda: self._beyond_route(trip)
         walker.instead_of_end = lambda: self._other_look_spot(trip)
+        self.outside.took_on(trip)
         return trip
-
-    def _walker_for(self, npc: NPC) -> NPCWalker | None:
-        return RoutingWalker(npc, self.router)
 
     # --- R1d-3b/3c: the lines joined from their tails, the player in them ----------
 

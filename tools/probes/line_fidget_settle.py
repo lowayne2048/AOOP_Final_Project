@@ -23,7 +23,7 @@ def run_one(seed, speed):
     for f in range(80 * 60):
         if f < 60 * 60:
             if f % 150 == 75 and len(q) < 4:
-                trip = t._new_trip(); q.join(trip.npc); trip.queue = q; trip._phase = TripPhase.QUEUED
+                trip = t.new_trip(); q.join(trip.npc); trip.queue = q; trip._phase = TripPhase.QUEUED
                 trip.npc.place(ROOM, line.place(5)); trip.waypoints = []
             if f % 900 == 899:  # someone comes out of the stall now and then
                 for tr in t.trips:

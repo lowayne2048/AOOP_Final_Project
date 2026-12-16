@@ -95,7 +95,7 @@ def _here(trip) -> tuple[float, float]:
 
 
 def _walker_at(run: _Run, point) -> object:
-    trip = run.traffic._new_trip()
+    trip = run.traffic.new_trip()
     trip.npc.place(ROOM, point)
     return trip
 
@@ -302,7 +302,7 @@ def test_held_up_in_its_line_by_a_later_joiner_ahead_it_lets_them_go_first() -> 
     traffic.place_in_stall(stall, 300)
     queue = run.queue(1)
     line = queue.line
-    first, second = traffic._new_trip(), traffic._new_trip()
+    first, second = traffic.new_trip(), traffic.new_trip()
     for trip, place in ((first, 3.5), (second, 1.5)):
         queue.join(trip.npc)
         trip.queue = queue
@@ -326,7 +326,7 @@ def _at_the_foot_of_its_line_behind_the_player():
     traffic.place_in_stall(stall, 300)
     queue = run.queue(1)
     line = queue.line
-    trip = traffic._new_trip()
+    trip = traffic.new_trip()
     queue.join(trip.npc)
     trip.queue = queue
     head = line.along(line.place(0))
@@ -368,7 +368,7 @@ def _player_in_line_between_two():
     traffic.stop_arrivals()
     traffic.place_in_stall(run.stall(1), 300)
     queue = run.queue(1)
-    first, last = traffic._new_trip(), traffic._new_trip()
+    first, last = traffic.new_trip(), traffic.new_trip()
     queue.join(first.npc)
     queue.join(PLAYER)
     queue.join(last.npc)
@@ -470,7 +470,7 @@ def test_backed_off_it_moves_up_once_the_player_is_back_at_their_own_place() -> 
     run.player = pygame.Rect(0, 0, 25, 13)
     run.player.center = queue.spot(0)
     traffic.update_player(run.player.center)
-    trip = traffic._new_trip()
+    trip = traffic.new_trip()
     queue.join(trip.npc)
     trip.queue = queue
     trip._phase = TripPhase.QUEUED
@@ -500,7 +500,7 @@ def test_behind_a_player_a_little_back_in_their_circle_it_stops_and_stays() -> N
     run.player = pygame.Rect(0, 0, 25, 13)
     run.player.center = line.point(line.along(queue.spot(0)) + 10, line.across(queue.spot(0)))
     traffic.update_player(run.player.center)
-    first, second = traffic._new_trip(), traffic._new_trip()
+    first, second = traffic.new_trip(), traffic.new_trip()
     for trip, place in ((first, 2), (second, 3)):
         queue.join(trip.npc)
         trip.queue = queue
@@ -556,7 +556,7 @@ def test_backing_off_where_someone_has_moved_up_it_waits_where_it_is() -> None:
     queue = run.queue(1)
     line = queue.line
     traffic.place_in_line(run.stall(1), 1)
-    trip, behind = traffic._new_trip(), traffic._new_trip()
+    trip, behind = traffic.new_trip(), traffic.new_trip()
     for npc_trip in (trip, behind):
         queue.join(npc_trip.npc)
         npc_trip.queue = queue
@@ -589,7 +589,7 @@ def test_backing_off_no_further_than_a_place_behind_its_place() -> None:
     queue = run.queue(1)
     line = queue.line
     (head,) = traffic.place_in_line(run.stall(1), 1)
-    trip = traffic._new_trip()
+    trip = traffic.new_trip()
     queue.join(trip.npc)
     trip.queue = queue
     trip._phase = TripPhase.QUEUED
@@ -620,7 +620,7 @@ def test_up_the_line_one_after_another_and_slowly() -> None:
     traffic.place_in_stall(run.stall(1), 300)
     queue = run.queue(1)
     line = queue.line
-    front, back = traffic._new_trip(), traffic._new_trip()
+    front, back = traffic.new_trip(), traffic.new_trip()
     for trip, index in ((front, 0), (back, 1)):
         queue.join(trip.npc)
         trip.queue = queue
@@ -713,7 +713,7 @@ def test_changing_its_mind_among_the_lines_it_goes_straight_back_behind_a_longer
     _lines_of(run, (1, 4, 2))
     middle = run.queue(1)
     last_of_middle = middle.line.along(middle.members[-1].position)
-    trip = traffic._new_trip()
+    trip = traffic.new_trip()
     trip.npc.place(ROOM, (496, 335))
     traffic._bodies = run.bodies()
     traffic._head_for_a_stall(trip, lambda stall: False)
@@ -746,7 +746,7 @@ def test_of_lines_as_short_it_joins_the_nearest(seed) -> None:
     traffic = run.traffic
     traffic.stop_arrivals()
     _lines_of(run, (1, 3, 1))
-    trip = traffic._new_trip()
+    trip = traffic.new_trip()
     trip.npc.place(ROOM, (520, 400))
     traffic._bodies = run.bodies()
     traffic._head_for_a_stall(trip, lambda stall: False)
@@ -808,7 +808,7 @@ def test_the_circle_moves_on_only_once_someone_stands_in_it() -> None:
     # R1d-3c-2e: not as soon as an NPC picks the line on its way to it.
     run, traffic = _lines_for_the_player()
     queue = run.queue(1)
-    trip = traffic._new_trip()
+    trip = traffic.new_trip()
     trip.npc.place(ROOM, (150.0, 450.0))
     queue.join(trip.npc)
     trip.queue = queue
@@ -824,7 +824,7 @@ def test_the_circle_moves_on_only_once_someone_stands_in_it() -> None:
 def test_into_the_circle_before_the_one_on_their_way_the_player_is_ahead() -> None:
     run, traffic = _lines_for_the_player()
     queue = run.queue(1)
-    trip = traffic._new_trip()
+    trip = traffic.new_trip()
     trip.npc.place(ROOM, (150.0, 450.0))
     queue.join(trip.npc)
     trip.queue = queue
@@ -932,7 +932,7 @@ def test_the_last_circle_goes_only_once_someone_stands_in_it() -> None:
     for _ in range(30):
         run.step()
     assert len(queue) == 3
-    walking = traffic._new_trip()
+    walking = traffic.new_trip()
     walking.npc.place(ROOM, (150.0, 450.0))
     queue.join(walking.npc)
     walking.queue = queue
@@ -950,7 +950,7 @@ def test_the_last_circle_goes_only_once_someone_stands_in_it() -> None:
 
 
 def _cutting_in(run, queue, where):
-    trip = run.traffic._new_trip()
+    trip = run.traffic.new_trip()
     trip.npc.place(ROOM, where)
     assert queue.join(trip.npc, cut_in=True) == 0
     trip.queue = queue
@@ -1008,7 +1008,7 @@ def test_someone_on_their_way_to_squeeze_in_holds_no_circle() -> None:
     # Into a line of people all on their way: ahead of them, not of the
     # one squeezing in.
     other = run.queue(2)
-    walking = traffic._new_trip()
+    walking = traffic.new_trip()
     on_the_way = walking.npc
     on_the_way.place(ROOM, (150.0, 450.0))
     other.join(on_the_way)
@@ -1110,7 +1110,7 @@ def test_waiting_a_place_behind_the_one_ahead_an_npc_stands_in_line() -> None:
     second.npc.place(ROOM, line.place(2))
     run.player = pygame.Rect(0, 0, 25, 13)
     run.player.center = line.place(1)
-    third = traffic._new_trip()
+    third = traffic.new_trip()
     queue.join(third.npc)
     third.queue = queue
     third._phase = TripPhase.QUEUED
@@ -1139,7 +1139,7 @@ def test_the_circle_waits_behind_someone_held_up_past_the_end_of_the_line() -> N
 def test_a_circle_is_not_drawn_on_someone_on_their_way_into_it() -> None:
     run, traffic = _lines_for_the_player()
     queue = run.queue(2)
-    trip = traffic._new_trip()
+    trip = traffic.new_trip()
     queue.join(trip.npc)
     trip.queue = queue
     trip._phase = TripPhase.QUEUED
@@ -1153,7 +1153,7 @@ def test_the_head_waits_while_someone_is_between_it_and_the_door() -> None:
     traffic = run.traffic
     stall = run.stall(0)
     queue = run.queue(0)
-    head = traffic._new_trip()
+    head = traffic.new_trip()
     head.npc.place(ROOM, queue.spot(0))
     head.stall = stall
     head.waypoints = [stall.interaction_point]

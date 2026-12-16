@@ -1,5 +1,5 @@
 """M4-2: NPCs walk from their seats to the restrooms and back (classroom_ways,
-player_sight, floor_walker, floor_traffic's part outside the restrooms)."""
+player_sight, floor_walker, floor_journey: the restrooms' outside)."""
 
 import math
 from random import Random
@@ -10,7 +10,7 @@ import pytest
 from classroom_ways import FloorGround, FloorWays
 from collision import Bodies
 from floor_plan import CLASSROOM_DOOR, PLAYER_SEAT, COLUMNS, floor_plan
-from floor_traffic import DoorTurns
+from floor_journey import DoorTurns
 from layout_prototypes import BODIES
 from map_data import FLOORS, HOME_FLOOR, hallway_id
 from npc import MaleNormalStudent
@@ -244,27 +244,27 @@ def test_standing_up_where_the_player_does_not_look() -> None:
     nowhere if every seat is seen."""
     manager = _game()
     traffic = manager.traffic["mens"]
-    floor = traffic._floor
+    floor = traffic.outside._floor
     traffic._bodies = manager.bodies()
     floor.sees = lambda point: False
-    trip = traffic._new_trip()
+    trip = traffic.new_trip()
     drawn = trip.class_number
-    assert traffic._step_out_of_classroom(trip)
-    seat = traffic.seat_of(trip)
+    assert traffic.outside.set_off(trip)
+    seat = traffic.outside.seat_of(trip)
     assert trip.class_number == seat.class_number == drawn and seat in floor.taken
     assert tuple(trip.npc.position) == seat.spot and trip.waypoints[-1] == traffic.ways.entry
 
-    trip = traffic._new_trip()
+    trip = traffic.new_trip()
     room = floor.classrooms[trip.class_number]
     drawn = trip.class_number
     floor.sees = lambda point: room.is_in(point)
-    assert traffic._step_out_of_classroom(trip)
-    assert trip.class_number == traffic.seat_of(trip).class_number != drawn
+    assert traffic.outside.set_off(trip)
+    assert trip.class_number == traffic.outside.seat_of(trip).class_number != drawn
 
     # (M4-4: but for the player's classmates, who may be seen.)
     floor.sees, floor.home, floor.seated = (lambda point: True), None, {}
-    trip = traffic._new_trip()
-    assert not traffic._step_out_of_classroom(trip) and trip.npc.location is None
+    trip = traffic.new_trip()
+    assert not traffic.outside.set_off(trip) and trip.npc.location is None
 
 
 def test_back_at_a_seat_of_another_class_it_sits_until_nobody_looks() -> None:
@@ -272,7 +272,7 @@ def test_back_at_a_seat_of_another_class_it_sits_until_nobody_looks() -> None:
     for traffic in manager.traffic.values():
         traffic.stop_arrivals()
     traffic = manager.traffic["mens"]
-    floor = traffic._floor
+    floor = traffic.outside._floor
     traffic._bodies = manager.bodies()
     trip = traffic.send_out_from(traffic.ways.out_lane.start)
     floor.sees = lambda point: False
@@ -280,7 +280,7 @@ def test_back_at_a_seat_of_another_class_it_sits_until_nobody_looks() -> None:
         manager.update(FRAME, _NoKeys())
         if trip.phase is TripPhase.TO_CLASSROOM:
             break
-    seat = traffic.seat_of(trip)
+    seat = traffic.outside.seat_of(trip)
     assert seat.class_number != floor.home
     floor.sees = lambda point: True
     for _ in range(round(50 / FRAME)):
@@ -300,7 +300,7 @@ def test_the_player_in_a_doorway_sends_people_out_by_the_other_door() -> None:
     for traffic in manager.traffic.values():
         traffic.stop_arrivals()
     traffic = manager.traffic["mens"]
-    floor = traffic._floor
+    floor = traffic.outside._floor
     floor.sees = lambda point: False
     traffic._bodies = manager.bodies()
     trip = traffic._set_off()
@@ -322,7 +322,7 @@ def test_the_player_in_a_doorway_sends_people_out_by_the_other_door() -> None:
 
 def _walker_in_the_hallway(manager: SceneManager, here, waypoints):
     traffic = manager.traffic["mens"]
-    npc = traffic._new_trip().npc
+    npc = traffic.new_trip().npc
     npc.place(hallway_id(HOME_FLOOR), here)
     walker = traffic.trip_of(npc).walker
     walker.other_route = lambda blocker: None
@@ -332,8 +332,8 @@ def _walker_in_the_hallway(manager: SceneManager, here, waypoints):
 
 def test_outside_the_restroom_nobody_steps_into_a_wall() -> None:
     manager = _game()
-    ground = manager.traffic["mens"]._floor.ground
-    room = manager.traffic["mens"]._floor.classrooms[3]
+    ground = manager.traffic["mens"].outside._floor.ground
+    room = manager.traffic["mens"].outside._floor.classrooms[3]
     here = (room.outside["back"][0] + 150, room.outside["back"][1])
     npc, walker = _walker_in_the_hallway(manager, here, [(here[0], room.aisles[2])])
     for _ in range(180):
@@ -345,7 +345,7 @@ def test_outside_the_restroom_nobody_steps_into_a_wall() -> None:
 def test_a_route_that_first_leads_away_is_getting_on() -> None:
     """Out by the far door, say: not stuck (it would push through people)."""
     manager = _game()
-    y = manager.traffic["mens"]._floor.hallway_top + 75
+    y = manager.traffic["mens"].outside._floor.hallway_top + 75
     npc, walker = _walker_in_the_hallway(manager, (2000, y), [(2600, y), (2600, y + 30), (1900, y + 30)])
     for _ in range(180):
         walker.walk(FRAME, manager.bodies())
@@ -375,7 +375,7 @@ def test_a_break_seen_from_the_hallway() -> None:
                 npc = trip.npc
                 if npc.location is None:
                     continue
-                seat = traffic.seat_of(trip)
+                seat = traffic.outside.seat_of(trip)
                 here[npc] = (tuple(npc.position), floor, seat)
                 if npc.location != room_id:
                     assert not bodies.blocked_by_map(npc.location, npc.rect), npc.npc_id

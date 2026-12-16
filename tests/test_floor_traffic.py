@@ -1,4 +1,4 @@
-"""M4-1: NPCs in the six restrooms of the big map (floor_traffic).
+"""M4-1: NPCs in the six restrooms of the big map (floor_journey).
 
 Inside a restroom they are V5's (test_restroom_traffic). Here: the ways
 through all six (left for right, and the women's, whose first lines stand
@@ -15,7 +15,7 @@ import pytest
 
 from collision import Bodies
 from floor_plan import floor_plan, floor_location
-from floor_traffic import FloorTraffic
+from floor_journey import FloorJourney
 from layout_prototypes import RUN_SPEED
 from map_data import FLOORS, HOME_FLOOR, hallway_id
 from npc import FemaleNormalStudent, MaleNormalStudent
@@ -59,7 +59,7 @@ def test_every_restroom_of_every_floor_has_its_own_npcs_and_no_others_run() -> N
     manager = _game()
     assert len(ROOMS) == 6 and set(manager.traffic) == set(ROOMS)
     for room_id, traffic in manager.traffic.items():
-        assert isinstance(traffic, FloorTraffic) and traffic.restroom_id == room_id
+        assert isinstance(traffic.outside, FloorJourney) and traffic.restroom_id == room_id
         women = room_id.startswith("womens")
         assert len(traffic.queues) == (5 if women else 3)
         for npc in traffic.npcs:
@@ -89,7 +89,7 @@ def test_every_way_can_be_walked_by_a_persons_body(room_id: str) -> None:
     ways = traffic.ways
 
     def at(point):
-        trip = traffic._new_trip()
+        trip = traffic.new_trip()
         trip.npc.place(room_id, point)
         return trip
 
@@ -122,7 +122,7 @@ def test_the_way_out_ends_clear_of_the_wall_whichever_way_a_body_lies(room_id: s
     the doorway is part of the restroom."""
     manager = _game()
     traffic = manager.traffic[room_id]
-    npc = traffic._new_trip().npc
+    npc = traffic.new_trip().npc
     for across in (True, False):
         size = npc.body_size_facing((1, 0) if across else (0, 1))
         for x, y in (traffic.ways.entry, traffic.ways.exit):
@@ -173,7 +173,7 @@ def test_a_break_on_the_big_map(seed: int) -> None:
             for trip in traffic.trips:
                 npc, walker = trip.npc, trip.walker
                 phases[room_id].add(trip.phase)
-                if trip not in traffic._visitors and trip not in traffic._climbing:  # M5-1
+                if trip not in traffic.outside._visitors and trip not in traffic.outside._climbing:  # M5-1
                     assert manager.space_of(npc.location) == floor_space
                 here = _here(trip)
                 if npc in last:

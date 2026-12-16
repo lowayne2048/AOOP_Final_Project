@@ -27,7 +27,7 @@ def run_one(seed, speed, verbose):
                        else (pl((m.position.x, m.position.y)), round(line.across((m.position.x, m.position.y)) - line.across(line.head), 1)) for m in q.members])
     for f in range(90 * 60):
         if f % 150 == 75 and len(q) < 4:
-            trip = t._new_trip(); q.join(trip.npc); trip.queue = q; trip._phase = TripPhase.QUEUED
+            trip = t.new_trip(); q.join(trip.npc); trip.queue = q; trip._phase = TripPhase.QUEUED
             trip.npc.place(ROOM, line.place(5)); trip.waypoints = []
         if not any(tr.stall is run.stall(1) and tr.phase in (TripPhase.USING, TripPhase.ENTERING, TripPhase.OPENING_DOOR, TripPhase.TO_STALL) for tr in t.trips) and rng.random() < 0.002:
             pass

@@ -217,7 +217,7 @@ python main.py --help               # 列出所有選項
 | 檔案 | 內容 |
 |---|---|
 | `main.py` | 程式進入點（啟動選項） |
-| `floor_plan.py`、`floor_traffic.py` | 大地圖：整層樓的地圖（教室、走廊、廁所、樓梯間、頂樓）與六間廁所的 NPC 人流 |
+| `floor_plan.py`、`floor_journey.py` | 大地圖：整層樓的地圖（教室、走廊、廁所、樓梯間、頂樓）與六間廁所的 NPC 人流 |
 | `classroom_ways.py`、`floor_walker.py`、`player_sight.py` | 大地圖的 NPC 在教室與走廊怎麼走、玩家看不看得到某個位置 |
 | `frontend3d/` | Panda3D 第一人稱畫面與輸入（只讀取遊戲狀態） |
 | `debug_tools.py` | 開發工具的時鐘（暫停、逐幀、快轉） |

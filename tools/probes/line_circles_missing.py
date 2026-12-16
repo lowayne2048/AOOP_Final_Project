@@ -21,7 +21,7 @@ for seed in range(40):
     target = None; streak = longest = 0
     for f in range(60 * 60):
         if f % 120 == 30 and len(q) < 4:
-            trip = t._new_trip(); q.join(trip.npc); trip.queue = q; trip._phase = TripPhase.QUEUED
+            trip = t.new_trip(); q.join(trip.npc); trip.queue = q; trip._phase = TripPhase.QUEUED
             trip.npc.place(ROOM, line.place(5)); trip.waypoints = []
         if target is None or rng.random() < 0.02:
             target = line.point(line.along(line.head) + rng.uniform(20, 110), line.across(line.head) + rng.uniform(-6, 6))

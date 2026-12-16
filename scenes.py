@@ -19,7 +19,7 @@ from layout_prototypes import BODIES as LAYOUT_BODIES
 from layout_prototypes import WALK_SPEED as LAYOUT_WALK_SPEED
 from layout_prototypes import SPEED_SCALE as LAYOUT_SPEED_SCALE
 from floor_plan import FLIGHT, MAP_FLOORS, STAIR_WALL, TREAD, FloorPlan, floor_plan
-from floor_traffic import DoorTurns, FloorTraffic
+from floor_journey import DoorTurns, FloorJourney
 from hud import (
     GameOverAction,
     GameOverPanel,
@@ -484,15 +484,16 @@ class SceneManager:
             for kind in RESTROOM_KINDS:
                 room = rooms[restroom_id(kind, floor)]
                 part = stalls.only(room.room_id, room.map.gender)
-                traffic = FloorTraffic(
-                    room,
+                layout = room.map.npc_layout
+                assert layout is not None
+                traffic = RestroomTraffic(
                     part,
                     Random(self.rng.randrange(2**32)),
                     traffic_settings(room.room_id),
+                    layout=layout,
                     bodies=LAYOUT_BODIES,
                     speed_scale=LAYOUT_SPEED_SCALE,
-                    ways=ways,
-                    turns=turns,
+                    outside=FloorJourney(room, ways=ways, turns=turns),
                 )
                 traffic.populate_initial()
                 self.traffic[room.room_id] = traffic
@@ -500,11 +501,12 @@ class SceneManager:
                 self._spaces[room.room_id] = plan.location_id
         # M5-1: who may walk on to which floor's.
         grounds = {floor: ways.ground for floor, ways in self.floor_ways.items()}
-        for room_id, traffic in self.traffic.items():
-            assert isinstance(traffic, FloorTraffic)
-            traffic.other_grounds = grounds
-            traffic.other_floors = {
-                floor: self.traffic[restroom_id(restroom_kind(room_id), floor)]
+        journeys = {room_id: traffic.outside for room_id, traffic in self.traffic.items()}
+        for room_id, journey in journeys.items():
+            assert isinstance(journey, FloorJourney)
+            journey.other_grounds = grounds
+            journey.other_floors = {
+                floor: journeys[restroom_id(restroom_kind(room_id), floor)]
                 for floor in FLOORS
                 if floor != floor_of(room_id)
             }
@@ -951,7 +953,7 @@ class FloorScene(RestroomScene):
     classrooms, the hallway, both restrooms and the stairwells, walked in
     first person with no scene change. Stalls work as in a restroom (both
     restrooms' at once: one stall manager for the floor). frontend3d draws
-    what the player sees. M4-1: every floor's restrooms have NPCs (floor_traffic).
+    what the player sees. M4-1: every floor's restrooms have NPCs (floor_journey).
 
     M2a: every floor, one at a time: the stairs are walked (map_data.Step),
     the player as high as the step they stand on (``elevation``, px over

@@ -83,7 +83,7 @@ def test_up_and_down_without_a_jump_as_the_same_one() -> None:
     ways, traffic = manager.floor_ways[HOME_FLOOR], manager.traffic["mens"]
     traffic._bodies = manager.bodies()
     trip = _set_off(traffic, ways)
-    seat, npc = traffic.seat_of(trip), trip.npc
+    seat, npc = traffic.outside.seat_of(trip), trip.npc
     mate = npc.looks_like
     figure = view.desks.sitters[mate].figure
     assert look_of(npc) == look_of(mate) == figure.look
@@ -123,7 +123,7 @@ def test_whoever_is_gone_from_another_class_and_the_last_game_are_let_go() -> No
     ways = manager.floor_ways[HOME_FLOOR]
     number = next(number for number in ways.classrooms if number != ways.home)
     seat = ways.classrooms[number].seats[0]
-    trip = manager.traffic["mens"]._new_trip()
+    trip = manager.traffic["mens"].new_trip()
     manager.traffic["mens"]._trips.remove(trip)
     ways.sees = lambda point: True
     ways.sit_down(seat, trip.npc)

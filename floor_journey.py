@@ -1,4 +1,6 @@
-"""NPC traffic of one restroom on a floor of the big map (M4).
+"""Where the NPCs of a restroom on the big map come from and go to (M4;
+RF-3c: from FloorTraffic, a RestroomTraffic subclass, to an Outside
+strategy its traffic has).
 
 Inside the restroom everything is RestroomTraffic's (V5). The floor is one
 map, so nobody is put from one place into another: an NPC walks through the
@@ -31,7 +33,6 @@ from random import Random
 
 import pygame
 
-from body_shape import Body
 from classmates import GET_UP_S
 from classroom_ways import LANE_SPREAD, FloorGround, FloorWays, Gate, Seat, seat_order
 from floor_plan import STAIR_WIDTH, FloorRestroom
@@ -41,11 +42,9 @@ from map_data import FLOORS, Point, floor_of, hallway_id, restroom_id
 from npc import NPC, DelinquentPersonality, LonerPersonality
 from npc_trip import NPCTrip, TripPhase
 from npc_walker import NPCWalker
-from restroom_traffic import RestroomTraffic, StallFilter
-from stall import Availability
+from restroom_outside import Outside
 from routing_walker import STANDING_S
-from stall_manager import StallManager
-from traffic_settings import TrafficSettings
+from stall import Availability
 
 # How near a classroom door's first route point an NPC asks for its turn.
 GATE_REACH = {"out": 40, "in": 60}
@@ -88,19 +87,14 @@ class DoorTurns:
         return True
 
 
-class FloorTraffic(RestroomTraffic):
-    """RestroomTraffic for ``restroom``, its NPCs walking to it from their
-    classrooms and back."""
+class FloorJourney(Outside):
+    """The outside of ``restroom`` on the big map: its NPCs walk to it from
+    their classrooms and back."""
 
     def __init__(
         self,
         restroom: FloorRestroom,
-        stall_manager: StallManager,
-        rng: Random,
-        settings: TrafficSettings,
         *,
-        bodies: Mapping[str, Body],
-        speed_scale: float,
         ways: FloorWays,
         turns: DoorTurns,
     ) -> None:
@@ -110,33 +104,26 @@ class FloorTraffic(RestroomTraffic):
         # Where everyone out of their seat sits, and the line in the
         # hallway's lanes each keeps to (px from its middle).
         self._seats: dict[NPCTrip, Seat] = {}
-        self._lines: dict[NPCTrip, float] = {}
+        self._lanes: dict[NPCTrip, float] = {}
         self._rising: dict[NPCTrip, float] = {}  # for how long they have been getting up
         # M5-1: the traffic of this restroom's gender on every other floor;
         # whoever is here from one of them; who means to go to which; who is
         # on a staircase, to which floor; and who has moved once already.
-        self.other_floors: Mapping[int, FloorTraffic] = {}
+        self.other_floors: Mapping[int, FloorJourney] = {}
         self.other_grounds: Mapping[int, FloorGround] = {}
-        self._visitors: dict[NPCTrip, FloorTraffic] = {}
+        self._visitors: dict[NPCTrip, FloorJourney] = {}
         self._moving_to: dict[NPCTrip, int] = {}
         self._climbing: dict[NPCTrip, tuple[int, float]] = {}
         self._moved: set[NPCTrip] = set()
         self._stepped: set[NPCTrip] = set()  # handed over, and moved this frame already
         self._floor_number = floor_of(restroom.room_id)
-        layout = restroom.map.npc_layout
-        assert layout is not None
-        super().__init__(
-            stall_manager, rng, settings, layout=layout, bodies=bodies, speed_scale=speed_scale
-        )
 
-    def _walker_for(self, npc: NPC) -> NPCWalker:
-        return FloorWalker(npc, self.router, self._floor.ground)
+    def walker_for(self, npc: NPC) -> NPCWalker:
+        return FloorWalker(npc, self._host.router, self._floor.ground)
 
-    def _new_trip(self) -> NPCTrip:
-        trip = super()._new_trip()
+    def took_on(self, trip: NPCTrip) -> None:
         self._take_on(trip, trip.walker)
-        self._lines[trip] = self._own_random(trip).uniform(-LANE_SPREAD, LANE_SPREAD)
-        return trip
+        self._lanes[trip] = self._own_random(trip).uniform(-LANE_SPREAD, LANE_SPREAD)
 
     def _take_on(self, trip: NPCTrip, walker: NPCWalker) -> None:
         assert isinstance(walker, FloorWalker)
@@ -147,11 +134,11 @@ class FloorTraffic(RestroomTraffic):
     def _own_random(trip: NPCTrip) -> Random:
         return seat_order(trip.npc.npc_id, trip.npc.walk_speed)
 
-    def _place_if_free(self, trip: NPCTrip, location: str, point: Point) -> bool:
+    def place(self, trip: NPCTrip, location: str, point: Point) -> bool:
         """On through the entrance: it walked there, so nothing moves. Only
         someone who was nowhere yet is put at ``point``."""
         if trip.npc.location is None:
-            return super()._place_if_free(trip, location, point)
+            return super().place(trip, location, point)
         trip.npc.location = location
         return True
 
@@ -160,7 +147,7 @@ class FloorTraffic(RestroomTraffic):
 
     # --- From a seat to the restroom ------------------------------------------------
 
-    def _step_out_of_classroom(self, trip: NPCTrip) -> bool:
+    def set_off(self, trip: NPCTrip) -> bool:
         """Up from a seat the player does not see, of its class or else of
         another; with none, it stays seated for now. A classmate of the
         player's may be seen."""
@@ -169,7 +156,7 @@ class FloorTraffic(RestroomTraffic):
             if mate is None and self._floor.sees(seat.spot):
                 continue
             route = self._route_out(trip, seat.spot, self._standing(trip))
-            if route is None or not self._place_if_free(trip, self.hallway, seat.spot):
+            if route is None or not self.place(trip, self._host.hallway, seat.spot):
                 continue
             trip.npc.face((0, -1))
             trip.waypoints = route
@@ -212,52 +199,44 @@ class FloorTraffic(RestroomTraffic):
         self._floor.taken.add(seat)
 
     def _route_out(self, trip: NPCTrip, here: Point, standing: list[pygame.Rect]) -> list[Point] | None:
-        route = self._floor.way_out(here, self._restroom.outside_in, self._lines[trip], standing, trip.npc.body)
-        return None if route is None else [*route, self._ways.entry]
+        route = self._floor.way_out(here, self._restroom.outside_in, self._lanes[trip], standing, trip.npc.body)
+        return None if route is None else [*route, self._host.ways.entry]
 
     def send_in(self) -> NPCTrip | None:
-        trip = self._new_trip()
-        if not self._place_if_free(trip, self.hallway, self._restroom.outside_in):
-            self._trips.remove(trip)
+        trip = self._host.new_trip()
+        if not self.place(trip, self._host.hallway, self._restroom.outside_in):
+            self._host.release(trip)
             return None
-        trip.waypoints = [self._ways.entry]
+        trip.waypoints = [self._host.ways.entry]
         return trip
 
-    def _advance(self, trip: NPCTrip, dt: float, is_reserved: StallFilter) -> None:
+    def skips(self, trip: NPCTrip) -> bool:
         if trip in self._stepped:
             self._stepped.discard(trip)
-        else:
-            super()._advance(trip, dt, is_reserved)
+            return True
+        return False
 
-    def update(self, dt: float, *args, **kwargs) -> None:
-        super().update(dt, *args, **kwargs)
+    def after_update(self) -> None:
         self._floor.let_go()
 
-    def _step_to_restroom(self, trip: NPCTrip, dt: float, is_reserved: StallFilter) -> None:
+    def on_the_way(self, trip: NPCTrip, dt: float) -> bool:
         if trip in self._rising:
             self._rising[trip] += dt
             if self._rising[trip] < GET_UP_S:
                 trip.walker.wait()  # type: ignore[attr-defined]
-                return
+                return False
             del self._rising[trip]
         self._climb(trip)
-        if trip.npc.location != self.hallway or self._may_walk(trip):
-            super()._step_to_restroom(trip, dt, is_reserved)
+        return trip.npc.location != self._host.hallway or self._may_walk(trip)
 
     # --- M5-1: to another floor -----------------------------------------------------
 
-    def _head_for_a_stall(self, trip: NPCTrip, is_reserved: StallFilter) -> None:
-        if self._try_elsewhere(trip):
-            self._head_for_exit(trip)
-        else:
-            super()._head_for_a_stall(trip, is_reserved)
-
-    def _try_elsewhere(self, trip: NPCTrip) -> bool:
+    def goes_elsewhere(self, trip: NPCTrip) -> bool:
         """Whether, just in and seeing how long every line is, ``trip``
         means to go a floor up or down."""
         if (
             trip.phase is not TripPhase.TO_RESTROOM
-            or trip.npc.location != self.restroom_id
+            or trip.npc.location != self._host.restroom_id
             or trip in self._moved
             or trip in self._visitors
             or not self.other_floors
@@ -265,7 +244,7 @@ class FloorTraffic(RestroomTraffic):
             return False
         lines = [
             queue
-            for queue in self.lines.queues
+            for queue in self._host.lines.queues
             if queue.stall.availability is Availability.AVAILABLE
         ]
         if not lines or any(len(queue) < LONG_LINE for queue in lines):
@@ -316,41 +295,41 @@ class FloorTraffic(RestroomTraffic):
     def _go_to_another_floor(self, trip: NPCTrip) -> None:
         floor = self._moving_to.pop(trip)
         there = self.other_floors[floor]
-        line = self._lines[trip]
+        line = self._lanes[trip]
         if trip not in self._seats:
             self._sit(trip, next(self._seats_to_try(trip)))
         here = self._restroom.outside_out
         way, middle, out = self._stair_route(here, self._floor_number, floor, line)
         rest = self._floor.along_the_hallway(out, there._restroom.outside_in, line)
-        trip.npc.location = self.hallway
+        trip.npc.location = self._host.hallway
         trip.enter(TripPhase.TO_RESTROOM)
         self._hand_over(trip, there)
         there._visitors[trip] = self
-        there._lines[trip] = line
+        there._lanes[trip] = line
         there._climbing[trip] = (floor, middle)
-        trip.waypoints = [here, *way, *rest[1:], there._ways.entry]
+        trip.waypoints = [here, *way, *rest[1:], there._host.ways.entry]
 
     def _go_home(self, trip: NPCTrip) -> None:
         home = self._visitors.pop(trip)
-        del self._lines[trip]
+        del self._lanes[trip]
         here = self._restroom.outside_out
-        line = home._lines[trip]
+        line = home._lanes[trip]
         way, middle, out = self._stair_route(here, self._floor_number, home._floor_number, line)
         rest = home._route_home(trip, out, [])
         assert rest is not None
-        trip.npc.location = self.hallway
+        trip.npc.location = self._host.hallway
         trip.enter(TripPhase.TO_CLASSROOM)
         self._hand_over(trip, home)
         home._climbing[trip] = (home._floor_number, middle)
         trip.waypoints = [here, *way, *rest]
 
-    def _hand_over(self, trip: NPCTrip, to: FloorTraffic) -> None:
-        """``trip`` is ``to``'s from now on, walking by its rules."""
-        self._trips.remove(trip)
-        if to.elapsed_s == self.elapsed_s:  # (not updated yet this frame)
+    def _hand_over(self, trip: NPCTrip, to: FloorJourney) -> None:
+        """``trip`` is ``to``'s traffic's from now on, walking by its rules."""
+        self._host.release(trip)
+        if to._host.elapsed_s == self._host.elapsed_s:  # (not updated yet this frame)
             to._stepped.add(trip)
-        to._trips.append(trip)
-        walker = to._walker_for(trip.npc)
+        to._host.adopt(trip)
+        walker = to.walker_for(trip.npc)
         to._take_on(trip, walker)
         assert isinstance(walker, FloorWalker)
         walker.stand_on(self._ground_of(trip))
@@ -366,39 +345,38 @@ class FloorTraffic(RestroomTraffic):
 
     # --- And back -------------------------------------------------------------------
 
-    def _step_to_exit(self, trip: NPCTrip, dt: float, is_reserved: StallFilter) -> None:
-        if trip.walk(dt, self._bodies):
-            if trip in self._moving_to:
-                self._go_to_another_floor(trip)
-                return
-            if trip in self._visitors:
-                self._go_home(trip)
-                return
-            trip.npc.location = self.hallway
-            if trip not in self._seats:
-                # (Here since the bell: never seen coming from anywhere.)
-                self._sit(trip, next(self._seats_to_try(trip)))
-            outside = self._restroom.outside_out
-            route = self._route_home(trip, outside, self._standing(trip))
-            if route is None:
-                route = self._route_home(trip, outside, [])
-                assert route is not None
-            trip.waypoints = [outside, *route]
-            trip.enter(TripPhase.TO_CLASSROOM)
+    def out(self, trip: NPCTrip) -> None:
+        if trip in self._moving_to:
+            self._go_to_another_floor(trip)
+            return
+        if trip in self._visitors:
+            self._go_home(trip)
+            return
+        trip.npc.location = self._host.hallway
+        if trip not in self._seats:
+            # (Here since the bell: never seen coming from anywhere.)
+            self._sit(trip, next(self._seats_to_try(trip)))
+        outside = self._restroom.outside_out
+        route = self._route_home(trip, outside, self._standing(trip))
+        if route is None:
+            route = self._route_home(trip, outside, [])
+            assert route is not None
+        trip.waypoints = [outside, *route]
+        trip.enter(TripPhase.TO_CLASSROOM)
 
     def _route_home(self, trip: NPCTrip, here: Point, standing: list[pygame.Rect]) -> list[Point] | None:
-        return self._floor.way_home(here, self._seats[trip], self._lines[trip], standing, trip.npc.body)
+        return self._floor.way_home(here, self._seats[trip], self._lanes[trip], standing, trip.npc.body)
 
-    def _step_to_classroom(self, trip: NPCTrip, dt: float, is_reserved: StallFilter) -> None:
+    def step_home(self, trip: NPCTrip, dt: float) -> None:
         self._climb(trip)
         if not self._may_walk(trip):
             return
-        if trip.walk(dt, self._bodies) or self._at_seat(trip):
+        if trip.walk(dt, self._host.bodies) or self._at_seat(trip):
             trip.waypoints = []
             trip.npc.location = None
-            self._trips.remove(trip)
+            self._host.release(trip)
             self._floor.sit_down(self._seats.pop(trip), trip.npc)
-            del self._lines[trip]
+            del self._lanes[trip]
             self._moved.discard(trip)
 
     def _at_seat(self, trip: NPCTrip) -> bool:
@@ -415,15 +393,15 @@ class FloorTraffic(RestroomTraffic):
         """The bodies of those on this floor whom ``trip`` had better not
         count on moving: the player, ``blocker``, anyone who has stood still
         for a while."""
-        bodies = self._bodies
+        bodies = self._host.bodies
         if bodies is None:
             return []
         mine = trip.npc.rect
-        player = bodies.player_rect_at(self.hallway)
+        player = bodies.player_rect_at(self._host.hallway)
         rects = [] if player is None else [player]
         rects += [
             npc.rect
-            for npc in bodies.npcs_at(self.hallway)
+            for npc in bodies.npcs_at(self._host.hallway)
             if npc is not trip.npc and (npc is blocker or bodies.still_s_of(npc) >= STANDING_S)
         ]
         if trip.npc.location is None:
@@ -448,4 +426,4 @@ def floor_of_hallway(location: str | None) -> int:
     return next(floor for floor in FLOORS if hallway_id(floor) == location)
 
 
-__all__ = ["DoorTurns", "FloorTraffic"]
+__all__ = ["DoorTurns", "FloorJourney"]

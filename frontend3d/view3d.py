@@ -188,7 +188,7 @@ class View3D:
         if floor_ways:
             made = {npc: self.figures.get(npc_id) for npc_id, npc in self._whose.items()}
             self.desks.sync(floor_ways, 0.0 if still else dt, self.sight(scene), made.get, {npc.looks_like for npc in walkers})
-        rising = {npc: at for traffic in self.manager.traffic.values() if hasattr(traffic, "getting_up") for npc, at in traffic.getting_up().items()}
+        rising = {npc: at for traffic in self.manager.traffic.values() for npc, at in traffic.outside.getting_up().items()}
         self._forget_the_gone({npc.npc_id: npc for npc in (*walkers, *shown)})
         for npc, walker in walkers.items():
             if npc in shown:

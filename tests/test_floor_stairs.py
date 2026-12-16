@@ -7,7 +7,7 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
 import pytest  # noqa: E402
 
-import floor_traffic  # noqa: E402
+import floor_journey  # noqa: E402
 from floor_plan import floor_plan  # noqa: E402
 from floor_stairs import stair_height, stair_way  # noqa: E402
 from map_data import FLOORS, FP_FLOOR_HEIGHT, floor_of, hallway_id, restroom_kind  # noqa: E402
@@ -32,9 +32,9 @@ def test_the_ways_on_the_stairs_keep_clear_of_their_walls_and_climb_a_floor(floo
 
 @pytest.mark.parametrize("seed, going", [(7, 1.0), (11, 1.0)])
 def test_people_go_to_another_floor_and_home_again(monkeypatch, seed, going) -> None:
-    monkeypatch.setattr(floor_traffic, "CHANCE_OF_MOVING", going)
-    monkeypatch.setattr(floor_traffic, "CHANCE_BY_MANNER", {})
-    monkeypatch.setattr(floor_traffic, "LONG_LINE", 1)
+    monkeypatch.setattr(floor_journey, "CHANCE_OF_MOVING", going)
+    monkeypatch.setattr(floor_journey, "CHANCE_BY_MANNER", {})
+    monkeypatch.setattr(floor_journey, "LONG_LINE", 1)
     manager = _game(seed)
     last: dict = {}
     visited: dict = {}  # npc -> the floor it went to
@@ -55,22 +55,22 @@ def test_people_go_to_another_floor_and_home_again(monkeypatch, seed, going) -> 
                             assert trip in traffic.trips
                             climbed_high = True
                 last[npc] = (here, npc.location)
-                if trip in traffic._visitors:
+                if trip in traffic.outside._visitors:
                     visited[npc] = floor_of(room_id)
-                    assert floor_of(room_id) != floor_of(traffic._visitors[trip].restroom_id)
+                    assert floor_of(room_id) != traffic.outside._visitors[trip]._floor_number
                     assert restroom_kind(room_id) == restroom_kind(npc.npc_id.rpartition("-npc-")[0])
                 elif npc in visited and trip.phase is TripPhase.TO_CLASSROOM:
                     assert floor_of(room_id) == floor_of(npc.npc_id.rpartition("-npc-")[0])
                     home_again.add(npc)
-                if trip.phase is not TripPhase.QUEUED and trip in traffic._climbing:
+                if trip.phase is not TripPhase.QUEUED and trip in traffic.outside._climbing:
                     assert trip.walker.blocked_s < 5, (npc.npc_id, here)
     assert climbed_high and len(visited) >= 5 and len(home_again) >= 1
     assert all(abs(floor - floor_of(npc.npc_id.rpartition("-npc-")[0])) == 1 for npc, floor in visited.items())
 
 
 def test_nobody_moves_on_unless_every_line_is_long(monkeypatch) -> None:
-    monkeypatch.setattr(floor_traffic, "LONG_LINE", 99)
+    monkeypatch.setattr(floor_journey, "LONG_LINE", 99)
     manager = _game(7)
     for _ in range(round(100 / FRAME)):
         manager.update(FRAME, _NoKeys())
-        assert not any(traffic._visitors or traffic._moving_to for traffic in manager.traffic.values())
+        assert not any(traffic.outside._visitors or traffic.outside._moving_to for traffic in manager.traffic.values())

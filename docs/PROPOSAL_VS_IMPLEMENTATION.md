@@ -5,7 +5,7 @@
 | 企劃 | 目前實作 |
 |---|---|
 | A* 尋路（`AStarPathfinder`） | 只在 V5 廁所（含大地圖的六間；`walk_grid.py`、`routing_walker.py`，被擋時才找另一條路）。其他地方 NPC 沿 `map_data.py` 的固定走道、車道與航點移動，加上前瞻繞行與讓路 |
-| 選廁所策略（Strategy Pattern） | 未實作 Strategy。NPC 先去自己樓層的同性廁所；大地圖到觀察點時每條隊伍都有 2 人以上，依個性有機率（一般 50%、不良 70%、孤僻 30%，每人最多一次）改去上一層或下一層的同性廁所（M5-1，`floor_traffic.py`）。出發時就選別層、依個性的策略、記憶留到 M5-2。NPC 以固定規則選隔間：開著且空的直接進、門關著就推門試、都不行排最短隊伍、全滿回教室 |
+| 選廁所策略（Strategy Pattern） | 未實作 Strategy。NPC 先去自己樓層的同性廁所；大地圖到觀察點時每條隊伍都有 2 人以上，依個性有機率（一般 50%、不良 70%、孤僻 30%，每人最多一次）改去上一層或下一層的同性廁所（M5-1，`floor_journey.py`）。RF-3c 起廁所外的走法是策略物件（`Outside`：單獨一間的 `EntranceOnly`、大地圖的 `FloorJourney`），但選廁所本身仍是固定規則。出發時就選別層、依個性的策略、記憶留到 M5-2。NPC 以固定規則選隔間：開著且空的直接進、門關著就推門試、都不行排最短隊伍、全滿回教室 |
 | `ObservationSystem`／`RestroomMemory` | 未實作。改為「只依看得到的資訊判斷」（門開著、有人排隊、推門結果），沒有跨時間的記憶 |
 | `NPCBehavior` FSM | 行程狀態機在 `npc_trip.py`（`TripPhase`、`TRANSITIONS`、`NPCTrip`），各狀態的動作在 `restroom_traffic.py`；`behavior.py` 改為隔間內的行為（一般、抽菸、吃東西） |
 | `QueueManager`（廁所一條隊） | 改為每間隔間一個 `StallQueue`（FIFO，NPC 可插隊） |

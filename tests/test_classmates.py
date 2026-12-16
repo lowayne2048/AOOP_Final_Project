@@ -17,9 +17,9 @@ from tests.test_classroom_ways import FRAME, _game, _NoKeys  # noqa: E402
 def _set_off(traffic, ways):
     """The next NPC of ``traffic`` who is one of the player's classmates."""
     for _ in range(200):
-        trip = traffic._new_trip()
+        trip = traffic.new_trip()
         trip.class_number = ways.home
-        if traffic._step_out_of_classroom(trip) and trip.npc.looks_like is not None:
+        if traffic.outside.set_off(trip) and trip.npc.looks_like is not None:
             return trip
         traffic._trips.remove(trip)
     raise AssertionError("no classmate sets off")
@@ -55,7 +55,7 @@ def test_a_classmate_gets_up_seen_goes_and_sits_down_again(kind) -> None:
     traffic._bodies = manager.bodies()
     before = dict(ways.seated)
     trip = _set_off(traffic, ways)
-    seat, npc = traffic.seat_of(trip), trip.npc
+    seat, npc = traffic.outside.seat_of(trip), trip.npc
     mate = before[seat]
     assert npc.looks_like is mate and type(npc) is type(mate)
     assert seat not in ways.seated and seat in ways.taken and seat not in ways.free_seats(ways.home)
@@ -63,10 +63,10 @@ def test_a_classmate_gets_up_seen_goes_and_sits_down_again(kind) -> None:
     up = round(GET_UP_S / FRAME)
     for frame in range(up - 2):
         manager.update(FRAME, _NoKeys())
-        assert tuple(npc.position) == seat.spot and npc in traffic.getting_up(), frame
+        assert tuple(npc.position) == seat.spot and npc in traffic.outside.getting_up(), frame
     for _ in range(40):
         manager.update(FRAME, _NoKeys())
-    assert not traffic.getting_up() and math.dist(npc.position, seat.spot) > 10
+    assert not traffic.outside.getting_up() and math.dist(npc.position, seat.spot) > 10
     for _ in range(round(240 / FRAME)):
         manager.update(FRAME, _NoKeys())
         if trip not in traffic.trips:

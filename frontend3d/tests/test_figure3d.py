@@ -18,6 +18,7 @@ from frontend3d.figure3d import _STYLES, PARTS, Figure  # noqa: E402
 from frontend3d.looks3d import HEIGHTS, STYLES, Look, look_of, random_look  # noqa: E402
 from frontend3d.people3d import person_heading  # noqa: E402
 from npc import FemaleNormalStudent, MaleDelinquentStudent, MaleLonerStudent, MaleNormalStudent  # noqa: E402
+from restroom_outside import EntranceOnly  # noqa: E402
 
 BODIES = {"male": (0.50, 0.26), "female": (0.40, 0.28)}  # map_data's, m
 ALL = [(gender, style) for gender in STYLES for style in STYLES[gender]]
@@ -188,7 +189,8 @@ def _view(npcs):
     """A View3D with only its people, over traffic of ``npcs``."""
     from frontend3d.view3d import View3D
 
-    traffic = SimpleNamespace(trips=[SimpleNamespace(npc=npc, walker=None) for npc in npcs])
+    # (RF-3c: a restroom on its own: nobody getting up from a seat.)
+    traffic = SimpleNamespace(trips=[SimpleNamespace(npc=npc, walker=None) for npc in npcs], outside=EntranceOnly())
     view = View3D(NodePath("render"), NodePath("camera"), SimpleNamespace(traffic={"mens": traffic}))
     scene = SimpleNamespace(stall_manager=SimpleNamespace(restroom_id="mens"), traffics=lambda: [traffic])
     inside: list = []

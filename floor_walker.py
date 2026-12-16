@@ -2,7 +2,7 @@
 and outside it one that never steps into a wall, a desk or an open door
 either. Held up there it does not look for a way with A*: it asks for
 another route (``other_route``: out by the other door, round by another
-aisle, floor_traffic) and otherwise goes round people as any NPCWalker.
+aisle, floor_journey) and otherwise goes round people as any NPCWalker.
 """
 
 from __future__ import annotations
