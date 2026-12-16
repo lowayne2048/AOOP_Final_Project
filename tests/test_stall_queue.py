@@ -315,7 +315,7 @@ def test_first_in_line_goes_in_when_the_stall_frees_and_the_rest_move_up() -> No
     inside.begin_stall_use(999)
     queue = world.traffic.queue_for(stall)
     world.run_until(lambda: len(queue) >= 3, 60)
-    world.traffic._next_arrival_s = 999.0
+    world.traffic.arrivals.set_next_in(999.0)
     first, second = queue.members[0], queue.members[1]
     world.run(10)  # everyone reaches their spot
 

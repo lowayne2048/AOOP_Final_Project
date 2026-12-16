@@ -434,7 +434,7 @@ def test_game_tells_the_player_when_an_npc_pushes_their_door() -> None:
     stall = scene.stall_manager.get_stall("mens-1")
     _stand(manager.player, stall.npc_use_point)
     _wait(manager, 1)
-    traffic._next_arrival_s = 999
+    traffic.arrivals.set_next_in(999)
     trip = traffic._set_off()
 
     messages = set()

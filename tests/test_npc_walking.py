@@ -74,9 +74,9 @@ class World:
         raise AssertionError("condition not reached in time")
 
     def send_one(self):
-        self.traffic._next_arrival_s = 0.001
+        self.traffic.arrivals.set_next_in(0.001)
         self.tick()
-        self.traffic._next_arrival_s = 999.0
+        self.traffic.arrivals.set_next_in(999.0)
         return self.traffic.trips[-1]
 
 

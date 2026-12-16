@@ -32,14 +32,14 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
-from itertools import count
 from random import Random
 
 import pygame
 
+from arrivals import Arrivals
 from body_shape import Body
 from collision import Bodies
-from map_data import CLASSROOM_CENTERS, Point, floor_of, hallway_id
+from map_data import Point, floor_of, hallway_id
 from npc import NPC
 from npc_trip import NPCTrip, TripPhase
 from npc_walker import EXCUSE_AFTER_S, NPCWalker
@@ -95,7 +95,6 @@ class RestroomTraffic:
         speed_scale: float,
     ) -> None:
         self._person_bodies = dict(bodies)
-        self._speed_scale = speed_scale
         gender = stall_manager.gender
         if gender is None or gender not in settings.npc_types:
             raise ValueError(
@@ -105,10 +104,8 @@ class RestroomTraffic:
         # R1d-2: where NPCs walk in this restroom (entry, the way in, the
         # lines, the gaps out); each stall's line is its queue's ``line``.
         self._ways: TailJoinLayout = layout
-        self._npc_types = settings.npc_types[gender]
         self._rng = rng
         self._settings = settings
-        self._ids = count(1)
         self._trips: list[NPCTrip] = []
         self._hallway = hallway_id(floor_of(stall_manager.restroom_id))
         self._player_notices: list[str] = []
@@ -123,9 +120,15 @@ class RestroomTraffic:
         )
         # Seconds since the bell (the traffic starts with the attempt).
         self._elapsed_s = 0.0
-        self._next_arrival_s = self._draw_arrival_interval()
-        # 07T-2b: a test can stop new NPCs from setting off.
-        self._arrivals_stopped = False
+        # RF-3b-4: who comes next, and when (draws from the same rng).
+        self.arrivals = Arrivals(
+            rng,
+            settings,
+            restroom_id=stall_manager.restroom_id,
+            npc_types=settings.npc_types[gender],
+            bodies=self._person_bodies,
+            speed_scale=speed_scale,
+        )
         # Who else is around (Task 06C-1); None while nobody collides.
         self._bodies: Bodies | None = None
         # Times an NPC had to pass through other NPCs (a jam), for checks.
@@ -195,7 +198,7 @@ class RestroomTraffic:
 
     @property
     def next_arrival_s(self) -> float:
-        return self._next_arrival_s
+        return self.arrivals.next_s
 
     # RF-3b-2: the lines and the player in them are StallLines'; these keep
     # the traffic the one thing the scene and the view talk to.
@@ -288,11 +291,11 @@ class RestroomTraffic:
 
     @property
     def arrivals_stopped(self) -> bool:
-        return self._arrivals_stopped
+        return self.arrivals.stopped
 
     def stop_arrivals(self) -> None:
         """No more NPCs set off for this restroom."""
-        self._arrivals_stopped = True
+        self.arrivals.stop()
 
     def place_in_stall(self, stall: Stall, stay_s: float) -> NPCTrip:
         """A new NPC inside ``stall``, coming out after ``stay_s`` seconds."""
@@ -380,12 +383,9 @@ class RestroomTraffic:
             self._ask_player_to_step_aside(trip)
 
         self._elapsed_s += dt
-        if self._arrivals_stopped:
-            return
-        self._next_arrival_s -= dt
-        if self._next_arrival_s <= 0:
+        if self.arrivals.due(dt):
             self._set_off()
-            self._next_arrival_s = self._draw_arrival_interval()
+            self.arrivals.draw_next(self._elapsed_s)
 
     def _ask_player_to_step_aside(self, trip: NPCTrip) -> None:
         """An NPC kept waiting by the player in this restroom says so, once."""
@@ -840,16 +840,7 @@ class RestroomTraffic:
     # --- Helpers ------------------------------------------------------------
 
     def _new_trip(self) -> NPCTrip:
-        npc_type = self._pick_npc_type()
-        number = next(self._ids)
-        low, high = self._walk_speed_range(npc_type)
-        npc = npc_type(
-            f"{self.restroom_id}-npc-{number}",
-            f"{npc_type.__name__} {number}",
-            walk_speed=self._rng.uniform(low, high),
-        )
-        self._dress(npc)
-        class_number = self._rng.choice(CLASSROOM_CENTERS)[0]
+        npc, class_number = self.arrivals.new_person()
         trip = NPCTrip(npc, class_number, self._walker_for(npc))
         self._trips.append(trip)
         if self._bodies is not None:
@@ -860,26 +851,8 @@ class RestroomTraffic:
         walker.instead_of_end = lambda: self._other_look_spot(trip)
         return trip
 
-    def _walk_speed_range(self, npc_type: type[NPC]) -> tuple[float, float]:
-        return npc_type.walk_speed_range(self._speed_scale)
-
-    def _dress(self, npc: NPC) -> None:
-        # A new body lies across the way up and down the map: someone placed
-        # at a toilet straight away faces V5's doors (the top wall).
-        npc.set_body(self._person_bodies[npc.gender])
-
     def _walker_for(self, npc: NPC) -> NPCWalker | None:
         return RoutingWalker(npc, self.router)
-
-    def _pick_npc_type(self) -> type[NPC]:
-        types = [npc_type for npc_type, _ in self._npc_types]
-        weights = [weight for _, weight in self._npc_types]
-        return self._rng.choices(types, weights)[0]
-
-    def _draw_arrival_interval(self) -> float:
-        low, high = self._settings.arrival_interval_s
-        factor = self._settings.arrival_factor(self._elapsed_s)
-        return self._rng.uniform(low, high) * factor
 
     # --- R1d-3b/3c: the lines joined from their tails, the player in them ----------
 

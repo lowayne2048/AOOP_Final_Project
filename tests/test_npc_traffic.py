@@ -213,7 +213,7 @@ def test_npc_leaves_when_done_unlocking_and_opening_the_door() -> None:
 
 def test_new_npc_sets_off_after_the_interval_and_walks_into_a_free_closed_stall() -> None:
     traffic = _traffic(seed=4, arrival_interval_s=(5.0, 999.0))
-    traffic._next_arrival_s = 5.0
+    traffic.arrivals.set_next_in(5.0)
 
     traffic.update(4.9)
     assert not traffic.npcs
@@ -292,7 +292,7 @@ def test_npc_lines_up_for_an_empty_stall_whose_door_was_left_open() -> None:
 
 def test_npc_sets_off_even_when_no_stall_is_free_and_waits_in_line() -> None:
     traffic = _traffic(seed=8, arrival_interval_s=(5.0, 999.0))
-    traffic._next_arrival_s = 5.0
+    traffic.arrivals.set_next_in(5.0)
 
     traffic.update(5.1, lambda stall: True)
     assert len(traffic.npcs) == 1
