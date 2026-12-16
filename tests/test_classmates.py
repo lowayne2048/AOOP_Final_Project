@@ -81,13 +81,14 @@ def test_a_classmate_gets_up_seen_goes_and_sits_down_again(kind) -> None:
 def test_nobody_is_there_twice_nor_lost_in_a_break() -> None:
     """Everyone of the class is at their desk or out as one NPC; those out
     at the bell take the empty seats."""
-    manager = _game(3)
+    manager = _game(1)  # M4-4.1: five of class 3 go out (seed 3: only one)
     ways = manager.floor_ways[HOME_FLOOR]
     class_ = set(ways.seated.values())
     went = set()
     for _ in range(round(100 / FRAME)):
         manager.update(FRAME, _NoKeys())
-        trips = [trip for kind in ("mens", "womens") for trip in manager.traffic[kind].trips]
+        # (Any floor's restroom: M5-1 sends some up or down the stairs.)
+        trips = [trip for traffic in manager.traffic.values() for trip in traffic.trips]
         out = [trip.npc.looks_like for trip in trips if trip.npc.looks_like is not None]
         sitting = [npc for seat, npc in ways.seated.items() if seat.class_number == ways.home]
         assert len(set(out)) == len(out) and not set(out) & set(sitting)

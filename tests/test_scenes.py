@@ -34,15 +34,15 @@ def test_character_selection_sets_gender_and_starting_class() -> None:
     manager.start_game("male")
     assert manager.player is not None
     assert manager.player.gender == "male"
-    assert manager.player.class_number == 4
-    assert manager.player.classroom == "4班"
+    assert manager.player.class_number == 3
+    assert manager.player.classroom == "3班"
     assert isinstance(manager.current_scene, FloorScene)
 
     manager.start_game("female")
     assert manager.player is not None
     assert manager.player.gender == "female"
-    assert manager.player.class_number == 3
-    assert manager.player.classroom == "3班"
+    assert manager.player.class_number == 4
+    assert manager.player.classroom == "4班"
 
 
 def test_start_scene_buttons_select_the_matching_character() -> None:
@@ -59,7 +59,7 @@ def test_start_scene_buttons_select_the_matching_character() -> None:
 
     assert manager.player is not None
     assert manager.player.gender == "female"
-    assert manager.player.class_number == 3
+    assert manager.player.class_number == 4
 
 
 def test_player_cannot_leave_hallway_world_bounds() -> None:
@@ -229,7 +229,7 @@ def test_start_scene_keyboard_selection_waits_for_enter() -> None:
 
     assert manager.player is not None
     assert manager.player.gender == "female"
-    assert manager.player.class_number == 3
+    assert manager.player.class_number == 4
     assert manager.character_session is not None
     assert manager.character_session.failures == 0
 
@@ -410,7 +410,7 @@ def test_retry_preserves_character_class_and_failures_but_resets_attempt() -> No
     assert manager.state is GameState.PLAYING
     assert manager.character_session is session
     assert session.gender == "male"
-    assert session.class_number == 4
+    assert session.class_number == 3
     assert session.failures == 1
     assert session.attempts_started == 2
     assert manager.attempt is not None
@@ -419,7 +419,7 @@ def test_retry_preserves_character_class_and_failures_but_resets_attempt() -> No
     assert manager.player is not original_player
     assert manager.current_scene is not original_scene
     assert manager.player is not None
-    assert manager.player.class_number == 4
+    assert manager.player.class_number == 3
     assert isinstance(manager.current_scene, FloorScene)
     assert manager.urgency is not original_urgency
     assert manager.urgency is not None
@@ -459,7 +459,7 @@ def test_change_character_clears_session_and_failure_count(
     assert manager.character_session.gender == new_gender
     assert manager.character_session.failures == 0
     assert manager.character_session.class_number == (
-        4 if new_gender == "male" else 3
+        3 if new_gender == "male" else 4
     )
 
 

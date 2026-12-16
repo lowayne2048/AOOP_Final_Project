@@ -324,7 +324,7 @@ class SceneManager:
 
         # 07A-2: the middle classrooms, so the stairs to the restroom on
         # another floor are about as far as the one on this floor.
-        class_number = 4 if gender == "male" else 3
+        class_number = START_CLASSES[gender]
         self.character_session = CharacterSession(gender, class_number)
         self.attempt = None
         self.start_new_attempt()
@@ -679,6 +679,10 @@ class SceneManager:
 
 def _no_stall_reserved(stall: Stall) -> bool:
     return False
+
+
+# 07A-2, M4-4.1 (the user: boys in 2-3, girls in 2-4): each gender's class.
+START_CLASSES = {"male": 3, "female": 4}
 
 
 def _home_plan() -> FloorPlan:

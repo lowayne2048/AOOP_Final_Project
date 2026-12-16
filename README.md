@@ -187,8 +187,8 @@ V5 已做好的排隊規則（只有站在自己的白圈上才算排隊、補�
 python main.py --debug              # 開啟開發工具
 python main.py --seed 3             # 固定亂數種子：每次的 NPC 都一樣（正常遊玩）
 python main.py --seed 3 --speed 4   # 從 4 倍速開始（會自動開啟開發工具）
-python main.py --map               # 跳過開始畫面：男生直接坐在 2F 第 4 班座位（便意凍結）。1F～3F 與 4F 頂樓，走到男廁鎖門過關；六間廁所有 NPC 從教室的座位走來使用與排隊
-python main.py --map female        # 同上，女生從第 3 班座位出發、走到女廁
+python main.py --map               # 跳過開始畫面：男生直接坐在 2F 第 3 班座位（便意凍結）。1F～3F 與 4F 頂樓，走到男廁鎖門過關；六間廁所有 NPC 從教室的座位走來使用與排隊
+python main.py --map female        # 同上，女生從第 4 班座位出發、走到女廁
 python main.py --map --debug       # 加開發工具（--speed 2|4|8 也會開啟）
 python main.py --mouse-speed 1.5   # 滑鼠轉視角的速度（1 是預設，越大越快）
 python main.py --no-mouse-look     # 改用按住左鍵拖曳轉視角

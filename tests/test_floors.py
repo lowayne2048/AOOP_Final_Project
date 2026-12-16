@@ -143,7 +143,7 @@ def test_restrooms_alternate_sides_from_floor_to_floor() -> None:
 
 
 def test_player_starts_in_a_middle_classroom() -> None:
-    for gender, class_number in (("male", 4), ("female", 3)):
+    for gender, class_number in (("male", 3), ("female", 4)):
         manager = SceneManager()
         manager.start_game(gender)
         assert manager.player.class_number == class_number

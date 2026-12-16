@@ -665,7 +665,7 @@ def test_every_stall_door_can_be_reached_from_the_desk(plan, gender) -> None:
     data = plan.map
     walls = [pygame.Rect(r) for r in (*data.walls, *data.partitions, *(f.rect for f in data.fixtures))]
     grid = WalkGrid(pygame.Rect(data.walkable_bounds), BODIES[gender], walls)
-    class_number = 4 if gender == "male" else 3
+    class_number = 3 if gender == "male" else 4
     room = plan.classrooms[class_number - 1]
     gaps = _hallway_wall_gaps(plan)
     back_door = [g for g in gaps if room[0] <= g[0] < room[0] + room[2]][0]  # M1b.1: the left one
@@ -694,7 +694,7 @@ def _game(gender: str = "male") -> SceneManager:
     return manager
 
 
-@pytest.mark.parametrize("gender, class_number", [("male", 4), ("female", 3)])
+@pytest.mark.parametrize("gender, class_number", [("male", 3), ("female", 4)])
 def test_the_big_map_starts_at_the_desk_facing_the_blackboard(plan, gender, class_number) -> None:
     manager = _game(gender)
     player = manager.player
