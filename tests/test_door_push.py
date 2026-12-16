@@ -5,7 +5,8 @@ import pygame
 import pytest
 
 from game_map import GameMap
-from map_data import HALLWAY_MAP, MENS_RESTROOM_MAP, RESTROOM_NPC_UP_X, WOMENS_RESTROOM_MAP
+from floor_plan import floor_plan
+from map_data import HOME_FLOOR, MENS_RESTROOM_MAP, RESTROOM_NPC_UP_X
 from npc import MaleNPC, MaleNormalStudent
 from npc_trip import TripPhase
 from player import Player
@@ -14,6 +15,7 @@ from stall import Availability, DoorState, LockState
 from stall_manager import StallManager
 from test_npc_walking import _only_stall_free
 from test_stall_queue import QueueWorld
+from tests.big_map import go_into
 
 
 @pytest.fixture(autouse=True)
@@ -38,13 +40,21 @@ def _keys(**held) -> dict[int, bool]:
     return keys
 
 
+# RF-2b: in 2F's restrooms of the big map (the old ones are gone), whose
+# stalls all open to the north: "w" walks into a stall, "s" out of it.
 def _restroom(restroom_id: str = "mens", **kwargs) -> tuple[SceneManager, RestroomScene]:
     manager = SceneManager(**kwargs)
     manager.start_game("male" if restroom_id == "mens" else "female")
-    door = next(door for door in HALLWAY_MAP.doors if door.destination == restroom_id)
-    manager.enter_restroom(door)
+    go_into(manager, restroom_id)
     manager.urgency.base_urgency = 0
     return manager, manager.current_scene
+
+
+def _in_the_doorway(stall) -> tuple[float, float]:
+    """In front of the door, in the middle of the opening it leaves when
+    fully open (its panel takes 2 px on the hinge side)."""
+    x, y = stall.interaction_point
+    return (x + 2, y) if stall.door.hinge[0] < x else (x - 2, y)
 
 
 def _stand(player: Player, point) -> None:
@@ -69,8 +79,8 @@ def _wait(manager: SceneManager, seconds: float) -> None:
 @pytest.mark.parametrize(
     ("restroom_id", "stall_id"),
     [
-        *(("mens", config.stall_id) for config in MENS_RESTROOM_MAP.stalls),
-        *(("womens", config.stall_id) for config in WOMENS_RESTROOM_MAP.stalls),
+        ("mens" if config.stall_id.startswith("mens") else "womens", config.stall_id)
+        for config in floor_plan(HOME_FLOOR).map.stalls
     ],
 )
 def test_walking_into_an_unlocked_door_pushes_it_open_and_lets_the_player_in(
@@ -79,9 +89,9 @@ def test_walking_into_an_unlocked_door_pushes_it_open_and_lets_the_player_in(
 ) -> None:
     manager, scene = _restroom(restroom_id)
     stall = scene.stall_manager.get_stall(stall_id)
-    _stand(manager.player, stall.interaction_point)
+    _stand(manager.player, _in_the_doorway(stall))
 
-    _walk(manager, "d", 1.0)
+    _walk(manager, "w", 1.0)
 
     assert stall.is_inside(manager.player.rect.center)
     assert scene.interaction_message is None
@@ -90,10 +100,10 @@ def test_walking_into_an_unlocked_door_pushes_it_open_and_lets_the_player_in(
 def test_pushing_only_holds_the_player_up_for_a_moment() -> None:
     manager, scene = _restroom()
     stall = scene.stall_manager.get_stall("mens-2")
-    _stand(manager.player, stall.interaction_point)
+    _stand(manager.player, _in_the_doorway(stall))
     frames = 0
     while not stall.is_inside(manager.player.rect.center):
-        _walk(manager, "d", 1 / 60)
+        _walk(manager, "w", 1 / 60)
         frames += 1
         assert frames < 60
 
@@ -103,8 +113,8 @@ def test_pushing_only_holds_the_player_up_for_a_moment() -> None:
 def test_player_can_push_a_closing_door_back_open() -> None:
     manager, scene = _restroom()
     stall = scene.stall_manager.get_stall("mens-1")
-    _stand(manager.player, stall.interaction_point)
-    _walk(manager, "d", 0.15)  # door pushed, player in the doorway
+    _stand(manager.player, _in_the_doorway(stall))
+    _walk(manager, "w", 0.25)  # door pushed, player in the doorway (at walking speed)
     _wait(manager, 0.3)
     assert stall.door.is_fully_open
 
@@ -115,7 +125,7 @@ def test_player_can_push_a_closing_door_back_open() -> None:
     assert not stall.door.intersects_rect(manager.player.rect)
 
     # ...and walking into it pushes it open again; no key needed.
-    _walk(manager, "d", 1.2)
+    _walk(manager, "w", 1.2)
     assert stall.is_inside(manager.player.rect.center)
 
 
@@ -123,8 +133,8 @@ def _door_resting_on_the_player():
     """The player in mens-1's doorway, its door swung shut onto them."""
     manager, scene = _restroom()
     stall = scene.stall_manager.get_stall("mens-1")
-    _stand(manager.player, stall.interaction_point)
-    _walk(manager, "d", 0.15)
+    _stand(manager.player, _in_the_doorway(stall))
+    _walk(manager, "w", 0.25)
     _wait(manager, 1.8)
     assert stall.door_state is DoorState.BLOCKED
     assert 0 < stall.door.angle_deg < 90
@@ -169,7 +179,7 @@ def test_door_is_not_pushed_from_inside_the_stall() -> None:
     stall = scene.stall_manager.get_stall("mens-1")
     _stand(manager.player, stall.inside_interaction_point)
 
-    _walk(manager, "a", 0.5)
+    _walk(manager, "s", 0.5)
 
     # It opens inwards: from inside it is pulled (F), not pushed.
     assert stall.door.is_fully_closed
@@ -180,22 +190,22 @@ def test_pushing_a_locked_door_says_so_and_does_not_give() -> None:
     manager, scene = _restroom()
     stall = scene.stall_manager.get_stall("mens-1")
     stall.lock_door()
-    _stand(manager.player, stall.interaction_point)
+    _stand(manager.player, _in_the_doorway(stall))
 
-    _walk(manager, "d", 0.5)
+    _walk(manager, "w", 0.5)
 
     assert scene.interaction_message == "It's locked."
     assert stall.door.is_fully_closed
-    assert manager.player.rect.right <= stall.door_rect[0]
+    assert manager.player.rect.top >= stall.door_rect[1] + stall.door_rect[3]  # still outside
 
 
 def test_pushing_an_out_of_order_door_says_so_and_does_not_give() -> None:
     manager, scene = _restroom()
     stall = scene.stall_manager.get_stall("mens-1")
     stall.set_availability(Availability.OUT_OF_ORDER)
-    _stand(manager.player, stall.interaction_point)
+    _stand(manager.player, _in_the_doorway(stall))
 
-    _walk(manager, "d", 0.5)
+    _walk(manager, "w", 0.5)
 
     assert scene.interaction_message == "Out of order."
     assert stall.door.is_fully_closed
@@ -206,9 +216,9 @@ def test_pushing_an_occupied_unlocked_door_opens_it_on_the_npc_but_keeps_the_pla
     stall = scene.stall_manager.get_stall("mens-1")
     npc = MaleNormalStudent("npc-in", "Inside")
     scene.stall_manager.enter_stall(npc, stall)
-    _stand(manager.player, stall.interaction_point)
+    _stand(manager.player, _in_the_doorway(stall))
 
-    _walk(manager, "d", 1.0)
+    _walk(manager, "w", 1.0)
 
     assert scene.interaction_message == "欸！有人啦！"
     assert stall.door.angle_deg > 0
@@ -253,14 +263,10 @@ def test_prompts_no_longer_offer_f_outside() -> None:
 
     _stand(manager.player, stall.interaction_point)
     outside = scene.key_hint()
-    _stand(manager.player, manager.current_scene.game_map.data.doors[0].rect_center)
-    at_exit = scene.key_hint()
     _stand(manager.player, stall.inside_interaction_point)
     inside = scene.key_hint()
 
     assert outside == "E: Knock"
-    # 06B: the exit is walked through, so standing at it shows no prompt.
-    assert at_exit is None
     assert "F: Open Door" in inside
     assert not any("Pull" in hint for hint in (outside, inside))
 

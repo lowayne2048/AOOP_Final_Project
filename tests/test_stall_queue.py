@@ -6,7 +6,6 @@ import pytest
 from game_map import GameMap
 from gender import Gender
 from map_data import (
-    HALLWAY_MAP,
     MENS_RESTROOM_MAP,
     STALL_QUEUE_CAPACITY,
     STALL_QUEUE_FRONT_X,
@@ -24,6 +23,7 @@ from npc import (
 )
 from npc_trip import TripPhase
 from scenes import RestroomScene, SceneManager
+from tests.big_map import go_into, stand_at
 from stall import Availability
 from stall_manager import StallManager
 from stall_queue import PLAYER, StallQueue
@@ -555,26 +555,26 @@ def _keys() -> dict[int, bool]:
 
 
 def test_game_puts_the_player_in_line_and_shows_the_place() -> None:
+    """(RF-2b: 2F's men's of the big map, where the player joins a line by
+    stepping into its circle: player_spots.)"""
     manager = SceneManager(npc_traffic=True, rng_seed=5)
     manager.start_game("male")
-    door = next(door for door in HALLWAY_MAP.doors if door.destination == "mens")
-    manager.enter_restroom(door)
+    go_into(manager, "mens")
     scene = manager.current_scene
     assert isinstance(scene, RestroomScene)
     stall = scene.stall_manager.get_stall("mens-3")
     traffic = manager.traffic["mens"]
-    waiting = _npc("someone")
-    traffic.queue_for(stall).join(waiting)
-    x, y = stall.interaction_point
-    manager.player.position.update(x - 12, y - 12)
+    queue = traffic.queue_for(stall)
+    circle = queue.spot(len(queue))
+    assert circle in traffic.player_spots()
+    stand_at(manager, circle)
 
     manager.update(1 / 60, _keys())
 
-    assert traffic.queue_for(stall).members[:2] == (waiting, PLAYER)
-    assert scene.queue_place() == 2
-    assert not scene.is_reserved_by_player(stall)
+    assert PLAYER in traffic.queue_for(stall).members
+    assert scene.queue_place() == len(queue)
 
-    manager.return_to_hallway()
+    stand_at(manager, (1000, 553))  # out in the hallway
     manager.update(1 / 60, _keys())
     assert traffic.player_place() is None
 

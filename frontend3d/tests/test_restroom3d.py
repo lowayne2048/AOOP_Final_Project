@@ -212,7 +212,7 @@ def test_the_big_maps_doors_are_the_restrooms_own() -> None:
     from frontend3d.game3d import new_game
     from frontend3d.view3d import View3D
 
-    view = View3D(NodePath("render"), NodePath("camera"), new_game(None, 7, "male"))
+    view = View3D(NodePath("render"), NodePath("camera"), new_game(7, "male"))
     view.sync()
     doors = view.scene.doors
     assert len(doors) == 24 and all(isinstance(door, StallDoorView) for door in doors.values())
@@ -223,28 +223,3 @@ def test_the_big_maps_doors_are_the_restrooms_own() -> None:
         assert door.node.getZ() * 50 == pytest.approx(floor_height(floor))
         if x is not None:
             assert door.node.getX() == pytest.approx(to_world(x + width / 2, y, 0)[0])
-
-
-def test_v5_by_itself_looks_the_same() -> None:
-    from frontend3d.game3d import new_game
-    from frontend3d.view3d import View3D
-
-    game = new_game("V5", 7)
-    view = View3D(NodePath("render"), NodePath("camera"), game)
-    view.sync()
-    scene, layout = view.scene, game.layout
-    assert not [b for b in scene.boxes if b.kind in REPLACED or b.kind == "window"]
-    assert {"wall", "screen_wall", "exit"} <= {b.kind for b in scene.boxes}
-    assert len(scene.doors) == 3 and all(isinstance(door, StallDoorView) for door in scene.doors.values())
-    (looks,) = scene.root.findAllMatches("**/restroom mens")
-    low, high = looks.getTightBounds(scene.root)
-    x, y, width, depth = layout.room
-    assert x - 3 <= low.x * 50 and high.x * 50 <= x + width + 3
-    assert y - 5 <= -high.y * 50 and -low.y * 50 <= y + depth + 14.1
-    room = Restroom(layout.map, layout.room, 0.0, 150)
-    assert room.entrance == (layout.entrance[0], layout.entrance[0] + layout.entrance[2])
-    # Its windows: daylight in front of the wall, over the stalls.
-    sky = [p for p, row in zip(_on_map(room.shine), room.shine.rows) if row[2] == restroom3d.WALL_COLORS["sky"]]
-    assert len(sky) == 4 * 5 and all(y < p[1] < y + 1 for p in sky)
-    assert {round(p[2]) for p in sky} == set(restroom3d.WINDOW)
-    assert all(row[1] == pytest.approx((0, -1, 0)) for row in room.shine.rows if row[2] == restroom3d.WALL_COLORS["sky"])

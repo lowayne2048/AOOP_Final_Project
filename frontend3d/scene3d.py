@@ -1,10 +1,10 @@
-"""T1-1: a map's 3D scene in Panda3D, built from its MapData alone.
+"""T1-1: the pieces a 3D scene in Panda3D is built of (building3d builds
+the big map's from them; RF-2b: a single map's scene, build_scene, is gone).
 
-Every rect with heights is a box: walls from the floor to the ceiling,
-partitions and stall doors at FP_PARTITION_HEIGHTS, fixtures, scenery and
-steps at FP_FIXTURE_HEIGHTS; the floor and the ceiling are slabs over all of it. Static boxes
-are merged by color (one node each); each stall door is a node of its own
-(DoorView), placed from StallDoor.corners. Colors: colors3d.
+Every rect with heights is a box (Box); static boxes are merged by color
+(scene_from_boxes, one node each); each stall door is a node of its own
+(DoorView), placed from StallDoor.corners, its panel at FP_PARTITION_HEIGHTS.
+The floors' tiles, the planters' bricks, the terrazzo. Colors: colors3d.
 """
 
 from __future__ import annotations
@@ -13,23 +13,13 @@ from dataclasses import dataclass, field
 
 from panda3d.core import NodePath
 
-from map_data import (
-    FP_CEILING_HEIGHT,
-    FP_FIXTURE_HEIGHTS,
-    FP_FIXTURE_RISES,
-    FP_PARTITION_HEIGHTS,
-    MapData,
-    RectData,
-)
+from map_data import FP_FIXTURE_HEIGHTS, FP_FIXTURE_RISES, FP_PARTITION_HEIGHTS, RectData
 from frontend3d.colors3d import CEILING_COLOR, FIXTURE_COLOR, FIXTURE_COLORS, FLOOR_COLOR, WALL_COLORS
 from frontend3d.geometry import box_node
 from frontend3d.world3d import PX_PER_M, box_corners, panel_placement, to_world
-from render_geometry import _exit_face
 
 # Not darkened by the light (daylight, the way out).
 UNLIT = frozenset({"window", "exit", "sky"})
-SLAB = 2.0  # px: the floor's and the ceiling's thickness
-EXIT_DEPTH = 1.0  # px: the way out, a thin lit panel on the edge
 # T1-3: floors in a group of their own, tiled (TILE_M square tiles, grout
 # lines between), the texture laid by world position (no texture
 # coordinates in the boxes).
@@ -78,35 +68,6 @@ def _color(kind: str) -> tuple[int, int, int]:
     if kind in WALL_COLORS:
         return WALL_COLORS[kind]
     return FIXTURE_COLORS.get(kind, FIXTURE_COLOR)
-
-
-def collect_boxes(data: MapData) -> list[Box]:
-    """Every static box of a map (no stall doors)."""
-    ceiling = FP_CEILING_HEIGHT if data.ceiling_height is None else data.ceiling_height
-    boxes = []
-    left, top, width, height = data.walkable_bounds
-    xs = [left, left + width, *(r[0] for r in data.walls), *(r[0] + r[2] for r in data.walls)]
-    ys = [top, top + height, *(r[1] for r in data.walls), *(r[1] + r[3] for r in data.walls)]
-    whole = (min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys))
-    boxes.append(Box("floor", whole, -SLAB, 0.0))
-    if not data.open_sky:
-        boxes.append(Box("ceiling", whole, ceiling, ceiling + SLAB))
-    boxes += [Box("wall", rect, 0.0, ceiling) for rect in data.walls]
-    boxes += [Box("partition", rect, *FP_PARTITION_HEIGHTS) for rect in data.partitions]
-    boxes += [Box("sky", rect, 0.0, ceiling) for rect in data.sky]
-    for thing in (*data.fixtures, *data.scenery, *data.steps):
-        boxes.append(Box(thing.kind, thing.rect, *fixture_heights(thing.kind), fixture_rises(thing.kind)))
-    for door in data.doors:
-        face = _exit_face(door.rect, data.walkable_bounds)
-        if face is None:
-            continue
-        (ax, ay), (bx, by) = face.a, face.b
-        if ay == by:  # along x, on the top or bottom edge
-            rect = (min(ax, bx), ay - EXIT_DEPTH / 2, abs(bx - ax), EXIT_DEPTH)
-        else:
-            rect = (ax - EXIT_DEPTH / 2, min(ay, by), EXIT_DEPTH, abs(by - ay))
-        boxes.append(Box("exit", rect, 0.0, ceiling))
-    return boxes
 
 
 def _rgba(color: tuple[int, int, int]) -> tuple[float, float, float, float]:
@@ -293,17 +254,6 @@ def scene_from_boxes(
     if merge:
         for group in scene.groups.values():
             group.find("boxes").flattenStrong()
-    return scene
-
-
-def build_scene(data: MapData, stall_manager=None, merge: bool = True) -> Scene3D:
-    """The map's scene under a new root (attach it to render)."""
-    scene = scene_from_boxes(collect_boxes(data), merge)
-    root = scene.root
-    if stall_manager is not None:
-        doors = root.attachNewNode("doors")
-        for stall_id, stall in stall_manager.stalls.items():
-            scene.doors[stall_id] = DoorView(doors, stall.door)
     return scene
 
 

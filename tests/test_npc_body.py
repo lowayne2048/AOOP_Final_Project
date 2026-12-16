@@ -5,7 +5,6 @@ along the way they face), turns about its centre unless that would put it
 into a wall or someone, and is what doors, collisions and ways round see.
 """
 
-from collections import defaultdict
 
 import pygame
 import pytest
@@ -15,7 +14,6 @@ from collision import Bodies
 from layout_prototypes import BODIES, LAYOUTS, LAYOUTS_BY_NAME
 from npc import FemaleNormalStudent, MaleNormalStudent
 from npc_walker import NPCWalker
-from scenes import SceneManager
 from stall_manager import StallManager
 
 PLACE = "test"
@@ -148,15 +146,3 @@ def test_a_square_npc_at_the_toilet_would_keep_the_door_open() -> None:
     config = layout.map.stalls[0]
     npc = _square(config.npc_use_point)
     assert not _shuts_on(stalls[config.stall_id], npc.rect)
-
-
-def test_npcs_in_the_real_game_stay_squares() -> None:
-    pygame.font.init()
-    manager = SceneManager(npc_traffic=True, rng_seed=1)
-    manager.start_game("male")
-    keys = defaultdict(bool)  # no key held
-    for _ in range(600):
-        manager.update(1 / 60, keys)
-    npcs = [npc for traffic in manager.traffic.values() for npc in traffic.npcs]
-    assert npcs
-    assert all(npc.body is None and npc.rect.size == (24, 24) for npc in npcs)

@@ -4,9 +4,8 @@ Each frame: the camera at the player's eyes (the scene's fp_camera), every
 stall door where StallDoor has it, each NPC on screen a person standing on
 its body (looks3d, figure3d; people3d: facing as the game has it), and the circles on the
 floor where the player may line up (as the top-down map's). The static
-scene is built once for each restroom the player is in
-(scene3d.build_scene); on the big map (FloorScene) the whole building,
-every floor's doors (T1-2b).
+scene is built once a game: the whole building of the big map
+(FloorScene), every floor's doors (T1-2b).
 
 M4-3: of the NPCs only those the player can see are drawn and move their
 limbs (sight3d), on the other floors too: through a staircase's opening
@@ -30,8 +29,7 @@ from frontend3d.geometry import disc_node
 from frontend3d.looks3d import look_of
 from frontend3d.motion3d import Motion, strike
 from frontend3d.people3d import Facing, person_heading, stall_seat
-from frontend3d.restroom3d import StallDoorView, build_restroom_scene, kind_of
-from frontend3d.scene3d import build_scene
+from frontend3d.restroom3d import StallDoorView, kind_of
 from frontend3d.sight3d import Sight, in_view
 from frontend3d.world3d import PX_PER_M, floor_height, to_world
 
@@ -40,7 +38,6 @@ SPOT_GLOW = (1.0, 1.0, 1.0, 0.2)
 SPOT_GLOW_PX = 5
 SPOT_LIFT_PX = 0.4  # over the floor's top
 SHOW_ALL_FRAMES = 3
-GROUND = 1  # the floor of a scene that has only one
 MAKING_S = 0.002  # a frame's time for making the NPCs on their way here
 
 
@@ -113,27 +110,19 @@ class View3D:
         self._walls, self._openings = {}, []
         if scene is None:
             return
-        plans = scene.plans if isinstance(scene, FloorScene) else {GROUND: None}
-        for floor, plan in plans.items():
-            data = scene.game_map.data if plan is None else plan.map
-            self._walls[floor] = [pygame.Rect(wall) for wall in data.walls]
-        if isinstance(scene, FloorScene):
-            # T1-2b: the whole building once (a change of floor changes
-            # nothing here), every floor's stall doors at its height.
-            self.scene = build_building(scene.plans)
-            self._openings = stairwell_openings(scene.plan)
-            doors = self.scene.root.attachNewNode("doors")
-            for floor, game_map in sorted(scene.maps.items()):
-                for stall_id, stall in game_map.stall_manager.stalls.items():
-                    self.scene.doors[f"{floor}:{stall_id}"] = StallDoorView(
-                        doors, stall, floor_height(floor), kind_of(stall_id)
-                    )
-        elif self._is_v5(scene):  # M1c-4
-            self.scene = build_restroom_scene(
-                scene.game_map.data, scene.game_map.stall_manager, self.manager.layout.room
-            )
-        else:
-            self.scene = build_scene(scene.game_map.data, scene.game_map.stall_manager)
+        assert isinstance(scene, FloorScene)  # RF-2b: the only kind there is
+        for floor, plan in scene.plans.items():
+            self._walls[floor] = [pygame.Rect(wall) for wall in plan.map.walls]
+        # T1-2b: the whole building once (a change of floor changes
+        # nothing here), every floor's stall doors at its height.
+        self.scene = build_building(scene.plans)
+        self._openings = stairwell_openings(scene.plan)
+        doors = self.scene.root.attachNewNode("doors")
+        for floor, game_map in sorted(scene.maps.items()):
+            for stall_id, stall in game_map.stall_manager.stalls.items():
+                self.scene.doors[f"{floor}:{stall_id}"] = StallDoorView(
+                    doors, stall, floor_height(floor), kind_of(stall_id)
+                )
         self.scene.root.reparentTo(self.render)
         # M1c-2: all of it drawn at once for a few frames, whichever way the
         # player looks: what a card does for a thing the first time it is
@@ -143,21 +132,13 @@ class View3D:
         root.setFinal(True)
         self._all_shown = SHOW_ALL_FRAMES
 
-    def _is_v5(self, scene) -> bool:
-        """The V5 room of main.py --layout V5 (the other restrooms there,
-        V0, stay boxes)."""
-        layout = self.manager.layout
-        return layout is not None and scene.game_map.data is layout.map
-
     def npcs_about(self, scene) -> dict:
-        """Who might be seen, and on which floor (GROUND: there is only the
-        one): those in plain sight of someone there (SceneManager.visible_npcs)
-        and whoever shares the player's stall; on the big map every floor's."""
-        here = getattr(scene, "floor", GROUND)
-        places = {here: scene.stall_manager.restroom_id}
-        if len(self._walls) > 1:
-            # (A whole floor each, its restrooms too: SceneManager.space_of.)
-            places |= {floor: plan.location_id for floor, plan in scene.plans.items()}
+        """Who might be seen, and on which floor: those in plain sight of
+        someone there (SceneManager.visible_npcs) and whoever shares the
+        player's stall, on every floor."""
+        here = scene.floor
+        # (A whole floor each, its restrooms too: SceneManager.space_of.)
+        places = {floor: plan.location_id for floor, plan in scene.plans.items()}
         npcs = {npc: floor for floor, place in places.items() for npc in self.manager.visible_npcs(place)}
         own = scene.current_stall()
         if own is not None and own.occupant is not None and scene.is_here(own.occupant):
@@ -273,13 +254,12 @@ class View3D:
         return figure
 
     def _make_ahead(self, scene) -> None:
-        """A little each frame, whoever is on the way to this restroom (on
-        the big map: anywhere, this floor's first), so that nobody has to be
-        made whole in the frame they walk in."""
+        """A little each frame, whoever is on the way to a restroom (this
+        floor's first), so that nobody has to be made whole in the frame
+        they walk in."""
         until = perf_counter() + MAKING_S
         traffics = scene.traffics()
-        if len(self._walls) > 1:
-            traffics += [traffic for traffic in self.manager.traffic.values() if traffic not in traffics]
+        traffics += [traffic for traffic in self.manager.traffic.values() if traffic not in traffics]
         for trip in [trip for traffic in traffics for trip in traffic.trips]:
             figure = self._figure(trip.npc)
             while figure.node is None:

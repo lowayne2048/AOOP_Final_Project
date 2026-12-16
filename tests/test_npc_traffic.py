@@ -6,14 +6,15 @@ import pygame
 import pytest
 
 from behavior import EatingBehavior, NormalUseBehavior, SmokingBehavior
-from map_data import HALLWAY_MAP, MENS_RESTROOM_MAP, RESTROOM_MAPS, WOMENS_RESTROOM_MAP
+from map_data import MENS_RESTROOM_MAP, RESTROOM_MAPS, WOMENS_RESTROOM_MAP
 from npc import MaleDelinquentStudent, MaleLonerStudent, MaleNormalStudent
 from npc_trip import TripPhase
 from restroom_traffic import HALLWAY, RestroomTraffic
 from traffic_settings import TrafficSettings, traffic_settings
 from game_map import GameMap
 from game_session import FailureReason
-from scenes import GameState, RestroomScene, SceneManager, update_stall_doors
+from scenes import FloorScene, GameState, RestroomScene, SceneManager, update_stall_doors
+from tests.big_map import go_into
 from stall import Availability, DoorState, LockState
 from stall_manager import StallManager
 
@@ -148,10 +149,7 @@ def _traffic(map_data=MENS_RESTROOM_MAP, seed: int = 1, **settings) -> RestroomT
 def _tick(traffic: RestroomTraffic, dt: float, is_reserved=lambda stall: False) -> None:
     """One frame as the game runs it: NPCs move, then the doors."""
     traffic.update(dt, is_reserved)
-    game_map = GameMap(
-        SceneManager.RESTROOM_MAPS[traffic.restroom_id],
-        traffic.stall_manager,
-    )
+    game_map = GameMap(RESTROOM_MAPS[traffic.restroom_id], traffic.stall_manager)
     update_stall_doors(
         game_map,
         dt,
@@ -397,27 +395,26 @@ def test_restrooms_start_with_few_people_inside() -> None:
 
         # 07A-1: every floor's restrooms have their own traffic.
         assert set(manager.traffic) == set(RESTROOM_MAPS)
-        for room_id, stall_manager in manager.stall_managers.items():
-            inside = sum(
-                stall.occupant is not None for stall in stall_manager.stalls.values()
-            )
+        for room_id, traffic in manager.traffic.items():
+            stalls = traffic.stall_manager.stalls  # (RF-2b: the big map's, the room's own)
+            inside = sum(stall.occupant is not None for stall in stalls.values())
             # 07A-2: each floor starts with its own share taken (1F is the
             # busiest); the player's floor is as before.
             share = traffic_settings(room_id).initial_occupancy[1]
-            assert inside <= round(len(stall_manager.stalls) * share)
+            assert inside <= round(len(stalls) * share)
             if room_id in ("mens", "womens"):
                 seen.append(inside)
     assert 0 in seen and 1 in seen
 
 
-def test_restrooms_keep_changing_while_the_player_is_in_the_hallway() -> None:
+def test_restrooms_keep_changing_while_the_player_is_elsewhere() -> None:
     manager = _manager()
-    manager.start_game("male")
+    manager.start_game("male")  # (at the desk)
     before = _occupants(manager)
 
     _run(lambda dt: manager.update(dt, _keys()), 120)
 
-    assert isinstance(manager.current_scene, type(manager.hallway_scene))
+    assert isinstance(manager.current_scene, FloorScene)
     assert _occupants(manager) != before
 
 
@@ -437,8 +434,7 @@ def test_pause_freezes_npc_traffic() -> None:
 def test_npc_never_takes_the_stall_the_player_waits_at() -> None:
     manager = _manager()
     manager.start_game("male")
-    door = next(door for door in HALLWAY_MAP.doors if door.destination == "mens")
-    manager.enter_restroom(door)
+    go_into(manager, "mens")
     scene = manager.current_scene
     assert isinstance(scene, RestroomScene)
     waiting_at = scene.stall_manager.get_stall("mens-1")
@@ -454,22 +450,21 @@ def test_npc_never_takes_the_stall_the_player_waits_at() -> None:
 
     # Right at the start nobody is lined up yet (05C: people already in line
     # go first), so take a stall that is empty and stand at its door.
-    waiting_at = next(
-        stall for stall in scene.stall_manager.stalls.values() if stall.occupant is None
-    )
+    mens = [stall for stall in scene.stall_manager.stalls.values() if stall.restroom_id == "mens"]
+    waiting_at = next(stall for stall in mens if stall.occupant is None)
     assert len(manager.traffic["mens"].queue_for(waiting_at)) == 0
     player.position.update(
         waiting_at.interaction_point[0] - player.width // 2,
         waiting_at.interaction_point[1] - player.height // 2,
     )
     manager.urgency.base_urgency = 0  # stay alive for the long wait
-    _run(step, 300)
+    # (RF-2b-1: two minutes of the whole building; by then three NPCs are in
+    # line for this stall and five have used the others.)
+    _run(step, 120)
 
     assert manager.state is GameState.PLAYING
     assert taken_while_waiting == []
-    others = [
-        stall for stall in scene.stall_manager.stalls.values() if stall is not waiting_at
-    ]
+    others = [stall for stall in mens if stall is not waiting_at]
     assert any(stall.occupant is not None for stall in others)
 
 
@@ -478,14 +473,22 @@ def test_off_screen_doors_close_after_an_npc_leaves() -> None:
     manager.start_game("female")
     manager.urgency.base_urgency = 0
 
-    _run(lambda dt: manager.update(dt, _keys()), 240)
+    def left_open() -> list[str]:
+        return [
+            stall.stall_id
+            for stall_manager in manager.stall_managers.values()
+            for stall in stall_manager.stalls.values()
+            if not stall.door.is_fully_closed and stall.occupant is None
+        ]
 
-    open_for_long = [
-        stall.stall_id
-        for stall_manager in manager.stall_managers.values()
-        for stall in stall_manager.stalls.values()
-        if not stall.door.is_fully_closed and stall.occupant is None
-    ]
+    # RF-2b-1: on the big map, on until someone has just left a stall (its
+    # door still open), instead of a fixed four minutes.
+    for _ in range(240 * 60):
+        manager.update(1 / 60, _keys())
+        open_for_long = left_open()
+        if open_for_long:
+            break
+    assert open_for_long
     # 06C-1: someone else may walk in meanwhile; that door opened for them.
     reused = set()
 
@@ -518,22 +521,6 @@ def test_retry_starts_fresh_traffic() -> None:
 
     assert set(manager.traffic) == set(RESTROOM_MAPS)
     assert all(manager.traffic[key] is not old[key] for key in old)
-
-
-def test_debug_mode_turns_traffic_off_and_keeps_debug_npcs() -> None:
-    manager = SceneManager(debug_stalls=True, npc_traffic=True)
-    manager.start_game("male")
-    door = next(door for door in HALLWAY_MAP.doors if door.destination == "mens")
-    manager.enter_restroom(door)
-    stalls = manager.current_scene.stall_manager
-    before = _occupants(manager)
-    manager.urgency.base_urgency = 0
-
-    _run(lambda dt: manager.update(dt, _keys()), 300)
-
-    assert manager.traffic == {}
-    assert _occupants(manager) == before
-    assert stalls.get_stall("mens-2").occupant is not None
 
 
 def test_traffic_is_off_unless_asked_for() -> None:

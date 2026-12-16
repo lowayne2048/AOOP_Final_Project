@@ -22,7 +22,7 @@ from map_data import HALLWAY_MAPS, HOME_FLOOR, hallway_id
 from npc import NPC, MaleNormalStudent
 from npc_trip import TripPhase
 from restroom_layout import TailJoinLayout
-from scenes import SceneManager, update_stall_doors
+from scenes import update_stall_doors
 from stall_queue import PLAYER
 from stall_manager import StallManager
 from tail_join_traffic import (
@@ -96,24 +96,6 @@ class _Run:
 
 def _here(trip) -> tuple[float, float]:
     return (trip.npc.position.x, trip.npc.position.y)
-
-
-# --- The scene ------------------------------------------------------------------------
-
-
-def test_v5_runs_npcs_of_its_own_and_leaves_the_others_random_numbers() -> None:
-    plain = SceneManager(npc_traffic=True, rng_seed=7)
-    plain.start_game("male")
-    manager = SceneManager(layout=V5, npc_traffic=True, rng_seed=7)
-    manager.start_game("male")
-    assert isinstance(manager.traffic[ROOM], TailJoinTraffic)
-    assert set(manager.traffic) == set(plain.traffic)
-    for room_id, traffic in manager.traffic.items():
-        if room_id != ROOM:
-            assert traffic._rng.getstate() == plain.traffic[room_id]._rng.getstate()
-
-
-
 
 
 # --- The ways ---------------------------------------------------------------------------

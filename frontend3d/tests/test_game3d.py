@@ -31,7 +31,7 @@ def _close(a, b, tolerance=1e-4) -> bool:
 def _frontend():
     """The replay's game in a front end with no window (the view's nodes
     are placed all the same)."""
-    frontend = Frontend(new_game(replay.LAYOUT, replay.SEED), NodePath("render"), NodePath("camera"))
+    frontend = Frontend(replay.start_route("restroom"), NodePath("render"), NodePath("camera"))
     frontend.input.pointer(replay.POINTER_START)
     frontend.replay_frame = 0
     return frontend
@@ -107,12 +107,12 @@ def test_a_drag_is_the_frames_whole_move_with_the_left_button() -> None:
 
 def test_the_camera_is_at_the_players_eyes_each_frame() -> None:
     looks = []
+    frontend = _frontend()  # one game, on through the script (RF-2b-1)
     for segment in (5, 7, 9, 13):  # dragged right; up; turned left; running
-        frontend = _frontend()  # each from the start (the script runs on)
         _play(frontend, _frame_of(segment) + 10)
         camera = frontend.view.camera
-        player = frontend.manager.player
-        eye = frontend.manager.current_scene.fp_camera().eye_height
+        player, scene = frontend.manager.player, frontend.manager.current_scene
+        eye = frontend.view.base_height(scene) + scene.fp_camera().eye_height  # (on 2F)
         assert _close(tuple(camera.getPos()), to_world(*player.rect.center, eye))
         assert abs((camera.getH() - heading(player.yaw_deg) + 180) % 360 - 180) < 1e-3
         assert abs(camera.getP() - player.pitch_deg) < 1e-3
@@ -123,12 +123,12 @@ def test_the_camera_is_at_the_players_eyes_each_frame() -> None:
 def test_the_door_panels_swing_with_the_stall_doors() -> None:
     frontend = _frontend()
     _play(frontend, _frame_of(15) + 10)  # walked into the first stall's door
-    doors = frontend.view.scene.doors
-    angles = {stall_id: view.door.angle_deg for stall_id, view in doors.items()}
+    doors = frontend.view.scene.doors  # every floor's (RF-2b: on the big map)
+    angles = {stall_id: view.door.angle_deg for stall_id, view in doors.items() if stall_id.startswith("2:mens-")}
     assert max(abs(a) for a in angles.values()) > 45, angles
     for view in doors.values():
         middle, facing, _, _ = panel_placement(view.door.corners)
-        assert _close(tuple(view.node.getPos()), middle)
+        assert _close(tuple(view.node.getPos()), (middle[0], middle[1], middle[2] + view.base / 50))
         assert abs((view.node.getH() - facing + 180) % 360 - 180) < 1e-3
 
 
@@ -139,6 +139,7 @@ def test_each_npc_in_sight_is_a_person_on_its_body() -> None:
     hidden."""
     from frontend3d.looks3d import look_of
     from frontend3d.motion3d import STRAIGHT, strike
+    from frontend3d.world3d import floor_height
 
     frontend = _frontend()
     seen, settled = set(), 0
@@ -147,15 +148,16 @@ def test_each_npc_in_sight_is_a_person_on_its_body() -> None:
         scene = frontend.manager.current_scene
         shown = frontend.view.shown_npcs(scene)
         root = frontend.view.npc_root
-        for npc in shown:
+        for npc, floor in shown.items():
             node = frontend.view.npcs[npc.npc_id]
             assert not node.isHidden()
             x, y, width, height = npc.rect
             facing = frontend.view.facings[npc.npc_id]
-            middle, back = to_world(x + width / 2, y + height / 2, 0), frontend.view.motions[npc.npc_id].back
+            base = floor_height(floor)  # RF-2b: on the big map, each on its floor
+            middle, back = to_world(x + width / 2, y + height / 2, base), frontend.view.motions[npc.npc_id].back
             if back > 0:  # NPC-3: on a toilet, or on the way down or up: right behind where it stands
                 turned = math.radians(facing.shown)
-                behind = to_world(x + width / 2 - 50 * back * math.cos(turned), y + height / 2 - 50 * back * math.sin(turned), 0)
+                behind = to_world(x + width / 2 - 50 * back * math.cos(turned), y + height / 2 - 50 * back * math.sin(turned), base)
                 assert _close(tuple(node.getPos()), behind)
                 continue
             assert _close(tuple(node.getPos()), middle)
@@ -167,7 +169,7 @@ def test_each_npc_in_sight_is_a_person_on_its_body() -> None:
             shoulders, depth = (s / 50 for s in npc.body)
             across, along = (high.y - low.y, high.x - low.x) if npc.lies_across else (high.x - low.x, high.y - low.y)
             assert 0.85 * shoulders < across <= shoulders + 1e-4 and 0.7 * depth < along <= depth + 1e-4
-            assert abs(low.z) < 1e-4 and abs(high.z - look_of(npc).height) < 1e-4
+            assert abs(low.z - base / 50) < 1e-4 and abs(high.z - base / 50 - look_of(npc).height) < 1e-4
             corner_low, corner_high = to_world(x, y + height, 0), to_world(x + width, y, 0)
             assert all(corner_low[i] - 1e-4 <= low[i] and high[i] <= corner_high[i] + 1e-4 for i in (0, 1))
         hidden = set(frontend.view.npcs) - {npc.npc_id for npc in shown}
@@ -308,7 +310,7 @@ def test_with_no_options_the_big_map_opens_at_the_start_screen(gender) -> None:
     drawn by menu3d), then the big map at the desk of whoever was picked."""
     from scenes import FloorScene, GameState, StartScene
 
-    frontend = Frontend(new_game(None, replay.SEED), NodePath("render"), NodePath("camera"))
+    frontend = Frontend(new_game(replay.SEED), NodePath("render"), NodePath("camera"))
     manager = frontend.manager
     assert manager.state is GameState.START and isinstance(manager.current_scene, StartScene)
     menu = menu_of(manager)

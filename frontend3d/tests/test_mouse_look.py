@@ -104,7 +104,7 @@ def test_the_game_turns_by_the_whole_move_at_the_mouse_s_speed(dx, dy, speed) ->
 
     per_px = FP_DRAG_DEG_PER_PX * LOOK_SHARE
     assert per_px == pytest.approx(0.07)  # the user's choice
-    manager = replay.start_route("V5")
+    manager = replay.start_route("restroom")
     yaw, pitch = manager.player.yaw_deg, manager.player.pitch_deg
     adapter = InputAdapter()
     adapter.look_speed = speed

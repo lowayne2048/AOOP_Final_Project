@@ -19,17 +19,16 @@ from layout_prototypes import (
     SINK_USE_DEPTH,
     WALK_SPEED,
 )
-from main import parse_args
 from map_data import (
     FP_FIXTURE_HEIGHTS,
     FP_PARTITION_HEIGHTS,
     MENS_RESTROOM_MAP,
     RESTROOM_BOTTOM_WALL_Y,
-    RESTROOM_MAPS,
     WOMENS_RESTROOM_MAP,
 )
 from render_geometry import cast_ray
 from scenes import GameState, RestroomScene, SceneManager
+from tests.big_map import ROOMS, stalls_of, start_in_restroom
 from stall_manager import StallManager
 
 LAYOUT_IDS = [layout.name for layout in LAYOUTS]
@@ -46,11 +45,10 @@ def initialize_pygame_font() -> None:
 
 
 def _start(layout, **kwargs) -> tuple[SceneManager, RestroomScene]:
-    manager = SceneManager(layout=layout, **kwargs)
-    manager.start_game("male")
-    scene = manager.current_scene
-    assert isinstance(scene, RestroomScene)
-    return manager, scene
+    """RF-2b: V5 by itself is gone: 2F's men's of the big map, which is V5
+    (moved by V5_TO_MENS), the player just inside."""
+    assert layout is LAYOUTS_BY_NAME["V5"]
+    return start_in_restroom("mens", "male", **kwargs)
 
 
 def _keys(*held: int) -> dict[int, bool]:
@@ -102,47 +100,6 @@ def _reaches(seen, point, within: float = 6.0) -> bool:
 
 
 # --- The real restrooms stay as they are ---------------------------------------
-
-
-def test_a_layout_replaces_only_this_managers_mens_restroom() -> None:
-    layout = LAYOUTS_BY_NAME["V5"]
-    manager = SceneManager(layout=layout)
-
-    assert manager.RESTROOM_MAPS["mens"] is layout.map
-    assert manager.RESTROOM_MAPS["womens"] is RESTROOM_MAPS["womens"]
-    assert RESTROOM_MAPS["mens"] is MENS_RESTROOM_MAP
-    assert SceneManager.RESTROOM_MAPS["mens"] is MENS_RESTROOM_MAP
-    assert SceneManager().RESTROOM_MAPS["mens"] is MENS_RESTROOM_MAP
-
-
-def _assert_at_spawn(player, spawn) -> None:
-    """A spawn is the top-left of the 24 px square; a person-shaped body
-    (R1d-1.4) stands centred where that square would."""
-    x, y = spawn
-    assert abs(player.rect.centerx - (x + 12)) <= 1
-    assert abs(player.rect.centery - (y + 12)) <= 1
-
-
-@pytest.mark.parametrize("layout", LAYOUTS, ids=LAYOUT_IDS)
-def test_the_player_starts_inside_the_layout_at_its_entrance(layout) -> None:
-    manager, scene = _start(layout)
-
-    assert scene.game_map.data is layout.map
-    _assert_at_spawn(manager.player, layout.map.spawn)
-    assert manager.player.yaw_deg == -90.0
-    assert not scene._touches_exit()
-    entrance = pygame.Rect(layout.entrance)
-    assert entrance.left <= manager.player.rect.centerx <= entrance.right
-
-
-def test_leaving_and_coming_back_uses_the_layouts_entrance() -> None:
-    layout = LAYOUTS_BY_NAME["V5"]
-    manager, _ = _start(layout)
-    manager.return_to_hallway()
-
-    manager.enter_restroom_directly("mens")
-
-    _assert_at_spawn(manager.player, layout.map.spawn)
 
 
 # --- Design rules from the user -----------------------------------------------------
@@ -339,31 +296,12 @@ def test_the_player_can_push_in_shut_lock_and_use_every_stall(layout, index) -> 
 # --- main.py -----------------------------------------------------------------------------
 
 
-def test_main_takes_a_layout() -> None:
-    """RF-2a: only V5 is left; it plays in 3D, with no tools unless asked."""
-    args = parse_args(["--layout", "V5"])
-    assert args.layout == "V5"
-    assert not args.debug
-    assert parse_args([]).layout is None
-    for options in (["--layout", "V4"], ["--layout", "V5", "--map"]):
-        with pytest.raises(SystemExit):
-            parse_args(options)
-
-
-def test_the_player_walks_at_real_speed_only_inside_a_layout() -> None:
+def test_the_player_walks_at_real_speed() -> None:
     """Real speeds (1.4 m/s walking, 5 m/s running), sped up twice with the
-    game's time (R1d-3b)."""
+    game's time (R1d-3b; RF-2b: on the big map, the only place left)."""
     manager, _ = _start(LAYOUTS_BY_NAME["V5"])
     player = manager.player
     assert (player.speed, player.run_speed) == (WALK_SPEED, RUN_SPEED) == (140.0, 500.0)
-
-    manager.return_to_hallway()
-    assert (player.speed, player.run_speed) == (220, 360)
-
-    plain = SceneManager()
-    plain.start_game("male")
-    plain.enter_restroom_directly("mens")
-    assert (plain.player.speed, plain.player.run_speed) == (220, 360)
 
 
 # --- R1d-1.2 ----------------------------------------------------------------------------
@@ -563,7 +501,7 @@ def test_the_stalls_are_no_deeper_than_that_needs(monkeypatch) -> None:
 def test_the_door_shuts_with_the_player_at_either_end_of_the_toilet(layout, gender) -> None:
     manager, scene = _start(layout)
     player = manager.player
-    for config in layout.map.stalls:
+    for config in stalls_of(scene, "mens"):  # (where V5 is on the big map)
         stall = scene.stall_manager.stalls[config.stall_id]
         places = _against_the_toilet(config, BODIES[gender])
         for body in (places[0], places[-1]):
@@ -581,8 +519,7 @@ def test_the_door_shuts_with_the_player_at_either_end_of_the_toilet(layout, gend
 
 @pytest.mark.parametrize("gender", ["male", "female"])
 def test_in_a_layout_the_player_has_a_persons_body_turned_the_way_they_face(gender) -> None:
-    manager, scene = _start(LAYOUTS_BY_NAME["V5"])
-    manager.start_game(gender)
+    manager, scene = start_in_restroom("mens", gender)
     player = manager.player
     across, depth = BODIES[gender]
     assert player.yaw_deg == -90.0
@@ -618,7 +555,7 @@ def test_the_body_waits_to_turn_where_it_would_hit_a_wall() -> None:
     manager, scene = _start(layout)
     player = manager.player
     across, depth = BODIES["male"]
-    left, top, _, _ = layout.room
+    left, top, _, _ = ROOMS["mens"]  # (V5 on the big map)
     # Facing up, against the top wall in the open corner (M1b.1: whatever
     # stands there, a window just off the wall or the wall itself).
     player.position.update(left + 80, top + 3)
@@ -633,22 +570,6 @@ def test_the_body_waits_to_turn_where_it_would_hit_a_wall() -> None:
     player.position.y += 20
     _run(manager, 1 / 60)
     assert player.rect.size == (depth, across)
-
-
-def test_the_square_body_comes_back_outside_the_layout() -> None:
-    manager, _ = _start(LAYOUTS_BY_NAME["V5"])
-    assert manager.player.rect.size == BODIES["male"]
-    manager.return_to_hallway()
-    assert manager.player.rect.size == (24, 24)
-
-    plain = SceneManager()
-    plain.start_game("male")
-    plain.enter_restroom_directly("mens")
-    assert plain.player.rect.size == (24, 24)
-    plain.player.yaw_deg = 0.0
-    _run(plain, 1 / 60)
-    assert plain.player.rect.size == (24, 24)
-
 
 
 @pytest.mark.parametrize("layout", LAYOUTS, ids=LAYOUT_IDS)

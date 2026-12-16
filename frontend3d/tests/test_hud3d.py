@@ -57,7 +57,7 @@ def test_the_keys_are_put_into_chinese_one_by_one() -> None:
 
 
 def test_the_bar_is_as_long_as_the_urgency_and_red_from_80() -> None:
-    manager = replay.start_route("V5")
+    manager = replay.start_route("restroom")
     urgency = manager.urgency
     urgency.base_urgency, urgency.temporary_urgency = 50.0, 20.0
     hud = hud_of(manager)
@@ -72,7 +72,7 @@ def test_the_bar_is_as_long_as_the_urgency_and_red_from_80() -> None:
 
 
 def test_what_is_said_stands_in_the_font_and_goes_away() -> None:
-    manager = replay.start_route("V5")
+    manager = replay.start_route("restroom")
     scene = manager.current_scene
     view = HudView(NodePath("render2d"))
 
@@ -100,7 +100,7 @@ def test_what_is_said_stands_in_the_font_and_goes_away() -> None:
 def test_the_small_map_turns_and_moves_with_the_player_and_m_hides_it() -> None:
     from frontend3d.game3d import new_game
 
-    manager = new_game(None, 7, "male")
+    manager = new_game(7, "male")
     player = manager.player
     view = MapView(NodePath("render2d"))
     view.show(manager, SIZE)
@@ -135,7 +135,7 @@ def test_the_small_map_gives_no_one_and_no_open_door_away() -> None:
     """Nothing drawn on it changes with the people or the stall doors."""
     from npc import MaleNormalStudent
 
-    manager = replay.start_route("V5")
+    manager = replay.start_route("restroom")
     view = MapView(NodePath("render2d"))
 
     def drawn():

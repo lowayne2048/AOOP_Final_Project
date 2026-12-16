@@ -148,7 +148,7 @@ def test_whoever_is_beside_the_view_is_not_seen_and_at_its_edge_is() -> None:
 
 def _frontend() -> Frontend:
     render = NodePath("render")
-    return Frontend(new_game(None, replay.SEED, "male"), render, _camera(render))
+    return Frontend(new_game(replay.SEED, "male"), render, _camera(render))
 
 
 def _someone_in(frontend, hallway, floor):

@@ -97,7 +97,7 @@ def _frontend():
     from frontend3d import replay
     from frontend3d.game3d import Frontend, new_game
 
-    frontend = Frontend(new_game(replay.LAYOUT, replay.SEED), NodePath("render"), NodePath("camera"))
+    frontend = Frontend(replay.start_route("restroom"), NodePath("render"), NodePath("camera"))
     frontend.input.pointer(replay.POINTER_START)
     frontend.replay_frame = 0
     return frontend
@@ -126,13 +126,13 @@ def test_people_in_the_game_face_the_way_their_walkers_go() -> None:
     checked = 0
     for frame in range(1180, 1800, 5):
         _play(frontend, frame)
-        walkers = view.walkers()
+        walkers, seats = view.walkers(), view.seats()
         for npc in view.shown_npcs(frontend.manager.current_scene):
             facing = view.facings[npc.npc_id]
             node = view.npcs[npc.npc_id]
             assert _turned(node.getH(), person_heading(facing.shown)) < 1e-3
             walker = walkers[npc]
-            if walker.faces is None and walker.velocity.length() >= people3d.STILL_PX_S:
+            if walker.faces is None and npc not in seats and walker.velocity.length() >= people3d.STILL_PX_S:
                 way = math.degrees(math.atan2(walker.velocity.y, walker.velocity.x))
                 assert facing.target == snap_to_body(way, npc.lies_across)
                 checked += 1
@@ -152,7 +152,7 @@ def test_the_circles_glow_where_the_game_says_the_player_may_line_up() -> None:
     frontend = _frontend()
     view = frontend.view
     scene = frontend.manager.current_scene
-    traffic = frontend.manager.traffic[scene.stall_manager.restroom_id]
+    traffic = frontend.manager.traffic["mens"]  # 2F's men's, where the player is
 
     def shown():
         return [node for node in view.spots if not node.isHidden()]
@@ -162,11 +162,14 @@ def test_the_circles_glow_where_the_game_says_the_player_may_line_up() -> None:
         assert len(nodes) == len(spots)
         for node, (x, y) in zip(nodes, spots):
             position = node.getPos(view.render)
-            assert _close(position, to_world(x, y, view3d_lift()))
+            assert _close(position, to_world(x, y, view.base_height(scene) + view3d_lift()))  # on 2F
 
-    real = list(traffic.player_spots())
-    assert real  # each line's head, to begin with
+    real = view.player_spots(scene)  # both restrooms' on the floor (RF-2b)
+    assert set(traffic.player_spots()) <= set(real)  # each line's head, to begin with
     placed(real)
+    for other in scene.traffics():
+        if other is not traffic:
+            other.player_spots = lambda: []
     for spots in ([(300, 260)], [(310, 250), (420, 300), (500, 330), (520, 260)], []):
         traffic.player_spots = lambda spots=spots: list(spots)
         view.sync(1 / 60)
@@ -266,7 +269,7 @@ def test_in_the_game_they_turn_round_sit_down_and_get_up_where_the_game_has_them
 
     from frontend3d.game3d import Frontend, new_game
 
-    frontend = Frontend(new_game(None, 7, "male"), NodePath("render"), NodePath("camera"))
+    frontend = Frontend(new_game(7, "male"), NodePath("render"), NodePath("camera"))
     manager, view = frontend.manager, frontend.view
     monkeypatch.setattr(view, "shown_npcs", view.npcs_about)
     traffic, trip = manager.traffic[kind], None
@@ -312,24 +315,28 @@ def camera():
 
 
 def test_a_closed_stall_door_hides_whoever_is_inside_and_an_open_one_shows_them(camera) -> None:
+    """(RF-2b: in 2F's men's of the big map, V5 by itself being gone.)"""
+    from panda3d.core import NodePath
+
     from map_data import FP_EYE_HEIGHT
     from frontend3d.game3d import new_game
-    from frontend3d.scene3d import build_scene
+    from frontend3d.view3d import View3D
+    from frontend3d.world3d import floor_height
 
-    manager = new_game("V5", 7)
-    scene = manager.current_scene
-    stall = scene.stall_manager.stalls["mens-1"]
-    built = build_scene(scene.game_map.data, scene.stall_manager)
+    manager = new_game(7, "male")
+    view = View3D(NodePath("render"), NodePath("camera"), manager)
+    view.sync()
+    built, stall = view.scene, manager.current_scene.stall_manager.stalls["mens-1"]
+    base = floor_height(2)
     person = Figure(Look("male", 1.70, "short_boy"), 25 / PX_PER_M, 13 / PX_PER_M).node
-    person.setPos(*to_world(369, 125))
+    person.setPos(*to_world(360, 63, base))  # in the stall, by its door
     person.setH(person_heading(90.0))  # facing the door
     camera.show_nodes({"scene": built.root, "person": person}, {"scene": (90, 90, 90), "person": (255, 0, 0)})
     try:
-        seen_closed = camera.count(369, 240, FP_EYE_HEIGHT, -90.0)["person"]
+        seen_closed = camera.count(360, 178, base + FP_EYE_HEIGHT, -90.0)["person"]
         stall.door.snap_open()
-        for door in built.doors.values():
-            door.sync()
-        seen_open = camera.count(369, 240, FP_EYE_HEIGHT, -90.0)["person"]
+        built.doors["2:mens-1"].sync()
+        seen_open = camera.count(360, 178, base + FP_EYE_HEIGHT, -90.0)["person"]
         assert seen_closed == 0
         assert seen_open > 200
     finally:

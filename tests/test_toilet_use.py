@@ -3,13 +3,16 @@
 import pygame
 import pytest
 
+from floor_plan import floor_plan
 from game_session import FailureReason
 from hud import GameOverAction
-from map_data import HALLWAY_MAP, MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP
-from npc import MaleNormalStudent
+from map_data import HOME_FLOOR, MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP
+from npc import MaleDelinquentStudent, MaleNormalStudent
 from scenes import GameState, RestroomScene, SceneManager
 from stall import Availability, LockState, ResultCode
 from stall_manager import StallManager
+from behavior import SmokingBehavior
+from tests.big_map import go_into, start_in_restroom
 
 
 @pytest.fixture(autouse=True)
@@ -17,10 +20,14 @@ def initialize_pygame_font() -> None:
     pygame.font.init()
 
 
+# RF-2b: 2F's restrooms of the big map (the old ones' stalls opened to the
+# side, these to the north: IN is walking into a stall, OUT out of it).
 ALL_STALLS = [
-    *(("mens", "male", config.stall_id) for config in MENS_RESTROOM_MAP.stalls),
-    *(("womens", "female", config.stall_id) for config in WOMENS_RESTROOM_MAP.stalls),
+    ("mens" if config.stall_id.startswith("mens") else "womens",
+     "male" if config.stall_id.startswith("mens") else "female", config.stall_id)
+    for config in floor_plan(HOME_FLOOR).map.stalls
 ]
+IN, OUT = pygame.K_w, pygame.K_s
 
 
 def _keys() -> dict[int, bool]:
@@ -31,18 +38,26 @@ def _press(target, key: int) -> None:
     target.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": key}))
 
 
-def _start_in_restroom(
-    restroom_id: str,
-    gender: str,
-    *,
-    debug_stalls: bool = False,
-) -> tuple[SceneManager, RestroomScene]:
-    manager = SceneManager(debug_stalls=debug_stalls)
-    manager.start_game(gender)
-    door = next(door for door in HALLWAY_MAP.doors if door.destination == restroom_id)
-    manager.enter_restroom(door)
-    assert isinstance(manager.current_scene, RestroomScene)
-    return manager, manager.current_scene
+def _start_in_restroom(restroom_id: str, gender: str) -> tuple[SceneManager, RestroomScene]:
+    return start_in_restroom(restroom_id, gender)
+
+
+def _step_in(manager: SceneManager, stall) -> None:
+    """Push the door open from the aisle and walk on just into the stall
+    (the door still open behind)."""
+    _stand_at(manager, _in_the_doorway(stall))
+    for _ in range(180):
+        if stall.is_inside(manager.player.rect.center) and stall.is_near_toilet(manager.player.rect.center):
+            break
+        _walk(manager, IN, 1 / 60)
+    assert stall.is_inside(manager.player.rect.center)
+
+
+def _in_the_doorway(stall) -> tuple[float, float]:
+    """In the middle of the opening the door leaves when fully open (its
+    panel takes 2 px on the hinge side)."""
+    x, y = stall.interaction_point
+    return (x + 2, y) if stall.door.hinge[0] < x else (x - 2, y)
 
 
 def _stand_at(manager: SceneManager, point: tuple[int, int]) -> None:
@@ -63,11 +78,11 @@ def _wait(manager: SceneManager, seconds: float) -> None:
 
 
 def _walk_to_toilet(manager: SceneManager, scene: RestroomScene, stall_id: str):
-    """Open the stall from the aisle, walk in up to the toilet, let the door shut."""
+    """Push the stall's door open from the aisle, walk in up to the toilet,
+    let the door shut."""
     stall = scene.stall_manager.get_stall(stall_id)
-    _stand_at(manager, stall.interaction_point)
-    _press(manager, pygame.K_f)
-    _walk(manager, pygame.K_d, 1.5)
+    _stand_at(manager, _in_the_doorway(stall))
+    _walk(manager, IN, 3.0)
     assert scene.current_stall() is stall
     assert stall.is_near_toilet(manager.player.rect.center)
     _wait(manager, 3.0)
@@ -206,9 +221,7 @@ def test_e_outside_a_stall_knocks_and_never_wins() -> None:
 def test_e_inside_with_door_still_open_asks_to_close_it() -> None:
     manager, scene = _start_in_restroom("mens", "male")
     stall = scene.stall_manager.get_stall("mens-1")
-    _stand_at(manager, stall.interaction_point)
-    _press(manager, pygame.K_f)
-    _walk(manager, pygame.K_d, 1.5)
+    _step_in(manager, stall)
     assert not stall.door.is_fully_closed
 
     _press(manager, pygame.K_e)
@@ -231,7 +244,10 @@ def test_e_inside_but_away_from_the_toilet_does_nothing() -> None:
     manager, scene = _start_in_restroom("mens", "male")
     stall = _walk_to_toilet(manager, scene, "mens-1")
     _press(manager, pygame.K_l)
-    _stand_at(manager, stall.inside_interaction_point)
+    x, y = stall.inside_interaction_point
+    away = (x, y + 15)  # by the door, at the far end from the toilet
+    assert stall.is_inside(away) and not stall.is_near_toilet(away)
+    _stand_at(manager, away)
     scene.interaction_message = None
 
     _press(manager, pygame.K_e)
@@ -242,10 +258,10 @@ def test_e_inside_but_away_from_the_toilet_does_nothing() -> None:
 
 
 def test_standing_inside_a_cleaning_stall_never_wins() -> None:
-    manager, scene = _start_in_restroom("womens", "female", debug_stalls=True)
+    manager, scene = _start_in_restroom("womens", "female")
     stall = scene.stall_manager.get_stall("womens-3")
-    _stand_at(manager, stall.interaction_point)
-    _walk(manager, pygame.K_d, 1.5)
+    stall.set_availability(Availability.CLEANING)  # (was debug_stalls')
+    _step_in(manager, stall)
     assert scene.current_stall() is stall
     assert stall.is_near_toilet(manager.player.rect.center)
 
@@ -261,12 +277,15 @@ def test_stall_with_an_npc_inside_never_wins() -> None:
     # 05C: the player can no longer follow anyone into an occupied stall, so
     # opening it and walking in leaves them outside, and E cannot win.
     # (Stall.check_player_use still refuses an occupied stall on its own.)
-    manager, scene = _start_in_restroom("mens", "male", debug_stalls=True)
-    stall = scene.stall_manager.get_stall("mens-3")  # unlocked smoker
+    manager, scene = _start_in_restroom("mens", "male")
+    stall = scene.stall_manager.get_stall("mens-3")
+    smoker = MaleDelinquentStudent(
+        "smoker", "Smoking occupant", behavior=SmokingBehavior(), behavior_context={"smoking_allowed": True}
+    )
+    scene.stall_manager.enter_stall(smoker, stall)  # unlocked (was debug_stalls')
     assert stall.occupant is not None
-    _stand_at(manager, stall.interaction_point)
-    _press(manager, pygame.K_f)
-    _walk(manager, pygame.K_d, 1.5)
+    _stand_at(manager, _in_the_doorway(stall))
+    _walk(manager, IN, 3.0)
 
     assert scene.current_stall() is None
     assert not stall.is_inside(manager.player.rect.center)
@@ -303,14 +322,13 @@ def test_l_outside_a_stall_does_nothing() -> None:
 def test_l_needs_the_door_closed_then_toggles_the_lock() -> None:
     manager, scene = _start_in_restroom("mens", "male")
     stall = scene.stall_manager.get_stall("mens-1")
-    _stand_at(manager, stall.interaction_point)
-    _press(manager, pygame.K_f)
-    _walk(manager, pygame.K_d, 1.5)
+    _step_in(manager, stall)
 
     _press(manager, pygame.K_l)
     assert stall.lock_state is LockState.UNLOCKED
     assert scene.interaction_message == "Close the door first."
 
+    _walk(manager, IN, 2.0)  # up to the toilet, clear of the door
     _wait(manager, 3.0)
     _press(manager, pygame.K_l)
     assert stall.lock_state is LockState.LOCKED
@@ -330,7 +348,7 @@ def test_locked_door_cannot_be_opened_from_inside_until_unlocked() -> None:
 
     _press(manager, pygame.K_l)
     _press(manager, pygame.K_f)
-    _walk(manager, pygame.K_a, 1.0)
+    _walk(manager, OUT, 1.0)
     assert scene.current_stall() is None
 
 
@@ -351,7 +369,7 @@ def test_success_freezes_the_game_and_records_the_attempt() -> None:
     urgency = manager.urgency.total_urgency
     position = manager.player.position.copy()
 
-    assert attempt.elapsed_s == pytest.approx(4.5, abs=0.05)
+    assert attempt.elapsed_s == pytest.approx(6.0, abs=0.05)
     assert attempt.final_urgency == pytest.approx(urgency)
 
     _walk(manager, pygame.K_a, 60.0)
@@ -360,7 +378,7 @@ def test_success_freezes_the_game_and_records_the_attempt() -> None:
     assert manager.attempt is attempt
     assert manager.urgency.total_urgency == urgency
     assert manager.player.position == position
-    assert attempt.elapsed_s == pytest.approx(4.5, abs=0.05)
+    assert attempt.elapsed_s == pytest.approx(6.0, abs=0.05)
 
 
 def test_success_cannot_be_counted_twice_or_after_game_over() -> None:
@@ -383,8 +401,7 @@ def test_retry_after_success_keeps_failures_and_successes() -> None:
     session = manager.character_session
     manager.finish_attempt(FailureReason.URGENCY)
     _press(manager, pygame.K_r)
-    door = next(door for door in HALLWAY_MAP.doors if door.destination == "mens")
-    manager.enter_restroom(door)
+    go_into(manager, "mens")  # (back at the desk)
     _win(manager, manager.current_scene)
 
     _press(manager, pygame.K_r)

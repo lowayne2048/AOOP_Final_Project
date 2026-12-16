@@ -5,13 +5,14 @@ front end; every frame's state must be the same (docs/T1_PANDA3D_PLAN.md).
     .venv/bin/python -m frontend3d.replay --panda [--offscreen]  # input3d + view3d, drawn each frame
     ... --route stairs                                       # T1-2b: the big map's stairs
 
-The input is Panda3D's (button names, the pointer), fixed 1/60 s frames, V5
-with NPCs (seed 7): pause and resume, wait for the first NPCs to come in,
-look round (drag, arrows), walk, run, push a stall's door open, step in,
-lock it, try F (locked), use the toilet. T1-2b, ``--route stairs``: the
-big map (as main.py --map male), from 2F's hallway in front of the left
-staircase up to 3F and down to 1F, turning on the landings and running a
-flight.
+The input is Panda3D's (button names, the pointer), fixed 1/60 s frames, the
+big map with NPCs (seed 7, as main.py --map male). ``--route restroom``
+(RF-2b: in place of the V5 room on its own, gone): from just inside 2F's
+men's restroom, pause and resume, wait for NPCs to come in, look round
+(drag, arrows), walk, run, push a stall's door open, step in, lock it, try F
+(locked), use the toilet. T1-2b, ``--route stairs``: from 2F's hallway in
+front of the left staircase up to 3F and down to 1F, turning on the
+landings and running a flight.
 The game's way turns it into what pygame would give the game (its own table
 of keys, not input3d's): KEYDOWN / KEYUP, MOUSEBUTTONDOWN and MOUSEMOTION,
 held keys, as the Pygame window gave them (game.py; RF-2a removed it and
@@ -28,16 +29,16 @@ from frontend3d.env import load_pygame
 
 FRAME_S = 1 / 60
 SEED = 7
-LAYOUT = "V5"
 
 # (frames, buttons held, pointer move a frame): the player starts at the
-# entrance facing north, the stalls ahead.
+# entrance of 2F's men's restroom (RESTROOM_START) facing north, the stalls
+# ahead.
 SCRIPT: list[tuple[int, tuple[str, ...], tuple[int, int]]] = [
     (20, (), (0, 0)),
     (2, ("escape",), (0, 0)),  # pause
     (30, ("w",), (0, 0)),  # nothing moves while paused
     (2, ("escape",), (0, 0)),  # resume
-    (1240, (), (0, 0)),  # wait: the first NPC comes in past the player (about 20 s)
+    (900, (), (0, 0)),  # wait 15 s: the first NPCs come in as the player goes into a stall
     (30, ("mouse1",), (4, 0)),  # drag: look right, after him
     (30, ("mouse1",), (-4, 0)),  # and back
     (15, ("mouse1",), (0, -3)),  # look up
@@ -58,6 +59,8 @@ SCRIPT: list[tuple[int, tuple[str, ...], tuple[int, int]]] = [
     (60, (), (0, 0)),
 ]
 POINTER_START = (640, 360)
+# Map x, y, yaw: where V5 by itself had the player start, in 2F's men's.
+RESTROOM_START = (305, 414, -90.0)
 
 
 # T1-2b: on the big map, from 2F's hallway in front of the left staircase
@@ -80,8 +83,8 @@ STAIRS_SCRIPT: list[tuple[int, tuple[str, ...], tuple[int, int]]] = [
 ]
 STAIRS_START = (51, 553, -90.0)
 ROUTES = {
-    "V5": {"layout": LAYOUT, "big_map": None, "script": SCRIPT, "start": None},
-    "stairs": {"layout": None, "big_map": "male", "script": STAIRS_SCRIPT, "start": STAIRS_START},
+    "restroom": {"big_map": "male", "script": SCRIPT, "start": RESTROOM_START},
+    "stairs": {"big_map": "male", "script": STAIRS_SCRIPT, "start": STAIRS_START},
 }
 
 
@@ -90,7 +93,7 @@ def start_route(route: str):
     from frontend3d.game3d import new_game
 
     settings = ROUTES[route]
-    manager = new_game(settings["layout"], SEED, settings["big_map"])
+    manager = new_game(SEED, settings["big_map"])
     if settings["start"] is not None:
         x, y, yaw = settings["start"]
         player = manager.player
@@ -149,7 +152,7 @@ def state(manager) -> tuple:
     return (*_people_and_stalls(manager), message, manager.floor, heights)
 
 
-def run_game_loop(route: str = "V5") -> dict:
+def run_game_loop(route: str = "restroom") -> dict:
     """As the Pygame window's loop saw the input (its own key table)."""
     load_pygame()
     import pygame
@@ -200,7 +203,7 @@ def run_game_loop(route: str = "V5") -> dict:
     return trace.result()
 
 
-def run_panda(route: str = "V5", offscreen: bool = False) -> dict:
+def run_panda(route: str = "restroom", offscreen: bool = False) -> dict:
     """Through input3d and view3d, Panda3D drawing every frame."""
     load_pygame()
     from frontend3d.env import configure, driver_info
@@ -290,7 +293,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--panda", action="store_true")
     parser.add_argument("--offscreen", action="store_true")
-    parser.add_argument("--route", choices=sorted(ROUTES), default="V5")
+    parser.add_argument("--route", choices=sorted(ROUTES), default="restroom")
     args = parser.parse_args()
     result = run_panda(args.route, args.offscreen) if args.panda else run_game_loop(args.route)
     print(json.dumps(result))

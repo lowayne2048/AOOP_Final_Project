@@ -10,6 +10,8 @@ from collision import Bodies
 from game_map import GameMap
 from map_data import (
     HALLWAY_MAP,
+    HOME_FLOOR,
+    hallway_id,
     HALLWAY_NPC_DOOR_Y,
     HALLWAY_NPC_EASTBOUND_Y,
     HALLWAY_NPC_RESTROOM_LOWER_Y,
@@ -41,7 +43,8 @@ from npc_walker import (
 from restroom_traffic import HALLWAY, RestroomTraffic
 from traffic_settings import TrafficSettings
 from player import Player
-from scenes import RestroomScene, SceneManager
+from scenes import SceneManager
+from tests.big_map import go_into, stand_at
 from stall_manager import StallManager
 from stall_queue import PLAYER
 
@@ -202,12 +205,15 @@ def test_player_overlapping_an_npc_can_step_away() -> None:
 
 
 def test_hallway_and_restroom_npcs_block_the_player() -> None:
+    """(RF-2b: 2F's hallway and men's on the big map.)"""
     manager = SceneManager(npc_traffic=True, rng_seed=1)
     manager.start_game("male")
+    go_into(manager, "mens")
+    stand_at(manager, (1000, 553))  # out in the hallway
     traffic = manager.traffic["mens"]
     trip = traffic._set_off()
     trip.waypoints = []
-    trip.npc.place(HALLWAY, (manager.player.rect.centerx + 40, manager.player.rect.centery))
+    trip.npc.place(hallway_id(HOME_FLOOR), (manager.player.rect.centerx + 40, manager.player.rect.centery))
 
     for _ in range(60):
         manager.urgency.base_urgency = 0
@@ -216,8 +222,7 @@ def test_hallway_and_restroom_npcs_block_the_player() -> None:
     assert not manager.player.rect.colliderect(trip.npc.rect)
     assert trip.npc.rect.left - manager.player.rect.right <= 4
 
-    door = next(door for door in HALLWAY_MAP.doors if door.destination == "mens")
-    manager.enter_restroom(door)
+    go_into(manager, "mens")
     trip.npc.place("mens", (manager.player.rect.centerx, manager.player.rect.centery - 40))
     for _ in range(60):
         manager.current_scene.update(1 / 60, _keys(w=True))
@@ -680,28 +685,6 @@ def test_npc_kept_waiting_by_the_player_asks_once(cls, line) -> None:
         traffic.update(1 / 60, bodies=bodies)
 
     assert traffic.take_player_notices() == [line]
-
-
-def test_excuse_is_shown_in_the_restroom() -> None:
-    manager = SceneManager(npc_traffic=True, rng_seed=1)
-    manager.start_game("male")
-    door = next(door for door in HALLWAY_MAP.doors if door.destination == "mens")
-    manager.enter_restroom(door)
-    scene = manager.current_scene
-    assert isinstance(scene, RestroomScene)
-    traffic = manager.traffic["mens"]
-    trip = traffic._set_off()
-    trip.npc.place("mens", (400, 300))
-    trip.enter(TripPhase.TO_EXIT)
-    # 06C-3: the player stands right where it is going: no way round.
-    trip.waypoints = [(400, 260), (400, 100)]
-    manager.player.position.update(400 - 12, 260 - 12)
-
-    for _ in range(2 * 60):
-        manager.urgency.base_urgency = 0
-        manager.update(1 / 60, _keys())
-
-    assert scene.interaction_message == trip.npc.EXCUSE_LINE
 
 
 def test_hallway_excuse_is_not_saved_for_later() -> None:

@@ -124,9 +124,9 @@ python -m pytest -n auto --dist worksteal
 - NPC 可以插隊（不良學生 50%、一般學生 5%、孤僻學生 0%），插到最前面，包括插在玩家前面。
 - 玩家排第一而且隔間空出來時，NPC 會等玩家進去。
 
-### 男廁布局 V5（開發中，`--layout V5`、`--map`）
+### 男廁布局 V5（大地圖的廁所）
 
-V5 是依真實尺寸重新設計、準備取代現有廁所的男廁布局（說明見 `docs/R1D_LAYOUTS.md`），目前用 `--layout V5`（單獨一間）或 `--map`（大地圖的六間廁所，女廁是鏡射加隔間的版本）玩得到。V5 裡時間加速兩倍：玩家走路 140、跑步 500 px/s，NPC 120～160 px/s（真實速度乘 2，每人略有不同）。玩家與 NPC 都是人的身體比例（男 0.5 × 0.26 m、女 0.4 × 0.28 m），會隨走路方向轉向。
+V5 是依真實尺寸重新設計、準備取代現有廁所的男廁布局（說明見 `docs/R1D_LAYOUTS.md`），大地圖的六間廁所都用它（女廁是鏡射加隔間的版本）；單獨一間的 `--layout V5` 已在 RF-2b-1 移除。V5 裡時間加速兩倍：玩家走路 140、跑步 500 px/s，NPC 120～160 px/s（真實速度乘 2，每人略有不同）。玩家與 NPC 都是人的身體比例（男 0.5 × 0.26 m、女 0.4 × 0.28 m），會隨走路方向轉向。
 
 **NPC 怎麼走**（照動線圖 `docs/art_references/V5動線圖.jpg`）
 
@@ -187,10 +187,9 @@ V5 已做好的排隊規則（只有站在自己的白圈上才算排隊、補�
 python main.py --debug              # 開啟開發工具
 python main.py --seed 3             # 固定亂數種子：每次的 NPC 都一樣（正常遊玩）
 python main.py --seed 3 --speed 4   # 從 4 倍速開始（會自動開啟開發工具）
-python main.py --layout V5          # 站在單獨一間男廁 V5 的入口，看得到 NPC 排隊（便意凍結）
 python main.py --map               # 跳過開始畫面：男生直接坐在 2F 第 4 班座位（便意凍結）。1F～3F 與 4F 頂樓，走到男廁鎖門過關；六間廁所有 NPC 從教室的座位走來使用與排隊
 python main.py --map female        # 同上，女生從第 3 班座位出發、走到女廁
-python main.py --map --debug       # 加開發工具（--layout V5 也可以；--speed 2|4|8 也會開啟）
+python main.py --map --debug       # 加開發工具（--speed 2|4|8 也會開啟）
 python main.py --mouse-speed 1.5   # 滑鼠轉視角的速度（1 是預設，越大越快）
 python main.py --no-mouse-look     # 改用按住左鍵拖曳轉視角
 python main.py --help               # 列出所有選項
@@ -220,10 +219,9 @@ python main.py --help               # 列出所有選項
 | `main.py` | 程式進入點（啟動選項） |
 | `floor_plan.py`、`floor_traffic.py` | 大地圖：整層樓的地圖（教室、走廊、廁所、樓梯間、頂樓）與六間廁所的 NPC 人流 |
 | `classroom_ways.py`、`floor_walker.py`、`player_sight.py` | 大地圖的 NPC 在教室與走廊怎麼走、玩家看不看得到某個位置 |
-| `transition.py` | 換場景與爬樓梯的過場（舊版） |
 | `frontend3d/` | Panda3D 第一人稱畫面與輸入（只讀取遊戲狀態） |
 | `debug_tools.py` | 開發工具的時鐘（暫停、逐幀、快轉） |
-| `scenes.py` | 場景管理（開始、走廊、廁所）與遊戲狀態 |
+| `scenes.py` | 場景管理（開始畫面、大地圖）與遊戲狀態 |
 | `map_data.py`、`game_map.py` | 地圖資料、碰撞 |
 | `render_geometry.py`、`fp_camera.py` | 牆段與射線（測試檢查視線）、第一人稱鏡頭的位置與朝向 |
 | `restroom_layout.py` | NPC 在廁所走與排的幾何（隊伍、走道、出入口），地圖座標、方向跟著設施、可平移；V5 的「從隊尾排隊」路線 |

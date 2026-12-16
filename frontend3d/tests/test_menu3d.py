@@ -39,7 +39,7 @@ def _game(size=(1280, 720)) -> Game3D:
         pipe=SimpleNamespace(getDisplayWidth=lambda: 2880, getDisplayHeight=lambda: 1800),
     )
     game.base.mouseWatcherNode = SimpleNamespace(isButtonDown=lambda name: name == "alt" and game.base.alt)
-    game.frontend = Frontend(replay.start_route("V5"), NodePath("render"), NodePath("camera"))
+    game.frontend = Frontend(replay.start_route("restroom"), NodePath("render"), NodePath("camera"))
     game.windowed = None
     game.at = None
     game._pointer = lambda: game.at

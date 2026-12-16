@@ -7,7 +7,6 @@ import pytest
 
 from game_map import GameMap
 from map_data import (
-    HALLWAY_MAP,
     HALLWAY_NPC_DOOR_Y,
     HALLWAY_NPC_EASTBOUND_Y,
     HALLWAY_NPC_WESTBOUND_Y,
@@ -21,6 +20,7 @@ from npc_trip import TripPhase
 from restroom_traffic import HALLWAY, RestroomTraffic
 from traffic_settings import TrafficSettings
 from scenes import GameState, RestroomScene, SceneManager, update_stall_doors
+from tests.big_map import go_into
 from stall import Availability, DoorState, LockState
 from stall_manager import StallManager
 
@@ -483,26 +483,28 @@ def _play(manager: SceneManager, seconds: float) -> None:
         manager.update(1 / 60, _keys())
 
 
+def _in_the_hallway(manager: SceneManager) -> list:
+    """(RF-2b: the big map's floor is one place; its hallway is a part.)"""
+    return [npc for npc in manager.visible_npcs(manager.player_location()) if npc.location == HALLWAY]
+
+
 def test_npcs_show_up_in_the_hallway_and_the_restroom() -> None:
     manager = _game()
     _play(manager, 20)
 
-    assert manager.visible_npcs(HALLWAY)
+    assert _in_the_hallway(manager)
 
-    door = next(door for door in HALLWAY_MAP.doors if door.destination == "mens")
-    manager.enter_restroom(door)
+    go_into(manager, "mens")
     _play(manager, 60)
     assert isinstance(manager.current_scene, RestroomScene)
+    assert any(npc.location == "mens" for npc in manager.visible_npcs(manager.player_location()))
 
 
 def test_npcs_walk_while_the_player_is_in_the_other_place() -> None:
     manager = _game()
-    door = next(door for door in HALLWAY_MAP.doors if door.destination == "womens")
-    manager.enter_restroom(door)
+    go_into(manager, "womens")
     _play(manager, 20)
-    hallway_npcs = {
-        npc: npc.position.copy() for npc in manager.visible_npcs(HALLWAY)
-    }
+    hallway_npcs = {npc: npc.position.copy() for npc in _in_the_hallway(manager)}
     _play(manager, 2)
 
     assert hallway_npcs
@@ -527,12 +529,13 @@ def test_pause_freezes_walking_npcs() -> None:
 
 def test_restroom_on_screen_doors_treat_npcs_as_obstacles() -> None:
     manager = _game(seed=4)
-    door = next(door for door in HALLWAY_MAP.doors if door.destination == "mens")
-    manager.enter_restroom(door)
+    go_into(manager, "mens")
     scene = manager.current_scene
     traffic = manager.traffic["mens"]
 
-    for _ in range(240 * 60):
+    # (RF-2b-1: two minutes of the whole building, eleven NPCs through the
+    # doors.)
+    for _ in range(120 * 60):
         manager.urgency.base_urgency = 0
         manager.update(1 / 60, _keys())
         for rect in traffic.restroom_rects():

@@ -5,14 +5,16 @@ from behavior import SmokingBehavior
 from game_map import GameMap
 from game_session import FailureReason
 from map_data import (
-    HALLWAY_MAP,
     MENS_RESTROOM_MAP,
     WOMENS_RESTROOM_MAP,
 )
 from npc import FemaleNormalStudent, MaleDelinquentStudent, MaleNormalStudent
 from player import Player
 from scenes import GameState, RestroomScene, SceneManager
-from stall import Availability, DoorState, EventCode, LockState
+from floor_plan import floor_plan
+from map_data import HOME_FLOOR
+from tests.big_map import ENTRANCES, go_into
+from stall import Availability, DoorState, EventCode
 from stall_door import DoorMotionState
 from stall_manager import StallManager
 
@@ -29,17 +31,43 @@ def _keys() -> dict[int, bool]:
     }
 
 
-def _create_manager(*, debug_stalls: bool = False) -> SceneManager:
-    return SceneManager(debug_stalls=debug_stalls)
+# RF-2b: in 2F's restrooms of the big map (the old ones are gone), whose
+# stalls all open to the north: IN is walking into a stall, OUT out of it.
+IN, OUT = pygame.K_w, pygame.K_s
+
+
+def _create_manager() -> SceneManager:
+    return SceneManager()
 
 
 def _enter_restroom(manager: SceneManager, restroom_id: str) -> RestroomScene:
-    door = next(
-        door for door in HALLWAY_MAP.doors if door.destination == restroom_id
-    )
-    manager.enter_restroom(door)
+    go_into(manager, restroom_id)
     assert isinstance(manager.current_scene, RestroomScene)
     return manager.current_scene
+
+
+def _outside(player: Player, stall) -> bool:
+    """Wholly out in the aisle, in front of the stall's door."""
+    return player.rect.top >= stall.door_rect[1] + stall.door_rect[3]
+
+
+def _in_the_doorway(stall) -> tuple[float, float]:
+    """In front of the door, in the middle of the opening it leaves when
+    fully open (its panel takes 2 px on the hinge side)."""
+    x, y = stall.interaction_point
+    return (x + 2, y) if stall.door.hinge[0] < x else (x - 2, y)
+
+
+def _stand_in_doorway(player: Player, stall) -> None:
+    x, y, width, height = stall.door_rect
+    _position_at_interaction_point(player, (x + width / 2, y + height / 2))
+
+
+def _seed_cleaning(scene: RestroomScene, stall_id: str):
+    """(Was debug_stalls': a stall being cleaned, its door open.)"""
+    stall = scene.stall_manager.get_stall(stall_id)
+    stall.set_availability(Availability.CLEANING)
+    return stall
 
 
 def _doorway_body(stall) -> pygame.Rect:
@@ -48,15 +76,17 @@ def _doorway_body(stall) -> pygame.Rect:
     return pygame.Rect(x + width // 2 - 12, y + height // 2 - 12, 24, 24)
 
 
-def _deep_inside(stall) -> tuple[int, int]:
-    """A spot inside the stall, beyond the reach of its swinging door."""
-    x, _, width, height = stall.door_rect
-    return (x + width + 96, stall.door_rect[1] + height // 2)
+def _deep_inside(stall) -> tuple[float, float]:
+    """A spot inside the stall, beyond the reach of its swinging door:
+    against the toilet."""
+    x, y, width, height = stall.toilet_rect
+    return (x + width / 2, y + height + 7)
 
 
 def _move_player_away_from_doorways(player: Player) -> None:
-    """Stand in the aisle, clear of every stall's door hold zone."""
-    player.position.update(300, 300)
+    """Stand by the restroom's entrance, clear of every stall's door."""
+    restroom = "mens" if player.rect.centerx < 2000 else "womens"
+    _position_at_interaction_point(player, ENTRANCES[restroom])
 
 
 def _push_door(scene: RestroomScene, stall) -> None:
@@ -64,9 +94,9 @@ def _push_door(scene: RestroomScene, stall) -> None:
 
     There is no F from the aisle any more; walking into a door pushes it.
     """
-    _position_at_interaction_point(scene.player, stall.interaction_point)
+    _position_at_interaction_point(scene.player, _in_the_doorway(stall))
     keys = _keys()
-    keys[pygame.K_d] = True
+    keys[IN] = True
     for _ in range(30):
         scene.update(1 / 60, keys)
         if scene.player.door_contacts:
@@ -79,45 +109,6 @@ def _position_at_interaction_point(player: Player, point: tuple[int, int]) -> No
         point[0] - player.width // 2,
         point[1] - player.height // 2,
     )
-
-
-@pytest.mark.parametrize(
-    ("map_data", "restroom_id", "gender"),
-    [
-        (MENS_RESTROOM_MAP, "mens", "male"),
-        (WOMENS_RESTROOM_MAP, "womens", "female"),
-    ],
-)
-def test_player_can_reach_and_select_every_stall(
-    map_data,
-    restroom_id: str,
-    gender: str,
-) -> None:
-    manager = _create_manager()
-    manager.start_game(gender)
-    scene = _enter_restroom(manager, restroom_id)
-    player = manager.player
-    assert player is not None
-
-    for config in map_data.stalls:
-        stall = scene.stall_manager.get_stall(config.stall_id)
-        target_x = config.interaction_point[0] - player.width // 2
-        target_y = config.interaction_point[1] - player.height // 2
-        player.position.update(map_data.spawn)
-        player.move(
-            pygame.Vector2(0, -1),
-            (player.position.y - target_y) / player.speed,
-            scene.game_map,
-        )
-        player.move(
-            pygame.Vector2(1, 0),
-            (target_x - player.position.x) / player.speed,
-            scene.game_map,
-        )
-
-        assert not scene.game_map.blocks(player.rect)
-        assert player.rect.center == config.interaction_point
-        assert scene.nearby_stall() is stall
 
 
 def test_womens_overlapping_interaction_radii_have_stable_id_tie_break() -> None:
@@ -138,7 +129,7 @@ def test_e_knocks_only_the_nearest_stall() -> None:
     second = scene.stall_manager.get_stall("womens-2")
     scene.stall_manager.enter_stall(npc1, first)
     scene.stall_manager.enter_stall(npc2, second)
-    _position_at_interaction_point(manager.player, (430, 176))
+    _position_at_interaction_point(manager.player, (3905, 125))  # nearer womens-2
 
     scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_e}))
 
@@ -186,7 +177,7 @@ def test_f_outside_does_nothing_and_pushing_never_closes_or_opens_wrongly() -> N
     # Task 04D-1.2: cleaning snaps the door fully open; nothing moves it.
     stall.set_availability(Availability.CLEANING)
     scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_f}))
-    _walk(scene, pygame.K_d, 0.3)
+    _walk(scene, IN, 0.3)
     assert stall.door.is_fully_open
 
 
@@ -212,11 +203,11 @@ def test_pushing_locked_door_displays_locked_message_and_keeps_door_closed() -> 
     stall.lock_door()
 
     _push_door(scene, stall)
-    _walk(scene, pygame.K_d, 0.5)
+    _walk(scene, IN, 0.5)
 
     assert scene.interaction_message == "It's locked."
     assert stall.door_state is DoorState.CLOSED
-    assert manager.player.rect.right <= stall.door_rect[0]
+    assert _outside(manager.player, stall)
 
 
 def test_pushing_empty_unlocked_door_opens_it_without_using_stall() -> None:
@@ -275,8 +266,7 @@ def test_occupied_door_close_waits_until_player_clears_doorway() -> None:
     scene.stall_manager.enter_stall(npc, stall)
     _push_door(scene, stall)
 
-    door_x, door_y, _, _ = stall.door_rect
-    manager.player.position.update(door_x, door_y + 10)
+    _stand_in_doorway(manager.player, stall)
     scene.update(0.5, _keys())
     # Task 04D-2: standing in the doorway holds the door fully open; BLOCKED
     # now means the moving panel itself touched someone (tested below).
@@ -366,32 +356,6 @@ def test_behavior_clues_come_from_the_occupant() -> None:
     assert npc.visible_clues == (EventCode.SMOKE,)
 
 
-def test_walking_out_of_the_restroom_does_not_reset_stall_manager() -> None:
-    manager = _create_manager()
-    manager.start_game("male")
-    scene = _enter_restroom(manager, "mens")
-    stall_manager = scene.stall_manager
-    stall_manager.get_stall("mens-1").set_availability(Availability.CLEANING)
-    _position_at_interaction_point(manager.player, (400, 498))
-
-    # 06B: E by the exit does not leave any more.
-    scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_e}))
-    assert manager.current_scene is scene
-
-    # Walking into the exit fades out and back into the hallway.
-    keys = {**_keys(), pygame.K_LSHIFT: False, pygame.K_RSHIFT: False}
-    keys[pygame.K_s] = True
-    for _ in range(60):
-        manager.update(1 / 60, keys)
-        if manager.current_scene is manager.hallway_scene:
-            break
-    assert manager.current_scene is manager.hallway_scene
-
-    scene = _enter_restroom(manager, "mens")
-    assert scene.stall_manager is stall_manager
-    assert scene.stall_manager.get_stall("mens-1").availability is Availability.CLEANING
-
-
 def test_retry_rebuilds_stalls_and_change_character_clears_them() -> None:
     manager = _create_manager()
     manager.start_game("male")
@@ -402,7 +366,6 @@ def test_retry_rebuilds_stalls_and_change_character_clears_them() -> None:
 
     manager.retry_current_character()
 
-    assert manager.stall_managers == {}
     new_scene = _enter_restroom(manager, "mens")
     assert new_scene.stall_manager is not old_stalls
     assert new_scene.stall_manager.get_stall("mens-1").availability is Availability.AVAILABLE
@@ -410,47 +373,6 @@ def test_retry_rebuilds_stalls_and_change_character_clears_them() -> None:
     manager.finish_attempt(FailureReason.URGENCY)
     manager.change_character()
     assert manager.stall_managers == {}
-
-
-def test_mens_and_womens_restrooms_keep_separate_managers() -> None:
-    manager = _create_manager()
-    manager.start_game("female")
-    mens_scene = _enter_restroom(manager, "mens")
-    womens_scene = _enter_restroom(manager, "womens")
-
-    assert mens_scene.stall_manager is not womens_scene.stall_manager
-    assert set(manager.stall_managers) == {"mens", "womens"}
-
-
-def test_debug_stall_scenarios_are_opt_in_and_reproducible() -> None:
-    regular_manager = _create_manager()
-    regular_manager.start_game("male")
-    regular_scene = _enter_restroom(regular_manager, "mens")
-    assert all(
-        stall.occupant is None
-        for stall in regular_scene.stall_manager.stalls.values()
-    )
-
-    debug_manager = _create_manager(debug_stalls=True)
-    debug_manager.start_game("male")
-    mens_scene = _enter_restroom(debug_manager, "mens")
-    locked_stall = mens_scene.stall_manager.get_stall("mens-2")
-    smoking_stall = mens_scene.stall_manager.get_stall("mens-3")
-    assert locked_stall.occupant is not None
-    assert locked_stall.lock_state is LockState.LOCKED
-    assert smoking_stall.occupant is not None
-    assert smoking_stall.lock_state is LockState.UNLOCKED
-    assert smoking_stall.occupant.visible_clues == (EventCode.SMOKE,)
-
-    womens_scene = _enter_restroom(debug_manager, "womens")
-    assert (
-        womens_scene.stall_manager.get_stall("womens-2").availability
-        is Availability.OUT_OF_ORDER
-    )
-    cleaning_stall = womens_scene.stall_manager.get_stall("womens-3")
-    assert cleaning_stall.availability is Availability.CLEANING
-    assert cleaning_stall.door_state is DoorState.OPEN
-    assert cleaning_stall.door.is_fully_open
 
 
 def test_pause_and_game_over_block_restroom_interactions_and_freeze_messages() -> None:
@@ -518,14 +440,12 @@ def test_player_can_walk_in_and_out_of_a_stall_through_its_door(
     stall = scene.stall_manager.get_stall(stall_id)
     player = manager.player
     # Far edge of the F range, outside the door hold zone.
-    _position_at_interaction_point(
-        player,
-        (stall.interaction_point[0] - 50, stall.interaction_point[1]),
-    )
+    x, y = _in_the_doorway(stall)
+    _position_at_interaction_point(player, (x, y + 50))
     assert scene.nearby_stall() is stall
 
     # 05D: no F from the aisle; walking in pushes the door open.
-    _walk(scene, pygame.K_d, 1.0)
+    _walk(scene, IN, 1.0)
     assert stall.is_inside(player.rect.center)
 
     # Task 04D-2: the inward door cannot close through the player, so step
@@ -538,9 +458,9 @@ def test_player_can_walk_in_and_out_of_a_stall_through_its_door(
 
     assert scene.nearby_stall() is stall
     _press(scene, pygame.K_f)
-    _walk(scene, pygame.K_a, 1.0)
+    _walk(scene, OUT, 1.0)
     assert not stall.is_inside(player.rect.center)
-    assert player.rect.right <= stall.door_rect[0]
+    assert _outside(player, stall)
 
 
 def test_door_closes_until_it_touches_a_player_waiting_in_the_doorway() -> None:
@@ -554,8 +474,7 @@ def test_door_closes_until_it_touches_a_player_waiting_in_the_doorway() -> None:
     _push_door(scene, stall)
     scene.update(0.5, _keys())
     assert stall.door.is_fully_open
-    body = _doorway_body(stall)
-    manager.player.position.update(body.x, body.y)
+    _stand_in_doorway(manager.player, stall)
     for _ in range(600):
         scene.update(1 / 60, _keys())
         assert not stall.door.intersects_rect(manager.player.rect)
@@ -581,10 +500,10 @@ def test_door_still_collides_when_closed_even_with_player_nearby() -> None:
     _position_at_interaction_point(manager.player, stall.interaction_point)
 
     scene.update(1.0, _keys())
-    _walk(scene, pygame.K_d, 0.5)
+    _walk(scene, IN, 0.5)
 
     assert stall.door.is_fully_closed
-    assert manager.player.rect.right <= stall.door_rect[0]
+    assert _outside(manager.player, stall)
 
 
 def test_f_from_inside_opens_without_message_and_outside_f_does_nothing() -> None:
@@ -612,18 +531,18 @@ def test_f_from_inside_opens_without_message_and_outside_f_does_nothing() -> Non
 
 
 def test_debug_cleaning_door_stays_open_whatever_the_player_does() -> None:
-    manager = _create_manager(debug_stalls=True)
+    manager = _create_manager()
     manager.start_game("female")
     scene = _enter_restroom(manager, "womens")
-    stall = scene.stall_manager.get_stall("womens-3")
+    stall = _seed_cleaning(scene, "womens-3")
 
     _move_player_away_from_doorways(manager.player)
     scene.update(5.0, _keys())
     assert stall.door.is_fully_open
 
-    _position_at_interaction_point(manager.player, stall.interaction_point)
+    _position_at_interaction_point(manager.player, _in_the_doorway(stall))
     _press(scene, pygame.K_f)
-    _walk(scene, pygame.K_d, 1.0)
+    _walk(scene, IN, 1.0)
     assert stall.is_inside(manager.player.rect.center)
     scene.update(5.0, _keys())
 
@@ -634,8 +553,9 @@ def test_debug_cleaning_door_stays_open_whatever_the_player_does() -> None:
 # --- Task 04D-2: rotating door collision in the restroom ------------------
 
 ALL_STALLS = [
-    *(("mens", "male", config.stall_id) for config in MENS_RESTROOM_MAP.stalls),
-    *(("womens", "female", config.stall_id) for config in WOMENS_RESTROOM_MAP.stalls),
+    ("mens" if config.stall_id.startswith("mens") else "womens",
+     "male" if config.stall_id.startswith("mens") else "female", config.stall_id)
+    for config in floor_plan(HOME_FLOOR).map.stalls
 ]
 
 
@@ -650,18 +570,18 @@ def test_every_stall_can_be_entered_and_left_through_its_rotating_door(
     scene = _enter_restroom(manager, restroom_id)
     stall = scene.stall_manager.get_stall(stall_id)
     player = manager.player
-    _position_at_interaction_point(player, stall.interaction_point)
+    _position_at_interaction_point(player, _in_the_doorway(stall))
 
     # Closed and locked: cannot walk through.
     stall.lock_door()
-    _walk(scene, pygame.K_d, 0.5)
+    _walk(scene, IN, 0.5)
     assert not stall.is_inside(player.rect.center)
     stall.unlock_door()
 
     # 05D: unlocked, walking in pushes it open; the door never overlaps
     # the player on the way.
     keys = _keys()
-    keys[pygame.K_d] = True
+    keys[IN] = True
     for _ in range(60):
         scene.update(1 / 60, keys)
         assert not stall.door.intersects_rect(player.rect)
@@ -673,9 +593,9 @@ def test_every_stall_can_be_entered_and_left_through_its_rotating_door(
     assert stall.door.is_fully_closed
     _position_at_interaction_point(player, stall.inside_interaction_point)
     _press(scene, pygame.K_f)
-    _walk(scene, pygame.K_a, 1.0)
+    _walk(scene, OUT, 1.0)
     assert not stall.is_inside(player.rect.center)
-    assert player.rect.right <= stall.door_rect[0]
+    assert _outside(player, stall)
 
     # Once the player is gone, the door shuts again.
     _move_player_away_from_doorways(player)
@@ -701,7 +621,8 @@ def test_closing_door_stops_at_the_player_then_finishes_closing(
 
     # Stand inside the stall, in the panel's path but outside the hold zone.
     hinge_x, hinge_y = stall.door.hinge
-    player.position.update(hinge_x + 40, hinge_y + 20)
+    along = 1 if stall.door_rect[0] + stall.door_rect[2] / 2 > hinge_x else -1
+    _position_at_interaction_point(player, (hinge_x + along * 22, hinge_y - 22))
     assert not stall.door.intersects_rect(player.rect)
     for _ in range(180):
         scene.update(1 / 60, _keys())
@@ -775,14 +696,15 @@ def test_player_cannot_walk_into_a_door_they_are_not_already_touching() -> None:
 
 
 def test_cleaning_door_stays_open_with_a_solid_panel() -> None:
-    manager = _create_manager(debug_stalls=True)
+    manager = _create_manager()
     manager.start_game("female")
     scene = _enter_restroom(manager, "womens")
-    stall = scene.stall_manager.get_stall("womens-3")
-    hinge_x, hinge_y = stall.door.hinge
-    manager.player.position.update(hinge_x + 20, hinge_y + 10)
+    stall = _seed_cleaning(scene, "womens-3")
+    _position_at_interaction_point(manager.player, _in_the_doorway(stall))
 
     scene.update(5.0, _keys())
 
     assert stall.door.is_fully_open
-    assert scene.game_map.blocks(pygame.Rect(hinge_x + 30, hinge_y - 4, 8, 8))
+    corners = stall.door.corners
+    x, y = (sum(c[0] for c in corners) / 4, sum(c[1] for c in corners) / 4)
+    assert scene.game_map.blocks(pygame.Rect(x - 4, y - 4, 8, 8))  # on the open panel

@@ -25,7 +25,7 @@ SIZE = (1280, 720)
 
 
 def _frontend(big_map=None) -> Frontend:
-    manager = new_game(None if big_map else "V5", replay.SEED, big_map)
+    manager = new_game(replay.SEED, big_map) if big_map else replay.start_route("restroom")
     return Frontend(manager, NodePath("render"), NodePath("camera"))
 
 
@@ -35,9 +35,9 @@ def _draw(frontend, tools, drawn_frames: int, dt: float = FRAME_S) -> None:
 
 
 def _crowded() -> tuple[Frontend, DebugTools3D]:
-    """V5 with people in it, some in line."""
+    """2F's men's restroom with people in it, some in line."""
     frontend, tools = _frontend(), DebugTools3D(seed=replay.SEED, speed=8)
-    while len(people_of(frontend.manager)) < 6:
+    while sum(person.npc.location == "mens" for person in people_of(frontend.manager)) < 8:
         _draw(frontend, tools, 1)
     return frontend, tools
 
@@ -169,7 +169,7 @@ def test_everyone_here_is_listed_with_what_blocks_them() -> None:
     frontend, _ = _crowded()
     manager = frontend.manager
     trips = {trip.npc: trip for traffic in manager.traffic.values() for trip in traffic.trips}
-    here = [npc for npc in trips if npc.location == manager.player_location()]
+    here = [npc for npc in trips if manager.space_of(npc.location) == manager.player_location()]  # the floor
     people = people_of(manager)
     assert [person.npc for person in people] == here
     assert all(PHASES[trips[p.npc].phase] in p.label and p.label.startswith(p.number + " ") for p in people)
@@ -185,8 +185,8 @@ def test_everyone_here_is_listed_with_what_blocks_them() -> None:
 def test_a_name_stands_over_the_head_of_each_one_in_sight_and_clear_of_the_others(size) -> None:
     frontend, _ = _crowded()
     manager = frontend.manager
-    manager.player.position.update(440, 430)
-    manager.player.yaw_deg = -100.0
+    manager.player.position.update(540, 380)  # in 2F's men's, looking across it
+    manager.player.yaw_deg = -160.0
     frontend.step(0.0, 0)
     view, _, lens = _view(size)
     people = people_of(manager)
@@ -220,10 +220,10 @@ def test_the_overlay_shows_everyone_on_a_larger_map_and_takes_them_away_again() 
     assert "畫面" in _texts(view.panel) and any("NPC" in line for line in _texts(view.panel))
     place = map_view._place
     left, top, width, height = LARGE_MAP
-    for person in people:  # the whole room is on it, wherever the player is
-        x, y = person.middle
-        assert left < place.getX() + x * map_view.scale < left + width
-        assert top < -place.getZ() + y * map_view.scale < top + height
+    # RF-2b: the floor is larger than it, so it goes with the player (V5 by
+    # itself, gone, was all on it).
+    assert map_view.arrow.getX() == pytest.approx(left + width / 2)
+    assert -map_view.arrow.getZ() == pytest.approx(top + height / 2)
     x, y = frontend.manager.player.rect.center
     assert map_view.arrow.getX() == pytest.approx(place.getX() + x * map_view.scale, abs=1e-3)
     assert -map_view.arrow.getZ() == pytest.approx(-place.getZ() + y * map_view.scale, abs=1e-3)

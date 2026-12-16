@@ -344,7 +344,7 @@ def test_all_of_the_building_is_drawn_at_first_then_what_is_in_view() -> None:
     from frontend3d.game3d import new_game
     from frontend3d.view3d import SHOW_ALL_FRAMES, View3D
 
-    view = View3D(NodePath("render"), NodePath("camera"), new_game(None, 7, "male"))
+    view = View3D(NodePath("render"), NodePath("camera"), new_game(7, "male"))
     view.sync()
     root = view.scene.root.node()
     assert root.isFinal() and root.getBounds().isInfinite()

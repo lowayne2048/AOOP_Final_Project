@@ -1,0 +1,69 @@
+"""RF-2b: the game on the big map, for tests (the old hallway, its
+restrooms and V5 by itself are gone): the player on the home floor (2F),
+just inside one of its restrooms, no NPCs unless asked for.
+
+Both of 2F's restrooms are V5 (the women's left for right); the men's is
+where V5 by itself stood, moved by ``V5_TO_MENS``.
+"""
+
+from __future__ import annotations
+
+import pygame
+
+from floor_plan import floor_plan
+from map_data import HOME_FLOOR
+from scenes import FloorScene, SceneManager
+
+# Where V5 by itself was, in 2F's men's (its room was at 217, 76; the men's is at 208, 14).
+V5_TO_MENS = (-9, -62)
+# Just inside each restroom of 2F (the player's middle), where V5 by itself
+# had the player start, facing the stalls.
+ENTRANCES = {"mens": (305, 414), "womens": (3941, 414)}
+ROOMS = {"mens": floor_plan(HOME_FLOOR).restrooms[0], "womens": floor_plan(HOME_FLOOR).restrooms[1]}
+
+
+def start_in_restroom(
+    restroom: str = "mens", gender: str = "male", **options
+) -> tuple[SceneManager, FloorScene]:
+    """A new game (``options`` for SceneManager), the player just inside
+    ``restroom`` of 2F facing its stalls."""
+    manager = SceneManager(**options)
+    manager.start_game(gender)
+    scene = manager.current_scene
+    assert isinstance(scene, FloorScene)
+    go_into(manager, restroom)
+    return manager, scene
+
+
+def go_into(manager: SceneManager, restroom: str) -> None:
+    """The player (at once) just inside ``restroom`` of 2F, facing its stalls."""
+    manager.player.yaw_deg = -90.0
+    manager.update(0.0, keys())  # the body turned that way
+    stand_at(manager, ENTRANCES[restroom])
+
+
+def stand_at(manager: SceneManager, point: tuple[float, float]) -> None:
+    """The player's middle at ``point``."""
+    player = manager.player
+    player.position.update(point[0] - player.width / 2, point[1] - player.height / 2)
+
+
+def keys(*held: int) -> dict[int, bool]:
+    pressed = {key: False for key in (pygame.K_a, pygame.K_d, pygame.K_w, pygame.K_s)}
+    for key in held:
+        pressed[key] = True
+    return pressed
+
+
+def run(manager: SceneManager, seconds: float, *held: int) -> None:
+    for _ in range(round(seconds * 60)):
+        manager.update(1 / 60, keys(*held))
+
+
+def press(manager: SceneManager, key: int) -> None:
+    manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": key}))
+
+
+def stalls_of(scene: FloorScene, restroom: str) -> list:
+    """The StallConfigs of ``restroom`` on the scene's floor."""
+    return [config for config in scene.game_map.data.stalls if config.stall_id.startswith(f"{restroom}-")]

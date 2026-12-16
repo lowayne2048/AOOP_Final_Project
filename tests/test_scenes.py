@@ -8,10 +8,15 @@ from hud import (
     GiveUpAction,
     PauseMenuAction,
 )
+from layout_prototypes import RUN_SPEED, WALK_SPEED
 from map_data import HALLWAY_MAP
 from player import Player
-from scenes import GameState, HallwayScene, RestroomScene, SceneManager, StartScene
-from urgency import UrgencySystem
+from scenes import FloorScene, GameState, SceneManager, StartScene
+from tests.big_map import go_into, stand_at
+
+# RF-2b: out in 2F's hallway of the big map (the old hallway is gone).
+IN_THE_HALLWAY = (1000, 553)
+from urgency import UrgencySettings
 
 
 @pytest.fixture(autouse=True)
@@ -31,7 +36,7 @@ def test_character_selection_sets_gender_and_starting_class() -> None:
     assert manager.player.gender == "male"
     assert manager.player.class_number == 4
     assert manager.player.classroom == "4班"
-    assert isinstance(manager.current_scene, HallwayScene)
+    assert isinstance(manager.current_scene, FloorScene)
 
     manager.start_game("female")
     assert manager.player is not None
@@ -55,19 +60,6 @@ def test_start_scene_buttons_select_the_matching_character() -> None:
     assert manager.player is not None
     assert manager.player.gender == "female"
     assert manager.player.class_number == 3
-
-
-def test_classroom_spawn_positions_match_selected_classes() -> None:
-    manager = create_scene_manager()
-
-    manager.start_game("male")
-    assert manager.player is not None
-    # 07C-1: out of the back door (the right one).
-    assert manager.player.position.x == 1916
-
-    manager.start_game("female")
-    assert manager.player is not None
-    assert manager.player.position.x == 1500
 
 
 def test_player_cannot_leave_hallway_world_bounds() -> None:
@@ -110,34 +102,6 @@ def test_hallway_controls_move_on_the_floor_and_support_running() -> None:
     assert player.position.y == pytest.approx(581)
 
 
-@pytest.mark.parametrize(("gender", "class_number"), [("male", 4), ("female", 3)])
-def test_restroom_transition_preserves_player_identity_and_return_position(
-    gender: str,
-    class_number: int,
-) -> None:
-    manager = create_scene_manager()
-    manager.start_game(gender)
-    assert manager.player is not None
-    door = HALLWAY_MAP.doors[0]
-
-    manager.enter_restroom(door)
-
-    assert isinstance(manager.current_scene, RestroomScene)
-    assert manager.player.gender == gender
-    assert manager.player.class_number == class_number
-    # 06B: E no longer leaves; the player walks out through the exit.
-    manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_e}))
-    assert isinstance(manager.current_scene, RestroomScene)
-    manager.return_to_hallway()
-
-    assert isinstance(manager.current_scene, HallwayScene)
-    # Back in the hallway the player stands just right of the men's door.
-    assert manager.player.rect.left == door.rect[0] + door.rect[2] + 24
-    assert not manager.player.rect.colliderect(door.rect)
-    assert manager.player.gender == gender
-    assert manager.player.class_number == class_number
-
-
 def _empty_keys() -> dict[int, bool]:
     return {
         key: False
@@ -164,36 +128,23 @@ def test_start_scene_does_not_create_or_update_urgency() -> None:
     assert manager.current_scene is start_scene
 
 
-def test_hallway_and_restroom_share_urgency_without_counting_teleports() -> None:
-    manager = create_scene_manager()
-    manager.start_game("female")
-    urgency = manager.urgency
-    assert urgency is not None
-
-    manager.enter_restroom(HALLWAY_MAP.doors[0])
-    manager.update(1, _empty_keys())
-    assert manager.urgency is urgency
-    assert urgency.temporary_urgency == 0
-
-    manager.return_to_hallway()
-    manager.update(1, _empty_keys())
-    assert manager.urgency is urgency
-    assert urgency.temporary_urgency == 0
-
-
 def test_blocked_running_does_not_apply_running_urgency_rates() -> None:
     manager = create_scene_manager()
     manager.start_game("female")
     assert manager.player is not None
     assert manager.urgency is not None
-    manager.player.position.update(3176, 526)
+    go_into(manager, "mens")
+    stand_at(manager, (560, 300))
 
     keys = _empty_keys()
     keys[pygame.K_d] = True
     keys[pygame.K_LSHIFT] = True
+    manager.update(0.5, keys)  # up against the men's right-hand wall
+    x = manager.player.position.x
+    manager.urgency.base_urgency, manager.urgency.temporary_urgency = 30, 0
     manager.update(1, keys)
 
-    assert manager.player.position.x == 3176
+    assert manager.player.position.x == x
     assert manager.urgency.base_urgency == pytest.approx(30.15)
     assert manager.urgency.temporary_urgency == 0
 
@@ -203,6 +154,8 @@ def test_actual_hallway_walking_and_running_set_matching_rates() -> None:
     walking_manager.start_game("female")
     running_manager = create_scene_manager()
     running_manager.start_game("female")
+    for manager in (walking_manager, running_manager):
+        stand_at(manager, IN_THE_HALLWAY)
     assert walking_manager.urgency is not None
     assert running_manager.urgency is not None
 
@@ -214,10 +167,26 @@ def test_actual_hallway_walking_and_running_set_matching_rates() -> None:
     walking_manager.update(1, walking_keys)
     running_manager.update(1, running_keys)
 
-    assert walking_manager.urgency.base_urgency == pytest.approx(30.165)
-    assert running_manager.urgency.base_urgency == pytest.approx(30.18)
-    assert walking_manager.urgency.temporary_urgency == pytest.approx(0.25)
-    assert running_manager.urgency.temporary_urgency == pytest.approx(0.9)
+    # The player walks at real speed (WALK_SPEED, slower than the urgency
+    # settings' walking_speed), so walking adds a matching share of the
+    # walking rates; running is faster than running_speed and adds all of
+    # the running rates.
+    settings = UrgencySettings()
+    walked = WALK_SPEED / settings.walking_speed
+    assert walked < 1 and RUN_SPEED > settings.running_speed
+    walking_multiplier = 1 + (settings.walking_base_multiplier - 1) * walked
+    assert walking_manager.urgency.base_urgency == pytest.approx(
+        30 + settings.base_rate * walking_multiplier
+    )
+    assert running_manager.urgency.base_urgency == pytest.approx(
+        30 + settings.base_rate * settings.running_base_multiplier
+    )
+    assert walking_manager.urgency.temporary_urgency == pytest.approx(
+        settings.walking_rate * walked
+    )
+    assert running_manager.urgency.temporary_urgency == pytest.approx(
+        settings.running_rate
+    )
 
 
 def test_pause_freezes_player_and_urgency_and_blocks_interaction() -> None:
@@ -225,8 +194,7 @@ def test_pause_freezes_player_and_urgency_and_blocks_interaction() -> None:
     manager.start_game("female")
     assert manager.player is not None
     assert manager.urgency is not None
-    # Away from the restroom doors, which 06B enters on touch.
-    manager.player.position.update(400, 526)
+    stand_at(manager, IN_THE_HALLWAY)
     position = manager.player.position.copy()
     urgency = manager.urgency
 
@@ -237,7 +205,7 @@ def test_pause_freezes_player_and_urgency_and_blocks_interaction() -> None:
     assert manager.state is GameState.PAUSED
     assert manager.player.position == position
     assert urgency.base_urgency == 30
-    assert isinstance(manager.current_scene, HallwayScene)
+    assert isinstance(manager.current_scene, FloorScene)
 
     manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_ESCAPE}))
     manager.update(0.1, _empty_keys())
@@ -433,7 +401,7 @@ def test_retry_preserves_character_class_and_failures_but_resets_attempt() -> No
     assert session is not None
     assert manager.player is not None
     original_player = manager.player
-    original_hallway = manager.hallway_scene
+    original_scene = manager.current_scene
     manager.finish_attempt(FailureReason.URGENCY)
     original_urgency = manager.urgency
 
@@ -449,11 +417,10 @@ def test_retry_preserves_character_class_and_failures_but_resets_attempt() -> No
     assert manager.attempt.number == 2
     assert manager.attempt.active
     assert manager.player is not original_player
-    assert manager.hallway_scene is not original_hallway
+    assert manager.current_scene is not original_scene
     assert manager.player is not None
     assert manager.player.class_number == 4
-    assert manager.player.position.x == 1916
-    assert manager.hallway_scene is not None
+    assert isinstance(manager.current_scene, FloorScene)
     assert manager.urgency is not original_urgency
     assert manager.urgency is not None
     assert manager.urgency.base_urgency == 30

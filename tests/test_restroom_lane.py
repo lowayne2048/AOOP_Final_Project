@@ -10,7 +10,6 @@ import pytest
 from collision import Bodies
 from game_map import GameMap
 from map_data import (
-    HALLWAY_MAP,
     MAPS,
     RESTROOM_EXIT_SPAN,
     RESTROOM_NPC_DOWN_X,
@@ -378,19 +377,9 @@ def _keys() -> dict[int, bool]:
         (0, None),
         (1, None),
         (2, None),
-        # The player standing in the way, as in play.
-        (0, ("mens", (RESTROOM_NPC_DOWN_X, 142))),
-        # With the player in the up lane, NPCs going round them used to cut
-        # across to the next route point, through people in line (P3-3,
-        # fixed in 07B-2: back onto the route first).
-        (1, ("mens", (RESTROOM_NPC_UP_X, 300))),
-        # 07A-2.1: NPCs used to pass into each other behind the player here
-        # and stay stuck that way.
-        (0, ("mens", (RESTROOM_NPC_UP_X, 300))),
+        # RF-2b: on the big map (the V0 restrooms' cases, the player in their
+        # lanes, are gone with them).
         (2, ("hallway", (1700, 540))),
-        # 07B-3a: the player stands where the way below the last line
-        # leaves the up lane; NPCs join that line from above instead.
-        (0, ("mens", (RESTROOM_NPC_UP_X, 450))),
     ],
 )
 def test_busy_restrooms_keep_moving_and_nobody_overlaps(seed, where) -> None:
@@ -399,10 +388,7 @@ def test_busy_restrooms_keep_moving_and_nobody_overlaps(seed, where) -> None:
     if where is None:
         manager.player.position.update(1500, 650)
     else:
-        location, (x, y) = where
-        if location != "hallway":
-            door = next(d for d in HALLWAY_MAP.doors if d.destination == location)
-            manager.enter_restroom(door)
+        _, (x, y) = where
         manager.player.position.update(x - 12, y - 12)
 
     overlapping_frames = 0

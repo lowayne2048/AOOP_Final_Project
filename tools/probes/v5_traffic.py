@@ -1,4 +1,6 @@
-"""V5 traffic check: several seeds, the player out of the way."""
+"""V5 traffic check: several seeds, the player out of the way. RF-2b-1: the
+2F men's room of the big map (V5 by itself is gone); the player's top-left
+is in big-map coordinates, or None to leave them at their desk."""
 from collections import defaultdict
 import sys
 from pathlib import Path as _Path
@@ -6,12 +8,11 @@ sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))
 from concurrent.futures import ProcessPoolExecutor
 import pygame
 
-def run(seed, seconds=200, player=(290, 110)):
+def run(seed, seconds=200, player=(281, 48)):
     pygame.font.init()
     from scenes import SceneManager
-    from layout_prototypes import LAYOUTS_BY_NAME
     from stall_queue import PLAYER
-    m = SceneManager(layout=LAYOUTS_BY_NAME["V5"], npc_traffic=True, rng_seed=seed)
+    m = SceneManager(npc_traffic=True, rng_seed=seed)
     m.start_game("male")
     if player is not None:
         m.player.position.update(*player)
@@ -80,7 +81,7 @@ def run(seed, seconds=200, player=(290, 110)):
 
 if __name__ == "__main__":
     import os
-    player = os.environ.get("PLAYER", "290,110")
+    player = os.environ.get("PLAYER", "281,48")
     player = None if player == "spawn" else tuple(int(v) for v in player.split(","))
     seeds = [int(a) for a in sys.argv[1:]] or list(range(1, 9))
     with ProcessPoolExecutor(8) as ex:

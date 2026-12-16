@@ -1,10 +1,9 @@
 """T1-2a: the game in Panda3D: its own simulation (SceneManager), drawn in 3D.
 
-    .venv/bin/python -m frontend3d.game3d                 # V5, as main.py --layout V5
-    .venv/bin/python -m frontend3d.game3d --layout ""     # RF-2a: the start screen, as main.py
+    .venv/bin/python -m frontend3d.game3d                 # the start screen, as main.py
     .venv/bin/python -m frontend3d.game3d --seed 7 --fixed
-    .venv/bin/python -m frontend3d.game3d --map male      # T1-2b: the big map, as main.py --map
-    .venv/bin/python -m frontend3d.game3d --report [V5] [--no-shadows] [--no-per-pixel]  # frame times, JSON
+    .venv/bin/python -m frontend3d.game3d --map male      # T1-2b: at the desk, as main.py --map
+    .venv/bin/python -m frontend3d.game3d --report [restroom] [--no-shadows] [--no-per-pixel]  # frame times, JSON
 
 Each frame as the Pygame window's was (game.py, gone in RF-2a): the frame's
 events to SceneManager.handle_event, then turn_view and update with the held
@@ -49,29 +48,19 @@ def frame_stats(times_ms: list[float]) -> dict[str, float]:
     }
 
 
-def new_game(layout: str | None = "V5", seed: int | None = None, big_map: str | None = None):
-    """The game as main.py --layout starts it (NPCs on, straight into the
-    layout in first person, urgency frozen: --debug and key 6 let it run); with
-    ``big_map`` ("male" or "female"), as main.py --map: at the desk on 2F.
-    RF-2a: with neither, as main.py with no options: the big map, from the
-    start screen (the player picks male or female there)."""
+def new_game(seed: int | None = None, big_map: str | None = None):
+    """The game as main.py starts it: the big map with NPCs, in first
+    person, urgency frozen (--debug and key 6 let it run), from the start
+    screen; with ``big_map`` ("male" or "female"), as main.py --map: at the
+    desk on 2F."""
     load_pygame()
-    from floor_plan import floor_plan
-    from layout_prototypes import LAYOUTS_BY_NAME
-    from map_data import HOME_FLOOR
     from scenes import SceneManager
 
-    on_the_big_map = big_map is not None or not layout
-    manager = SceneManager(
-        npc_traffic=True,
-        rng_seed=seed,
-        layout=None if on_the_big_map else LAYOUTS_BY_NAME[layout],
-        floor_plan=floor_plan(HOME_FLOOR) if on_the_big_map else None,
-    )
+    manager = SceneManager(npc_traffic=True, rng_seed=seed)
     manager.urgency_frozen = True
     manager.first_person = True
-    if big_map is not None or not on_the_big_map:
-        manager.start_game(big_map or "male")
+    if big_map is not None:
+        manager.start_game(big_map)
     return manager
 
 
@@ -129,7 +118,7 @@ class Frontend:
 class Game3D:
     tools = None  # debug3d.DebugTools3D, with main.py --debug
 
-    def __init__(self, layout: str = "V5", seed: int | None = None, fixed: bool = False, size=(1280, 720),
+    def __init__(self, seed: int | None = None, fixed: bool = False, size=(1280, 720),
                  big_map: str | None = None, mouse_look: bool = False,
                  mouse_speed: float = 1.0, debug: bool = False, speed: int = 1) -> None:
         """``debug``: the developer tools (debug3d), at ``speed`` times."""
@@ -144,7 +133,7 @@ class Game3D:
         from frontend3d.mouse_look import MouseLook
 
         self.fixed = fixed
-        manager = new_game(layout, seed, big_map)
+        manager = new_game(seed, big_map)
         self.base = base = ShowBase()
         base.disableMouse()
         use_sky(base)
@@ -363,17 +352,16 @@ def report(route: str = "stairs", shadows: bool = True, per_pixel: bool = True, 
         played.append((now - previous) * 1000)
         previous = now
     sweep = []
-    if replay.ROUTES[route]["big_map"] is not None:
-        for x, y, floor in REPORT_SPOTS:
-            start = previous = perf_counter()
-            while previous - start < seconds_per_spot:
-                t = previous - start
-                place_camera(base.camera, x, y, floor_height(floor) + FP_EYE_HEIGHT, t * 120.0, 10 * math.sin(t * 2))
-                lighting.follow(base.camera.getX(), base.camera.getY(), floor_height(floor), 160)
-                engine.renderFrame()
-                now = perf_counter()
-                sweep.append((now - previous) * 1000)
-                previous = now
+    for x, y, floor in REPORT_SPOTS:
+        start = previous = perf_counter()
+        while previous - start < seconds_per_spot:
+            t = previous - start
+            place_camera(base.camera, x, y, floor_height(floor) + FP_EYE_HEIGHT, t * 120.0, 10 * math.sin(t * 2))
+            lighting.follow(base.camera.getX(), base.camera.getY(), floor_height(floor), 160)
+            engine.renderFrame()
+            now = perf_counter()
+            sweep.append((now - previous) * 1000)
+            previous = now
     nodes = frontend.view.scene.root.findAllMatches("**/+GeomNode")
     result = {
         "driver": driver_info(base)["renderer"],
@@ -395,13 +383,12 @@ def report(route: str = "stairs", shadows: bool = True, per_pixel: bool = True, 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--layout", default="V5")
     parser.add_argument("--seed", type=int, default=None)
     parser.add_argument("--fixed", action="store_true", help="every frame 1/60 s")
     parser.add_argument("--map", choices=("male", "female"), help="T1-2b: the big map, at the desk on 2F")
     parser.add_argument("--mouse-look", action="store_true",
                         help="A0: moving the mouse turns the view, no button held (Esc: the menu, and the pointer)")
-    parser.add_argument("--report", choices=("stairs", "V5"), nargs="?", const="stairs",
+    parser.add_argument("--report", choices=("stairs", "restroom"), nargs="?", const="stairs",
                         help="T1-2b: frame times on a replay route (the big map's stairs by default), JSON")
     parser.add_argument("--no-shadows", action="store_true", help="T1-3: the key light casts none")
     parser.add_argument("--no-per-pixel", action="store_true", help="T1-3: lighting per vertex")
@@ -411,7 +398,7 @@ def main() -> None:
 
         print(json.dumps(report(args.report, not args.no_shadows, not args.no_per_pixel)))
         return
-    Game3D(args.layout, args.seed, args.fixed, big_map=args.map, mouse_look=args.mouse_look).run()
+    Game3D(args.seed, args.fixed, big_map=args.map, mouse_look=args.mouse_look).run()
 
 
 if __name__ == "__main__":

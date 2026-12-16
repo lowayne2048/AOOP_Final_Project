@@ -40,16 +40,13 @@ from frontend3d.colors3d import (
 from frontend3d.geometry import Rgb
 from frontend3d.scene3d import (
     DoorView,
-    Scene3D,
-    collect_boxes,
     lay_tiles,
     lay_wall_tiles,
     panel_side,
-    scene_from_boxes,
 )
 from frontend3d.shapes3d import ALUMINIUM, NO_SHADOW, NORTH, Glazed, Shapes, plain, write
 from frontend3d.world3d import PX_PER_M, floor_height
-from map_data import FP_CEILING_HEIGHT, FP_FIXTURE_HEIGHTS, FP_PARTITION_HEIGHTS, Fixture, MapData, RectData
+from map_data import FP_FIXTURE_HEIGHTS, FP_PARTITION_HEIGHTS, Fixture, MapData, RectData
 
 # The fixtures this draws itself, and the partitions ("partition").
 REPLACED = frozenset(
@@ -90,18 +87,6 @@ def kind_of(restroom_id: str) -> str:
 
 def build_restrooms(plan: FloorPlan) -> list[NodePath]:
     return [Restroom.of(plan, index).node for index in range(len(plan.restrooms))]
-
-
-def build_restroom_scene(data: MapData, stall_manager, room: RectData) -> Scene3D:
-    """V5 by itself (main.py --layout V5): its walls and the way out, and
-    the rest drawn as on the big map."""
-    scene = scene_from_boxes([box for box in collect_boxes(data) if box.kind not in REPLACED | {"window"}])
-    looks = Restroom(data, room, 0.0, FP_CEILING_HEIGHT)
-    looks.node.reparentTo(scene.root)
-    doors = scene.root.attachNewNode("doors")
-    for stall_id, stall in stall_manager.stalls.items():
-        scene.doors[stall_id] = StallDoorView(doors, stall, 0.0, looks.kind)
-    return scene
 
 
 class Restroom(Glazed):

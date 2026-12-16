@@ -35,11 +35,11 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 
 ## 指令
 
-- 測試：`.venv/bin/python -m pytest -q -n auto --dist worksteal`（平行執行，約 75～100 秒。系統沒有 `python` 指令。只跑單一檔案或少數測試時不必加 `-n`）
+- 測試：`.venv/bin/python -m pytest -q -n auto --dist worksteal`（平行執行，約 4～4.5 分鐘（RF-2b-1 起，16 核心 WSL）。系統沒有 `python` 指令。只跑單一檔案或少數測試時不必加 `-n`）
 - 環境：只有一個 `.venv`（`.venv/bin/pip install -r requirements.txt`，含 Panda3D）。上面的測試指令也包含 3D 版（`frontend3d/tests`）
 - Windows 測試副本：`tools/sync_windows.sh` 把 WSL 的版本單向覆蓋到 `C:\AOOP3D\code`；程式只在 WSL 改，不在副本改。執行（PowerShell）：`cd C:\AOOP3D\code; ..\.venv\Scripts\python.exe main.py --map`
-- 執行：`.venv/bin/python main.py`（開始畫面選男女，進大地圖；RF-2a 起只有 Panda3D 版，俯視版在 tag `before-rf2`）；開發工具 `--debug`、`--seed N`、`--speed 1|2|4|8`、`--map [male|female]`（跳過開始畫面）、`--layout V5`（單獨一間 V5，RF-2b 退役）、`--no-mouse-look`、`--mouse-speed X`。`--debug` 或 `--speed` 才有除錯工具（1 除錯顯示、2 暫停、3 逐幀、4／5 速度、6 凍結便意、7 陰影、8 逐像素光照、9 截圖）
-- 3D 逐幀比對：`frontend3d/replay`，兩條路線 `V5`、`stairs`；改動不該影響遊戲時 digest 要不變：`3b86eb06`、`db518bf1`。量每幀時間用 `game3d --report`
+- 執行：`.venv/bin/python main.py`（開始畫面選男女，進大地圖；RF-2a 起只有 Panda3D 版，俯視版在 tag `before-rf2`）；開發工具 `--debug`、`--seed N`、`--speed 1|2|4|8`、`--map [male|female]`（跳過開始畫面）、`--no-mouse-look`、`--mouse-speed X`。`--debug` 或 `--speed` 才有除錯工具（1 除錯顯示、2 暫停、3 逐幀、4／5 速度、6 凍結便意、7 陰影、8 逐像素光照、9 截圖）
+- 3D 逐幀比對：`frontend3d/replay`，兩條路線 `restroom`（2F 男廁）、`stairs`；改動不該影響遊戲時 digest 要不變：`7e36b170`、`db518bf1`。量每幀時間用 `game3d --report`
 
 ## 模組一覽
 
@@ -48,9 +48,8 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 | 檔案 | 用途 |
 |---|---|
 | `main.py`、`debug_tools.py` | 進入點（一律開 Panda3D 版）；除錯工具的時鐘 `DebugClock` |
-| `frontend3d/` | Panda3D 第一人稱（`--map`、`--layout V5`）。只讀遊戲狀態，不寫回；遊戲程式只有 `main.py` 匯入它。造型：`classroom3d`、`hallway3d`、`restroom3d`、`garden3d`、`surroundings3d`；人物：`looks3d`、`figure3d`、`motion3d`、`people3d`、`desks3d`、`sight3d`；介面：`menu3d`、`hud3d`、`debug3d`；顏色：`colors3d` |
-| `scenes.py` | `SceneManager`、`HallwayScene`、`RestroomScene`、`FloorScene`（大地圖） |
-| `transition.py` | 舊版走廊與廁所之間的過場（RF-2b 退役） |
+| `frontend3d/` | Panda3D 第一人稱（只有大地圖）。只讀遊戲狀態，不寫回；遊戲程式只有 `main.py` 匯入它。造型：`classroom3d`、`hallway3d`、`restroom3d`、`garden3d`、`surroundings3d`；人物：`looks3d`、`figure3d`、`motion3d`、`people3d`、`desks3d`、`sight3d`；介面：`menu3d`、`hud3d`、`debug3d`；顏色：`colors3d` |
+| `scenes.py` | `SceneManager`、`RestroomScene`、`FloorScene`（大地圖） |
 | `map_data.py`、`floor_plan.py`、`layout_prototypes.py` | 舊版地圖座標與樓層 ID；大地圖每層的 `MapData`；廁所布局 V5（V1～V4 已在 RF-2a 移除） |
 | `game_map.py`、`render_geometry.py`、`fp_camera.py` | 碰撞、牆段與射線、第一人稱鏡頭 |
 | `restroom_layout.py` | NPC 在廁所走與排的幾何（`QueueLine`、`Lane`、`TailJoinLayout`） |
@@ -65,7 +64,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 
 ## 主要陷阱
 
-- 廁所布局：原本的正式廁所是 **V0**，只做 V5；V1～V4 已移除（RF-2a）。V0 與舊走廊在 RF-2b 退役前，它們的自動測試照常要通過。
+- 廁所布局：原本的正式廁所是 **V0**，只做 V5；V1～V4 已移除（RF-2a）。遊戲只剩大地圖（RF-2b-1）；V0 地圖與 `RestroomTraffic` 的 V0 測試在 RF-2b-2／RF-3 清理前照常要通過。
 - 亂數有種子，測試依賴抽取順序。改 NPC 生成或行程時不可改變 RNG 抽取順序；新的隨機性用獨立種子（以 NPC ID 等為種子）。
 - 位置 ID 一律用 `map_data` 的函式產生（`hallway_id`、`restroom_id`、`floor_of`），不要手寫字串。
 - 座標不寫死：舊版集中在 `map_data.py`；廁所裡 NPC 的走道、隊伍、出入口從 `restroom_layout` 物件讀，不假設廁所朝哪個方向，比較位置用投影（`along`、`across`、`depth`）。

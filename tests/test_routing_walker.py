@@ -25,6 +25,8 @@ from routing_walker import (
     RoutingWalker,
 )
 from scenes import SceneManager
+from floor_plan import floor_plan
+from tests.big_map import V5_TO_MENS
 from stall_manager import StallManager
 from tail_join_traffic import TailJoinTraffic
 
@@ -349,20 +351,29 @@ def _shut_at(obstacles, point) -> bool:
     return not (obstacles.open(index, 0) or obstacles.open(index, 1))
 
 
-def test_the_lines_people_stand_in_cost_more_to_walk_through() -> None:
-    manager = SceneManager(layout=V5, npc_traffic=True, rng_seed=4)
+def _the_big_maps_mens() -> SceneManager:
+    """RF-2b: V5 by itself is gone: 2F's men's of the big map is V5, moved
+    by V5_TO_MENS."""
+    manager = SceneManager(npc_traffic=True, rng_seed=4)
     manager.start_game("male")
+    return manager
+
+
+def test_the_lines_people_stand_in_cost_more_to_walk_through() -> None:
+    manager = _the_big_maps_mens()
     traffic = manager.traffic[ROOM]
+    ways = next(room for room in floor_plan(HOME_FLOOR).npc_restrooms if room.room_id == ROOM).map.npc_layout
+    dx, dy = V5_TO_MENS
     queue = traffic.queues[1]
     while len(queue) < 2:
         queue.join(MaleNormalStudent(f"x{len(queue)}", "X"))
     npc = MaleNormalStudent("mover", "Mover")
     npc.set_body(BODIES["male"])
-    npc.place(ROOM, (560, 500))
+    npc.place(ROOM, (560 + dx, 500 + dy))
     obstacles = traffic.router.obstacles_for(npc, None, manager.bodies())
     assert _cost_at(obstacles, queue.spot(1)) == LINE_COST
     assert _cost_at(obstacles, queue.spot(3)) == 0
-    assert _cost_at(obstacles, WAYS.in_lane.level_with((450, 0))) == 0
+    assert _cost_at(obstacles, ways.in_lane.level_with((450 + dx, 0))) == 0
 
 
 def test_people_standing_and_the_one_in_the_way_shut_it_people_walking_cost_more() -> None:
@@ -411,25 +422,23 @@ def test_by_the_old_measure_it_would_be(monkeypatch) -> None:
 # --- Where it is used ----------------------------------------------------------------------
 
 
-def test_only_v5s_npcs_walk_this_way() -> None:
-    manager = SceneManager(layout=V5, npc_traffic=True, rng_seed=4)
-    manager.start_game("male")
+def test_every_restrooms_npcs_walk_this_way() -> None:
+    """(RF-2b: on the big map every restroom is V5's kind; the V0 ones, whose
+    NPCs walked by NPCWalker, are gone.)"""
+    manager = _the_big_maps_mens()
     keys = defaultdict(bool)
     for _ in range(120):
         manager.update(FRAME, keys)
-    for room_id, traffic in manager.traffic.items():
+    assert any(traffic.trips for traffic in manager.traffic.values())
+    for traffic in manager.traffic.values():
         for trip in traffic.trips:
-            if room_id == ROOM:
-                assert isinstance(trip.walker, RoutingWalker)
-            else:
-                assert type(trip.walker) is NPCWalker
-        assert isinstance(traffic, TailJoinTraffic) == (room_id == ROOM)
+            assert isinstance(trip.walker, RoutingWalker)
+        assert isinstance(traffic, TailJoinTraffic)
         assert isinstance(traffic, RestroomTraffic)
 
 
 def test_v5_works_out_its_grids_before_anyone_needs_one() -> None:
-    manager = SceneManager(layout=V5, npc_traffic=True, rng_seed=4)
-    manager.start_game("male")
+    manager = _the_big_maps_mens()
     manager.update(FRAME, defaultdict(bool))
     router = manager.traffic[ROOM].router
     assert set(router._grids) == set(BODIES.values())

@@ -1,8 +1,9 @@
 """Start the game (in Panda3D). ``--help`` lists the developer options.
 
 With no options: the big map, from the start screen (pick male or female).
-RF-2a: the top-down Pygame game, its scenarios and layouts V1 to V4 are gone
-(git tag before-rf2 has them).
+RF-2a: the top-down Pygame game, its scenarios and layouts V1 to V4 are gone;
+RF-2b: so are the old hallway and the V5 room on its own (--layout). Git tag
+before-rf2 has them.
 """
 
 from __future__ import annotations
@@ -11,7 +12,6 @@ import argparse
 from collections.abc import Sequence
 
 from debug_tools import SPEEDS
-from layout_prototypes import LAYOUTS_BY_NAME
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -30,13 +30,6 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         choices=SPEEDS,
         default=1,
         help="starting speed; anything but 1 turns on --debug",
-    )
-    parser.add_argument(
-        "--layout",
-        choices=sorted(LAYOUTS_BY_NAME),
-        default=None,
-        metavar="NAME",
-        help="R1d: start in the V5 men's restroom (with NPCs) instead of the big map",
     )
     parser.add_argument(
         "--map",
@@ -65,8 +58,6 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     args = parser.parse_args(argv)
     if not 0.1 <= args.mouse_speed <= 10:
         parser.error("--mouse-speed: from 0.1 to 10")
-    if args.layout is not None and args.map is not None:
-        parser.error("--layout and --map cannot be used together")
     # The tools are there only when asked for (A2c).
     args.debug = args.debug or args.speed != 1
     return args
@@ -82,7 +73,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         ) from None
     from frontend3d.game3d import Game3D
 
-    Game3D(args.layout, args.seed, big_map=args.map, mouse_look=args.mouse_look,
+    Game3D(args.seed, big_map=args.map, mouse_look=args.mouse_look,
            mouse_speed=args.mouse_speed, debug=args.debug, speed=args.speed).run()
 
 
