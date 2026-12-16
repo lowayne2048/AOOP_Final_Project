@@ -26,7 +26,7 @@
 |---|---|---|
 | RF-2b-1 | 遊戲流程只剩大地圖：移除 `HallwayScene`、過場（`transition.py`）、`--layout`、V5 單間、`debug_stalls`、舊的進出廁所與換層流程；replay 的 `V5` 路線換成 `restroom`（2F 男廁，新 digest `7e36b170`）；遊戲流程測試改在大地圖或刪除（清單見回報）；共用輔助 `tests/big_map.py` | 完成（`da8fad4`，使用者已手動測試、確認新 digest） |
 | RF-2b-2 | 不單獨做（2026-12-17 使用者同意）：`RestroomTraffic` 只屬於 V0 的行為併入 RF-3 拆檔時刪除；`test_tail_join_traffic.py` 改到大地圖不做；README「How to Play」留到專題收尾改寫；V0 地圖、`map_data.py` 舊版部分、`tools/history_video.py` 等 RF-3 時視需要一起清 | — |
-| RF-3a | 刪掉 `RestroomTraffic` 只屬於 V0 的行為（約 600 行），把 `TailJoinTraffic` 合併進 `RestroomTraffic`（`tail_join_traffic.py` 刪除）；單獨一間時 NPC 從入口進、出口消失；V0 測試刪除或改在大地圖廁所（`tests/big_map.restroom_traffic`） | 完成，待使用者確認 |
+| RF-3a | 刪掉 `RestroomTraffic` 只屬於 V0 的行為（約 600 行），把 `TailJoinTraffic` 合併進 `RestroomTraffic`（`tail_join_traffic.py` 刪除）；單獨一間時 NPC 從入口進、出口消失；V0 測試刪除或改在大地圖廁所（`tests/big_map.restroom_traffic`） | 完成（`d948de2`） |
 | RF-3b | 依職責把 `restroom_traffic.py` 拆成 mixin：核心、`traffic_stalls`（選隔間到離開）、`traffic_lines`（排隊）、`traffic_player`（玩家在隊伍裡）、`traffic_exits`（出口）；只搬程式不改內容 | 未開始 |
 | RF-4 | 拆 `scenes.py`：`FloorScene` 獨立成檔，`SceneManager` 拆出交通建立、碰撞快照、撞人處理（P3-4 未使用的 import 已在 RF-2b-1 清掉） | 未開始 |
 | RF-5 | （可選）`figure3d.py` 的髮型搬到 `hair3d.py` | 未開始 |
