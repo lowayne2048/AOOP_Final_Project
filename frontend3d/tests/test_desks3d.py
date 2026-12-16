@@ -28,7 +28,7 @@ BODIES = {"male": (0.50, 0.26), "female": (0.40, 0.28)}
 
 def _frontend():
     frontend = Frontend(new_game(None, 7, "male"), NodePath("render"), NodePath("camera"))
-    frontend.view.sight = lambda scene: lambda point, floor: True
+    frontend.view.sight = lambda scene: lambda point, floor, up=0.0: True
     for traffic in frontend.manager.traffic.values():
         traffic.stop_arrivals()
     return frontend

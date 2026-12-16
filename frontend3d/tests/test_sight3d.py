@@ -15,7 +15,7 @@ from frontend3d.camera3d import place_camera, setup_lens
 from frontend3d.game3d import Frontend, new_game
 from frontend3d.motion3d import Motion
 from frontend3d.sight3d import REACH_PX, Sight, clear, in_view
-from frontend3d.world3d import floor_height
+from frontend3d.world3d import PX_PER_M, floor_height
 from map_data import FP_EYE_HEIGHT, floor_of, hallway_id
 
 NO_KEYS = defaultdict(bool)
@@ -195,10 +195,11 @@ def test_on_the_big_map_those_behind_a_wall_are_not_drawn_nor_walk() -> None:
 def _in_plain_sight(manager) -> dict:
     """Everyone not shut away in a stall, asked of each restroom's traffic
     (not of the view), and the floor they are on."""
+    # (M5-1: from any restroom's traffic, on any floor's hallway.)
     return {
-        npc: floor_of(room_id)
+        npc: floor
         for room_id, traffic in manager.traffic.items()
-        for place in (room_id, hallway_id(floor_of(room_id)))
+        for place, floor in ((room_id, floor_of(room_id)), *((hallway_id(floor), floor) for floor in (1, 2, 3)))
         for npc in traffic.visible_npcs(place)
     }
 
@@ -290,3 +291,17 @@ def test_out_of_sight_it_is_still_known_which_way_they_face() -> None:
         assert walker.velocity.x * math.cos(ahead) + walker.velocity.y * math.sin(ahead) > 0
         unseen += 1
     assert unseen >= 3
+
+
+def test_on_the_stairs_they_are_drawn_as_high_as_the_steps() -> None:
+    """M5-1."""
+    frontend = _frontend()
+    manager, view = frontend.manager, frontend.view
+    scene = manager.current_scene
+    npc = _someone_in(frontend, hallway_id(2), 2)
+    x, top, width, depth = scene.plans[2].stairwells[0]
+    view.shown_npcs = lambda scene: {npc: 2}
+    for at, up in (((x + 37, top + depth - 40), 0.0), ((x + 37, top + 40), 90.0), ((x + width - 37, top + 40), -90.0)):
+        _put(npc, *at)
+        view._sync_npcs(scene, 1 / 60)
+        assert view.npcs[npc.npc_id].getZ() * PX_PER_M == pytest.approx(floor_height(2) + up, abs=0.5)

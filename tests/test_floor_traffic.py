@@ -174,7 +174,8 @@ def test_a_break_on_the_big_map(seed: int) -> None:
             for trip in traffic.trips:
                 npc, walker = trip.npc, trip.walker
                 phases[room_id].add(trip.phase)
-                assert manager.space_of(npc.location) == floor_space
+                if trip not in traffic._visitors and trip not in traffic._climbing:  # M5-1
+                    assert manager.space_of(npc.location) == floor_space
                 here = _here(trip)
                 if npc in last:
                     assert math.dist(here, last[npc]) < 4, npc.npc_id

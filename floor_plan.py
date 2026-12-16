@@ -20,7 +20,7 @@ scenes. One px is 2 cm (PX_PER_M).
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from math import ceil, cos, floor as round_down, radians, sin
 from random import Random
 
@@ -189,6 +189,8 @@ class FloorRestroom:
     map: MapData
     outside_in: Point
     outside_out: Point
+    # M5-1: the floor's staircases, as FloorPlan.stairwells.
+    stairwells: tuple[RectData, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -390,7 +392,10 @@ class _Floor:
             self.floor, data, tuple(classrooms), tuple(seats), tuple(restrooms), tuple(stairwells), garden,
             tuple(leaves),
             self.hallway(classrooms, (left_kind, right_kind), (*stairwells, *restrooms)),
-            tuple(self.npc_restroom(data, area, *ways) for area, ways in zip(restrooms, self.npc_ways)),
+            tuple(
+                replace(self.npc_restroom(data, area, *ways), stairwells=tuple(stairwells))
+                for area, ways in zip(restrooms, self.npc_ways)
+            ),
         )
 
     def npc_restroom(self, data: MapData, area: RectData, room_id: str, women: bool, ways: TailJoinLayout) -> FloorRestroom:

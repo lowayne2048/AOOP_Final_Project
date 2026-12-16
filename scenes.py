@@ -52,6 +52,8 @@ from map_data import (
     floor_label,
     hallway_id,
     restroom_id,
+    floor_of,
+    restroom_kind,
 )
 from map_renderer import MapRenderer
 from npc import NPC, MaleDelinquentStudent, MaleNormalStudent
@@ -756,6 +758,16 @@ class SceneManager:
                 self.traffic[room.room_id] = traffic
                 self._restroom_game_maps[room.room_id] = GameMap(room.map, part)
                 self._spaces[room.room_id] = plan.location_id
+        # M5-1: who may walk on to which floor's.
+        grounds = {floor: ways.ground for floor, ways in self.floor_ways.items()}
+        for room_id, traffic in self.traffic.items():
+            assert isinstance(traffic, FloorTraffic)
+            traffic.other_grounds = grounds
+            traffic.other_floors = {
+                floor: self.traffic[restroom_id(restroom_kind(room_id), floor)]
+                for floor in FLOORS
+                if floor != floor_of(room_id)
+            }
 
     def _own_random(self) -> Random:
         """Other random numbers for this game, the game's left as they are."""

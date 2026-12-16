@@ -57,7 +57,8 @@ TRANSITIONS: dict[TripPhase, frozenset[TripPhase]] = {
     TripPhase.USING: frozenset({TripPhase.OPENING_TO_LEAVE}),
     TripPhase.OPENING_TO_LEAVE: frozenset({TripPhase.STEPPING_OUT}),
     TripPhase.STEPPING_OUT: frozenset({TripPhase.TO_EXIT}),
-    TripPhase.TO_EXIT: frozenset({TripPhase.TO_CLASSROOM}),
+    # M5-1: out of one restroom and on to another floor's.
+    TripPhase.TO_EXIT: frozenset({TripPhase.TO_CLASSROOM, TripPhase.TO_RESTROOM}),
     TripPhase.TO_CLASSROOM: frozenset(),
 }
 

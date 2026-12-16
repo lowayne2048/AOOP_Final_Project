@@ -27,6 +27,10 @@ class FloorWalker(RoutingWalker):
         # of whoever stands in the way (the one given too), or None.
         self.other_route: Callable[[object | None], list[Point] | None] = lambda blocker: None
 
+    def stand_on(self, ground: FloorGround) -> None:
+        """M5-1: on another floor now."""
+        self._ground = ground
+
     def _goes_by_route(self) -> bool:
         return True
 

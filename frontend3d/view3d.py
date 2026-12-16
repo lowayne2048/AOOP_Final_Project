@@ -24,6 +24,7 @@ from panda3d.core import OmniBoundingVolume
 from frontend3d.building3d import build_building, stairwell_openings
 from frontend3d.camera3d import place_camera
 from frontend3d.desks3d import Desks
+from floor_stairs import stair_height
 from frontend3d.figure3d import Figure
 from frontend3d.geometry import disc_node
 from frontend3d.looks3d import look_of
@@ -165,7 +166,16 @@ class View3D:
     def shown_npcs(self, scene) -> dict:
         """M4-3: those of them the player can see, as the camera is now."""
         seen = self.sight(scene)
-        return {npc: floor for npc, floor in self.npcs_about(scene).items() if seen(tuple(npc.position), floor)}
+        return {
+            npc: floor
+            for npc, floor in self.npcs_about(scene).items()
+            if seen(tuple(npc.position), floor, self.on_stairs(scene, npc, floor))
+        }
+
+    def on_stairs(self, scene, npc, floor: int) -> float:
+        """M5-1: how far over its floor's floor ``npc`` stands (px)."""
+        plans = getattr(scene, "plans", None)
+        return 0.0 if plans is None else stair_height(plans[floor], *npc.position)
 
     def sight(self, scene):
         """``seen(point, floor)``: whether the player sees anyone there."""
@@ -174,7 +184,7 @@ class View3D:
         found = self.camera.find("**/+Camera")
         # (No window, as in tests: whichever way it looks.)
         seen = in_view(self.camera, found.node().getLens(), self.render) if found else lambda x, y, base: True
-        return lambda point, floor: seen(*point, floor_height(floor)) and sight.sees(point, floor)
+        return lambda point, floor, up=0.0: seen(*point, floor_height(floor) + up) and sight.sees(point, floor)
 
     def walkers(self) -> dict:
         """Each NPC's walker (how it moves: NPCWalker.velocity, .faces)."""
@@ -235,7 +245,8 @@ class View3D:
                 seat = None  # round first, then down
             strike(figure, motion.update(place, 0.0 if still else dt, figure.lift, getattr(walker, "faces", None) is not None, seat))
             node.setH(person_heading(yaw))
-            node.setPos(*to_world(x + width / 2, y + height / 2, floor_height(floor)))
+            up = self.on_stairs(scene, npc, floor)
+            node.setPos(*to_world(x + width / 2, y + height / 2, floor_height(floor) + up))
             if motion.back:
                 node.setPos(node, 0, -motion.back, 0)
         self._make_ahead(scene)
