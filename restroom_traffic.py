@@ -41,7 +41,8 @@ from npc import NPC
 from npc_trip import NPCTrip, TripPhase
 from npc_walker import EXCUSE_AFTER_S, NPCWalker
 from queue_space import QueueSpace
-from restroom_layout import Lane, QueueLine, TailJoinLayout
+from restroom_layout import QueueLine, TailJoinLayout
+from restroom_routes import RestroomRoutes
 from routing_walker import Router, RoutingWalker
 from stall import Availability, DoorState, LockState, ResultCode, Stall
 from stall_manager import StallManager
@@ -71,12 +72,8 @@ PLAYER_SPOT_RADIUS = 14
 MOVE_UP_GRACE_S = 3.0
 
 
-def _without_repeats(points: list[Point]) -> list[Point]:
-    route: list[Point] = []
-    for point in points:
-        if not route or route[-1] != point:
-            route.append(point)
-    return route
+def _here(trip: NPCTrip) -> Point:
+    return (trip.npc.position.x, trip.npc.position.y)
 
 
 def _body_at(point: Point) -> pygame.Rect:
@@ -166,6 +163,9 @@ class RestroomTraffic:
         # R1d-3c: held up, its NPCs find another way with A*.
         self.queue_space = QueueSpace(self._queues.values())
         self.router = Router(self.restroom_id, self.queue_space)
+        # RF-3b-1: which way to walk (the routes only plan; this decides).
+        widest = max(shoulders for shoulders, _ in self._person_bodies.values())
+        self.routes = RestroomRoutes(layout, tuple(self._queues.values()), self.router, widest)
         # R1d-3c-2a: since when the player has stood out of their line (None
         # while in it); NPCs moving up in line, from where; NPCs going back
         # to their place after bumping into the player, and the seconds
@@ -551,7 +551,7 @@ class RestroomTraffic:
     def _arrive(self, trip: NPCTrip, is_reserved: StallFilter) -> None:
         """In at the entry: round the wall to the look point first (the
         stalls cannot be seen before)."""
-        trip.waypoints = list(self._ways.way_in)
+        trip.waypoints = self.routes.way_in()
 
     def _step_queued(self, trip: NPCTrip, dt: float, is_reserved: StallFilter) -> None:
         self._fall_in_as_standing(trip)
@@ -605,7 +605,7 @@ class RestroomTraffic:
             row = stall.queue_line
             assert row is not None
             door = stall.interaction_point
-            out = self._just_out_of(row, door)
+            out = self.routes.just_out_of(row, door)
             here = (trip.npc.position.x, trip.npc.position.y)
             if trip.waypoints == [door] and row.along(here) <= row.along(out):
                 trip.waypoints = [out]
@@ -664,7 +664,7 @@ class RestroomTraffic:
         if empty or unknown:
             stall = self._rng.choice(empty or unknown)
             trip.stall = stall
-            trip.waypoints = self._route_to_door(trip, stall)
+            trip.waypoints = self.routes.to_door(_here(trip), stall)
             trip.enter(TripPhase.TO_STALL)
             return
 
@@ -677,28 +677,8 @@ class RestroomTraffic:
             return
         index = queue.join(trip.npc, cut_in=trip.npc.decides_to_cut_in(self._rng))
         trip.queue = queue
-        trip.waypoints = self._route_to_line(trip, queue, index)
+        trip.waypoints = self.routes.to_line(trip.npc, queue, index, self._bodies)
         trip.enter(TripPhase.QUEUED)
-
-    def _route_to_line(self, trip: NPCTrip, queue: StallQueue, index: int) -> list[Point]:
-        """To the foot of the line: the place itself is walked to from there
-        (up the line), wherever it is by then. Cutting in (someone behind),
-        up beside the line instead, then into the place. R1d-3c-2c: from in
-        among the lines (changing its mind on the way to a door), straight
-        back to its place behind the last one, not down to the way in first:
-        round people standing and behind any line in the way (A*: going
-        through one costs far more)."""
-        row = queue.line
-        spot = queue.spot(index)
-        across = row.across(spot)
-        if index + 1 < len(queue):
-            across += row.approach_offset
-        here = (trip.npc.position.x, trip.npc.position.y)
-        if self._ways.among_the_lines(here) and self._bodies is not None:
-            way = self.router.way_to(trip.npc, row.point(row.along(spot), across), self._bodies)
-            if way is not None:
-                return way
-        return self._route_up(trip, row, across, None)
 
     def _looks(self, trip: NPCTrip, stall: Stall, is_reserved: StallFilter) -> str:
         """How a stall looks to this NPC from the aisle.
@@ -805,7 +785,7 @@ class RestroomTraffic:
             trip.queue = None
             trip.stall = stall
             trip.has_turn = True
-            trip.waypoints = self._route_to_door(trip, stall)
+            trip.waypoints = self.routes.to_door(_here(trip), stall)
             trip.enter(TripPhase.TO_STALL)
             if not self._must_wait_to_cross(trip):
                 trip.walk(dt, self._bodies)
@@ -982,7 +962,7 @@ class RestroomTraffic:
             nearest = min(might_give, key=lambda other: abs(row.across(other.interaction_point) - row.across(here)))
             trip.stall = nearest
             trip.has_turn = False
-            trip.waypoints = self._along_the_doors(here, stall, nearest)
+            trip.waypoints = self.routes.along_the_doors(here, stall, nearest)
             trip.enter(TripPhase.TO_STALL)
             return
         if usable:
@@ -1059,30 +1039,10 @@ class RestroomTraffic:
         trip.stall = None
 
     def _head_for_exit(self, trip: NPCTrip) -> None:
-        trip.waypoints = self._exit_route(trip)
+        trip.waypoints = self.routes.out(_here(trip))
         trip.enter(TripPhase.TO_EXIT)
 
-    def _exit_route(self, trip: NPCTrip) -> list[Point]:
-        """Down a gap beside the lines (from in among them), along
-        ``out_lane`` to its start and out."""
-        here = (trip.npc.position.x, trip.npc.position.y)
-        ways = self._ways
-        route: list[Point] = []
-        if ways.among_the_lines(here):
-            gap = self._gap_near(here)
-            route += [gap.level_with(here), *ways.down(gap)]
-        elif abs(ways.out_lane.offset(here)) > 1:
-            route.append(ways.out_lane.level_with(here))
-        route += [ways.out_lane.start, ways.exit]
-        return self._from_here(here, route)
-
     # --- The lanes ------------------------------------------------------------
-
-    def _route_to_door(self, trip: NPCTrip, stall: Stall) -> list[Point]:
-        line = stall.queue_line
-        assert line is not None
-        door = stall.interaction_point
-        return self._route_up(trip, line, line.across(door), door)
 
     def _must_wait_to_cross(self, trip: NPCTrip) -> bool:
         """About to step from its line up to the stall door: wait while
@@ -1369,81 +1329,13 @@ class RestroomTraffic:
         index = queue.position_of(trip.npc)
         return None if index is None else queue.spot(index)
 
-    def _just_out_of(self, row: QueueLine, door: Point) -> Point:
-        """Level with ``door``, just out of its doorway: a body there clear
-        of the stall front facing either way."""
-        widest = max(shoulders for shoulders, _ in self._person_bodies.values())
-        return row.point(row.along(row.front) + widest / 2 + 1, row.across(door))
-
     def _line_up_here(self, trip: NPCTrip, queue: StallQueue) -> None:
         trip.stall = None
         trip.has_turn = False
         index = queue.join(trip.npc)
         trip.queue = queue
-        trip.waypoints = self._route_to_line(trip, queue, index)
+        trip.waypoints = self.routes.to_line(trip.npc, queue, index, self._bodies)
         trip.enter(TripPhase.QUEUED)
-
-    def _along_the_doors(self, here: Point, stall: Stall, other: Stall) -> list[Point]:
-        """From the door of ``stall`` to that of ``other``: along halfway
-        between the doors and the heads of the lines."""
-        row = stall.queue_line
-        assert row is not None
-        door = other.interaction_point
-        between = (row.along(stall.interaction_point) + row.along(row.head)) / 2
-        return self._from_here(
-            here,
-            [
-                row.point(between, row.across(here)),
-                row.point(between, row.across(door)),
-                door,
-            ],
-        )
-
-    def _route_up(
-        self, trip: NPCTrip, row: QueueLine, across: float, last: Point | None
-    ) -> list[Point]:
-        """Along ``in_lane`` to the column ``across`` of ``row`` (out from
-        in among the lines down a gap first), then up it to ``last``; just
-        up it when already in that column. R1d-3c-1.1: come in by the way
-        out (the way in was taken), along that to the column instead."""
-        here = (trip.npc.position.x, trip.npc.position.y)
-        ways = self._ways
-        if abs(row.across(here) - across) <= 1:
-            return [] if last is None else [last]
-        if abs(ways.out_lane.offset(here)) <= 1 and not ways.among_the_lines(here):
-            column = ways.up_to(row.point(row.along(here), across), ways.out_lane)
-            return self._from_here(here, [*column] if last is None else [*column, last])
-        route: list[Point] = []
-        point = here
-        if ways.among_the_lines(here):
-            gap = self._gap_near(here)
-            route += [gap.level_with(here), *ways.down(gap)]
-            point = route[-1]
-        route.append(ways.in_lane.level_with(point))
-        route += ways.up_to(row.point(row.along(point), across), ways.in_lane)
-        if last is not None:
-            route.append(last)
-        return self._from_here(here, route)
-
-    def _gap_near(self, point: Point) -> Lane:
-        """The way down out of the lines from ``point``: the gap it is in,
-        or the one beside the line it is in line with."""
-        ways = self._ways
-        for _, gap in ways.exit_gaps:
-            if abs(gap.offset(point)) <= 1:
-                return gap
-        nearest = min(
-            self._queues.values(),
-            key=lambda queue: abs(queue.line.across(point) - queue.line.across(queue.line.head)),
-        )
-        return ways.gap_for(nearest.stall.stall_id)
-
-    @staticmethod
-    def _from_here(here: Point, route: list[Point]) -> list[Point]:
-        route = _without_repeats(route)
-        if route and route[0] == here:
-            route.pop(0)
-        return route
 
     def _walk_up_to_the_line(self, trip: NPCTrip) -> None:
         """R1d-3c-1.1: still more than a place behind its own place (up from

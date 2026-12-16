@@ -123,8 +123,8 @@ def test_every_way_can_be_walked_by_a_persons_body() -> None:
     for index in range(3):
         stall, queue = run.stall(index), run.queue(index)
         trip = _walker_at(run, look)
-        assert clear(trip, traffic._route_to_door(trip, stall)), stall.stall_id
-        foot = traffic._route_to_line(trip, queue, 0)
+        assert clear(trip, traffic.routes.to_door(_here(trip), stall)), stall.stall_id
+        foot = traffic.routes.to_line(trip.npc, queue, 0, None)
         for place in range(queue.capacity):
             assert clear(trip, [*foot, queue.line.place(place)]), (stall.stall_id, place)
         # Cutting in: up beside the line, then into the place.
@@ -135,7 +135,7 @@ def test_every_way_can_be_walked_by_a_persons_body() -> None:
             up = line.point(line.along(spot), line.across(beside))
             assert clear(trip, [*foot, beside, up, spot]), (stall.stall_id, place)
         leaving = _walker_at(run, stall.interaction_point)
-        route = traffic._exit_route(leaving)
+        route = traffic.routes.out(_here(leaving))
         assert route[-1] == WAYS.exit
         assert clear(leaving, route), stall.stall_id
 
@@ -263,7 +263,7 @@ def test_choosing_on_the_way_out_it_walks_along_it_to_its_line() -> None:
     spot = WAYS.out_lane.level_with(WAYS.look_point)
     trip.npc.place(ROOM, spot)
     stall = run.stall(2)
-    route = run.traffic._route_to_door(trip, stall)
+    route = run.traffic.routes.to_door(_here(trip), stall)
     line = stall.queue_line
     assert route == [
         WAYS.out_lane.level_with(line.point(line.along(spot), line.across(stall.interaction_point))),

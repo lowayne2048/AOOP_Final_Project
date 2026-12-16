@@ -100,18 +100,18 @@ def test_every_way_can_be_walked_by_a_persons_body(room_id: str) -> None:
     for queue in traffic.queues:
         stall, line = queue.stall, queue.line
         trip = at(ways.look_point)
-        assert clear(trip, traffic._route_to_door(trip, stall)), stall.stall_id
-        foot = traffic._route_to_line(trip, queue, 0)
+        assert clear(trip, traffic.routes.to_door(_here(trip), stall)), stall.stall_id
+        foot = traffic.routes.to_line(trip.npc, queue, 0, None)
         for place in range(queue.capacity):
             assert clear(trip, [*foot, line.place(place)]), (stall.stall_id, place)
         # Cutting in: the column beside the line has a foot of its own.
         beside = line.across(line.head) + line.approach_offset
-        up = traffic._route_up(trip, line, beside, None)
+        up = traffic.routes.up(_here(trip), line, beside, None)
         for place in range(queue.capacity):
             spot = line.place(place)
             assert clear(trip, [*up, line.point(line.along(spot), beside), spot]), (stall.stall_id, place)
         leaving = at(stall.interaction_point)
-        route = traffic._exit_route(leaving)
+        route = traffic.routes.out(_here(leaving))
         assert route[-1] == ways.exit
         assert clear(leaving, route), stall.stall_id
 
