@@ -35,7 +35,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 
 ## 指令
 
-- 測試：`.venv/bin/python -m pytest -q -n auto --dist worksteal`（平行執行，約 4～4.5 分鐘（RF-2b-1 起，16 核心 WSL）。系統沒有 `python` 指令。只跑單一檔案或少數測試時不必加 `-n`）
+- 測試：`.venv/bin/python -m pytest -q -n auto --dist worksteal`（平行執行，約 4 分鐘（16 核心 WSL）。系統沒有 `python` 指令。只跑單一檔案或少數測試時不必加 `-n`）
 - 環境：只有一個 `.venv`（`.venv/bin/pip install -r requirements.txt`，含 Panda3D）。上面的測試指令也包含 3D 版（`frontend3d/tests`）
 - Windows 測試副本：`tools/sync_windows.sh` 把 WSL 的版本單向覆蓋到 `C:\AOOP3D\code`；程式只在 WSL 改，不在副本改。執行（PowerShell）：`cd C:\AOOP3D\code; ..\.venv\Scripts\python.exe main.py --map`
 - 執行：`.venv/bin/python main.py`（開始畫面選男女，進大地圖；RF-2a 起只有 Panda3D 版，俯視版在 tag `before-rf2`）；開發工具 `--debug`、`--seed N`、`--speed 1|2|4|8`、`--map [male|female]`（跳過開始畫面）、`--no-mouse-look`、`--mouse-speed X`。`--debug` 或 `--speed` 才有除錯工具（1 除錯顯示、2 暫停、3 逐幀、4／5 速度、6 凍結便意、7 陰影、8 逐像素光照、9 截圖）
@@ -57,14 +57,14 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 | `npc.py`、`gender.py`、`behavior.py`、`classmates.py` | NPC 類別階層、隔間內行為、坐著的同學 |
 | `npc_walker.py`、`routing_walker.py`、`floor_walker.py`、`walk_grid.py`、`queue_space.py` | NPC 移動、A* 繞路 |
 | `npc_trip.py` | 行程狀態機（`TripPhase`、`TRANSITIONS`） |
-| `restroom_traffic.py`、`tail_join_traffic.py`、`floor_traffic.py`、`floor_stairs.py` | 廁所交通：基底（V0）、V5、大地圖、換層 |
+| `restroom_traffic.py`、`floor_traffic.py`、`floor_stairs.py` | 廁所交通：一間廁所（V5）、大地圖、換層 |
 | `classroom_ways.py`、`player_sight.py`、`traffic_settings.py` | 教室與走廊路網、玩家視線、各樓層 NPC 設定 |
 | `stall.py`、`stall_door.py`、`stall_manager.py`、`stall_queue.py` | 隔間、門物理、隔間管理、每間的隊伍 |
 | `urgency.py`、`hud.py`、`game_session.py` | 便意、選單按鈕的位置與點擊（`menu3d` 畫）、每局紀錄 |
 
 ## 主要陷阱
 
-- 廁所布局：原本的正式廁所是 **V0**，只做 V5；V1～V4 已移除（RF-2a）。遊戲只剩大地圖（RF-2b-1）；V0 地圖與 `RestroomTraffic` 的 V0 測試在 RF-2b-2／RF-3 清理前照常要通過。
+- 廁所布局：原本的正式廁所是 **V0**，只做 V5；V1～V4 已移除（RF-2a）。遊戲只剩大地圖（RF-2b-1）；V0 地圖只剩測試用，`RestroomTraffic` 的 V0 行為已在 RF-3a 刪除。
 - 亂數有種子，測試依賴抽取順序。改 NPC 生成或行程時不可改變 RNG 抽取順序；新的隨機性用獨立種子（以 NPC ID 等為種子）。
 - 位置 ID 一律用 `map_data` 的函式產生（`hallway_id`、`restroom_id`、`floor_of`），不要手寫字串。
 - 座標不寫死：舊版集中在 `map_data.py`；廁所裡 NPC 的走道、隊伍、出入口從 `restroom_layout` 物件讀，不假設廁所朝哪個方向，比較位置用投影（`along`、`across`、`depth`）。

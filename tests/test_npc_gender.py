@@ -22,7 +22,9 @@ from npc import (
     MaleNormalStudent,
     NormalPersonality,
 )
+from layout_prototypes import BODIES, SPEED_SCALE
 from restroom_traffic import RestroomTraffic
+from tests.big_map import npc_restroom, restroom_traffic
 from traffic_settings import TrafficSettings
 from scenes import SceneManager
 from stall import ResultCode
@@ -183,13 +185,10 @@ def _busy_settings() -> TrafficSettings:
     return TrafficSettings(arrival_interval_s=(0.5, 1.0))
 
 
-@pytest.mark.parametrize(
-    ("map_data", "gender"),
-    [(MENS_RESTROOM_MAP, Gender.MALE), (WOMENS_RESTROOM_MAP, Gender.FEMALE)],
-)
-def test_traffic_only_brings_npcs_of_the_restrooms_gender(map_data, gender: Gender) -> None:
-    manager = StallManager.from_map_data(map_data)
-    traffic = RestroomTraffic(manager, Random(5), _busy_settings())
+@pytest.mark.parametrize(("room_id", "gender"), [("mens", Gender.MALE), ("womens", Gender.FEMALE)])
+def test_traffic_only_brings_npcs_of_the_restrooms_gender(room_id: str, gender: Gender) -> None:
+    traffic = restroom_traffic(room_id, 5, _busy_settings())  # RF-3a: the big map's, on its own
+    manager = traffic.stall_manager
     traffic.populate_initial()
     seen: set[NPC] = set()
 
@@ -204,10 +203,13 @@ def test_traffic_only_brings_npcs_of_the_restrooms_gender(map_data, gender: Gend
 
 
 def test_traffic_needs_a_restroom_with_a_gender() -> None:
-    manager = StallManager("mens", MENS_RESTROOM_MAP.stalls)
+    room = npc_restroom("mens")
+    manager = StallManager("mens", room.map.stalls)
 
     with pytest.raises(ValueError, match="gender"):
-        RestroomTraffic(manager, Random(0))
+        RestroomTraffic(
+            manager, Random(0), layout=room.map.npc_layout, bodies=BODIES, speed_scale=SPEED_SCALE
+        )
 
 
 def test_traffic_settings_reject_npc_types_under_the_wrong_gender() -> None:

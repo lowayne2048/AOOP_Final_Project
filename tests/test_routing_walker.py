@@ -28,7 +28,6 @@ from scenes import SceneManager
 from floor_plan import floor_plan
 from tests.big_map import V5_TO_MENS
 from stall_manager import StallManager
-from tail_join_traffic import TailJoinTraffic
 
 V5 = LAYOUTS_BY_NAME["V5"]
 ROOM = V5.room_id
@@ -433,7 +432,7 @@ def test_every_restrooms_npcs_walk_this_way() -> None:
     for traffic in manager.traffic.values():
         for trip in traffic.trips:
             assert isinstance(trip.walker, RoutingWalker)
-        assert isinstance(traffic, TailJoinTraffic)
+        assert isinstance(traffic, RestroomTraffic)
         assert isinstance(traffic, RestroomTraffic)
 
 

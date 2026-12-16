@@ -284,8 +284,9 @@ def test_npc_goes_for_a_visibly_empty_stall_before_trying_closed_doors() -> None
     world = QueueWorld(seed=1)
     open_stall = world.stalls.get_stall("mens-3")
     trip = world.send_one()
-    # Keep its door open (as if just left) until the NPC comes in and looks.
-    while trip.npc.location != "mens":
+    # Keep its door open (as if just left) until the NPC has come in and
+    # looked (RF-3a: at the look point).
+    while trip.phase is TripPhase.TO_RESTROOM:
         open_stall.door.snap_open()
         world.tick()
 
@@ -370,7 +371,7 @@ def test_npc_does_not_try_a_stall_with_a_line() -> None:
     world.traffic.queue_for(stall).join(MaleNPC("waiting", "Waiting"))
     trip = world.send_one()
 
-    world.run_until(lambda: trip.npc.location == "mens", 60)
+    world.run_until(lambda: trip.phase is not TripPhase.TO_RESTROOM, 60)  # (RF-3a: past the look point)
 
     # A line means someone is in there: no need to try the door.
     assert trip.phase is TripPhase.QUEUED

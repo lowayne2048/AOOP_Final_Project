@@ -1,28 +1,19 @@
-"""Task 05B: NPCs walk from a classroom to a stall and back."""
-
-from random import Random
+"""Task 05B: NPCs walk to a stall and out again (RF-3a: in a big-map
+restroom on its own; from the classrooms and back on the big map is
+test_floor_traffic's)."""
 
 import pygame
 import pytest
 
 from game_map import GameMap
-from map_data import (
-    HALLWAY_NPC_DOOR_Y,
-    HALLWAY_NPC_EASTBOUND_Y,
-    HALLWAY_NPC_WESTBOUND_Y,
-    MENS_RESTROOM_MAP,
-    RESTROOM_NPC_ENTRY,
-    WOMENS_RESTROOM_MAP,
-    classroom_door_x,
-    hallway_restroom_door_x,
-)
 from npc_trip import TripPhase
-from restroom_traffic import HALLWAY, RestroomTraffic
 from traffic_settings import TrafficSettings
 from scenes import GameState, RestroomScene, SceneManager, update_stall_doors
-from tests.big_map import go_into
+from tests.big_map import go_into, npc_restroom, restroom_traffic
 from stall import Availability, DoorState, LockState
-from stall_manager import StallManager
+from map_data import HOME_FLOOR as _HOME_FLOOR, hallway_id as _hallway_id
+
+HALLWAY = _hallway_id(_HOME_FLOOR)  # RF-3a: no longer restroom_traffic's
 
 
 @pytest.fixture(autouse=True)
@@ -30,7 +21,7 @@ def initialize_pygame_font() -> None:
     pygame.font.init()
 
 
-MAPS = {"mens": MENS_RESTROOM_MAP, "womens": WOMENS_RESTROOM_MAP}
+MAPS = {room: npc_restroom(room).map for room in ("mens", "womens")}  # RF-3a: the big map's
 ALL_STALLS = [
     (restroom_id, config.stall_id)
     for restroom_id, map_data in MAPS.items()
@@ -54,11 +45,7 @@ class World:
 
     def __init__(self, restroom_id: str = "mens", seed: int = 1, **settings) -> None:
         settings.setdefault("arrival_interval_s", (999.0, 999.0))
-        self.traffic = RestroomTraffic(
-            StallManager.from_map_data(MAPS[restroom_id]),
-            Random(seed),
-            TrafficSettings(**settings),
-        )
+        self.traffic = restroom_traffic(restroom_id, seed, TrafficSettings(**settings))
         self.stalls = self.traffic.stall_manager
         self.game_map = GameMap(MAPS[restroom_id], self.stalls)
         self.reserved = lambda stall: False
@@ -102,52 +89,6 @@ def _only_stall_free(world: World, stall_id: str) -> None:
 # --- Setting off ---------------------------------------------------------------
 
 
-@pytest.mark.parametrize("restroom_id", ["mens", "womens"])
-def test_npc_sets_off_from_a_classroom_door_towards_its_restroom(restroom_id: str) -> None:
-    world = World(restroom_id)
-
-    trip = world.send_one()
-    npc = trip.npc
-
-    assert trip.phase is TripPhase.TO_RESTROOM
-    assert npc.location == HALLWAY
-    # 06C-1: out of the classroom door first, then along a lane; 06C-3:
-    # the lane for the way it walks (upper going left, lower going right).
-    # 07C-1: by the classroom door nearer the restroom.
-    door_x = hallway_restroom_door_x(restroom_id)
-    start_x = classroom_door_x(trip.class_number, door_x)
-    lane_y = HALLWAY_NPC_WESTBOUND_Y if door_x < start_x else HALLWAY_NPC_EASTBOUND_Y
-    assert npc.position.x == start_x
-    assert npc.position.y == HALLWAY_NPC_DOOR_Y
-    before = abs(npc.position.x - door_x)
-    world.run(1.0)
-    assert abs(npc.position.x - door_x) < before
-    assert npc.position.y == lane_y
-
-
-def test_npcs_come_from_every_classroom_and_walk_slower_than_the_player() -> None:
-    world = World(seed=3)
-    trips = [world.send_one() for _ in range(80)]
-
-    assert {trip.class_number for trip in trips} == {1, 2, 3, 4, 5, 6}
-    assert all(140 <= trip.npc.walk_speed <= 200 for trip in trips)
-
-
-def test_npc_walks_at_its_own_speed() -> None:
-    world = World()
-    trip = world.send_one()
-    npc = trip.npc
-    # 06C-1: measure along the lane, past the turn out of the classroom door.
-    world.run_until(
-        lambda: npc.position.y in (HALLWAY_NPC_WESTBOUND_Y, HALLWAY_NPC_EASTBOUND_Y)
-    )
-    start = npc.position.copy()
-
-    world.run(1.0)
-
-    assert npc.position.distance_to(start) == pytest.approx(npc.walk_speed, rel=0.02)
-
-
 # --- The whole trip ------------------------------------------------------------
 
 
@@ -178,29 +119,13 @@ def test_full_trip_to_every_stall_stays_clear_of_walls_and_doors(
     world.on_frame = check
     world.run_until(lambda: npc not in world.traffic.npcs, 300)
 
-    assert phases == FULL_TRIP
+    assert phases == FULL_TRIP[:-1]  # RF-3a: on its own, gone once out
     assert npc.location is None
-    assert npc.position.x == classroom_door_x(
-        trip.class_number, hallway_restroom_door_x(restroom_id)
-    )
     assert stall.occupant is None
     assert npc.current_stall is None
     world.run(3)
     assert stall.door_state is DoorState.CLOSED
     assert stall.lock_state is LockState.UNLOCKED
-
-
-def test_npc_enters_the_restroom_at_the_entrance_and_picks_a_stall_there() -> None:
-    world = World()
-    trip = world.send_one()
-    npc = trip.npc
-
-    world.run_until(lambda: npc.location == "mens", 60)
-
-    assert trip.phase is TripPhase.TO_STALL
-    assert trip.stall is not None
-    assert npc.position.distance_to(RESTROOM_NPC_ENTRY) <= npc.walk_speed / 60 + 1e-6
-    assert trip.stall.occupant is None  # not taken until it reaches the door
 
 
 def test_stall_is_taken_when_the_npc_reaches_its_door() -> None:
@@ -283,8 +208,7 @@ def test_npc_inside_a_closed_stall_is_hidden_but_visible_while_walking() -> None
     trip = world.send_one()
     npc = trip.npc
 
-    assert npc in world.traffic.visible_npcs(HALLWAY)
-    world.run_until(lambda: npc.location == "mens", 60)
+    assert npc.location == "mens"  # RF-3a: on its own, in at the entry
     assert npc in world.traffic.visible_npcs("mens")
     world.run_until(lambda: trip.phase is TripPhase.USING, 30)
     assert npc in world.traffic.visible_npcs("mens")  # door not shut yet
@@ -304,8 +228,7 @@ def test_npc_turns_back_when_no_stall_is_free() -> None:
     trip = world.send_one()
     npc = trip.npc
 
-    world.run_until(lambda: npc.location == "mens", 60)
-    assert trip.phase is TripPhase.TO_EXIT
+    world.run_until(lambda: trip.phase is TripPhase.TO_EXIT, 60)
     world.run_until(lambda: npc not in world.traffic.npcs, 60)
     assert npc.current_stall is None
 
@@ -385,9 +308,11 @@ def test_doors_stop_short_of_a_player_standing_in_a_doorway_for_an_npc() -> None
     trip = world.send_one()
     world.run_until(lambda: trip.phase is TripPhase.USING, 60)
     stall = world.stalls.get_stall("mens-1")
-    # The player steps into the doorway before the door has shut.
-    x, y = stall.door_rect[0], stall.door_rect[1] + 20
-    world.player_rects = (pygame.Rect(x - 4, y, 24, 24),)
+    # The player steps into the doorway before the door has shut (RF-3a:
+    # across the door line of the big map's stall).
+    player = pygame.Rect(0, 0, 24, 24)
+    player.center = pygame.Rect(stall.door_rect).midtop
+    world.player_rects = (player,)
 
     def check() -> None:
         for rect in (*world.player_rects, trip.npc.rect):
@@ -417,40 +342,6 @@ def test_same_seed_gives_the_same_walks() -> None:
 
     assert history(11) == history(11)
     assert history(11) != history(12)
-
-
-@pytest.mark.parametrize("restroom_id", ["mens", "womens"])
-def test_busy_restroom_keeps_everyone_clear_of_walls_and_doors(restroom_id: str) -> None:
-    world = World(restroom_id, seed=9, arrival_interval_s=(1.0, 3.0))
-    world.traffic.populate_initial()
-    finished = set()
-
-    def check() -> None:
-        for trip in world.traffic.trips:
-            npc = trip.npc
-            if npc.location != restroom_id:
-                continue
-            rect = npc.rect
-            assert not any(rect.colliderect(wall) for wall in world.game_map.walls)
-            assert not any(rect.colliderect(f) for f in world.game_map.fixtures)
-            for stall in world.stalls.stalls.values():
-                assert not stall.door.intersects_rect(rect)
-        for stall in world.stalls.stalls.values():
-            if stall.occupant is not None:
-                assert world.traffic.trip_of(stall.occupant).stall is stall
-
-    seen = set()
-
-    def record() -> None:
-        check()
-        current = world.traffic.npcs
-        finished.update(seen - current)
-        seen.update(current)
-
-    world.on_frame = record
-    world.run(180)
-
-    assert len(finished) >= 10
 
 
 # --- In the game -----------------------------------------------------------------

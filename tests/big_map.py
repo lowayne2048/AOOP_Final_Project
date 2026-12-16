@@ -8,11 +8,17 @@ where V5 by itself stood, moved by ``V5_TO_MENS``.
 
 from __future__ import annotations
 
+from random import Random
+
 import pygame
 
-from floor_plan import floor_plan
-from map_data import HOME_FLOOR
+from floor_plan import FloorRestroom, floor_plan
+from layout_prototypes import BODIES, SPEED_SCALE
+from map_data import HOME_FLOOR, floor_of
+from restroom_traffic import RestroomTraffic
 from scenes import FloorScene, SceneManager
+from stall_manager import StallManager
+from traffic_settings import TrafficSettings, traffic_settings
 
 # Where V5 by itself was, in 2F's men's (its room was at 217, 76; the men's is at 208, 14).
 V5_TO_MENS = (-9, -62)
@@ -20,6 +26,28 @@ V5_TO_MENS = (-9, -62)
 # had the player start, facing the stalls.
 ENTRANCES = {"mens": (305, 414), "womens": (3941, 414)}
 ROOMS = {"mens": floor_plan(HOME_FLOOR).restrooms[0], "womens": floor_plan(HOME_FLOOR).restrooms[1]}
+
+
+def npc_restroom(room_id: str = "mens") -> FloorRestroom:
+    """RF-3a: one restroom of the big map, for its NPCs (``.map``: its own
+    walls, fixtures, stalls and ways)."""
+    return next(room for room in floor_plan(floor_of(room_id)).npc_restrooms if room.room_id == room_id)
+
+
+def restroom_traffic(
+    room_id: str = "mens", seed: int = 1, settings: TrafficSettings | None = None
+) -> RestroomTraffic:
+    """RF-3a: a big-map restroom's traffic on its own (no floor, no scene):
+    its NPCs come in at the entry and are gone once out."""
+    room = npc_restroom(room_id)
+    return RestroomTraffic(
+        StallManager.from_map_data(room.map),
+        Random(seed),
+        traffic_settings(room_id) if settings is None else settings,
+        layout=room.map.npc_layout,
+        bodies=BODIES,
+        speed_scale=SPEED_SCALE,
+    )
 
 
 def start_in_restroom(

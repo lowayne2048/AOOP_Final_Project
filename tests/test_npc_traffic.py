@@ -6,17 +6,20 @@ import pygame
 import pytest
 
 from behavior import EatingBehavior, NormalUseBehavior, SmokingBehavior
-from map_data import MENS_RESTROOM_MAP, RESTROOM_MAPS, WOMENS_RESTROOM_MAP
+from map_data import MENS_RESTROOM_MAP, RESTROOM_MAPS
 from npc import MaleDelinquentStudent, MaleLonerStudent, MaleNormalStudent
 from npc_trip import TripPhase
-from restroom_traffic import HALLWAY, RestroomTraffic
+from restroom_traffic import RestroomTraffic
 from traffic_settings import TrafficSettings, traffic_settings
 from game_map import GameMap
 from game_session import FailureReason
 from scenes import FloorScene, GameState, RestroomScene, SceneManager, update_stall_doors
-from tests.big_map import go_into
+from tests.big_map import go_into, npc_restroom, restroom_traffic
 from stall import Availability, DoorState, LockState
 from stall_manager import StallManager
+from map_data import HOME_FLOOR as _HOME_FLOOR, hallway_id as _hallway_id
+
+HALLWAY = _hallway_id(_HOME_FLOOR)  # RF-3a: no longer restroom_traffic's
 
 
 @pytest.fixture(autouse=True)
@@ -138,18 +141,14 @@ def test_use_timer_counts_down_with_behavior_updates() -> None:
 # --- RestroomTraffic ----------------------------------------------------------
 
 
-def _traffic(map_data=MENS_RESTROOM_MAP, seed: int = 1, **settings) -> RestroomTraffic:
-    return RestroomTraffic(
-        StallManager.from_map_data(map_data),
-        Random(seed),
-        TrafficSettings(**settings),
-    )
+def _traffic(room_id: str = "mens", seed: int = 1, **settings) -> RestroomTraffic:
+    return restroom_traffic(room_id, seed, TrafficSettings(**settings))
 
 
 def _tick(traffic: RestroomTraffic, dt: float, is_reserved=lambda stall: False) -> None:
     """One frame as the game runs it: NPCs move, then the doors."""
     traffic.update(dt, is_reserved)
-    game_map = GameMap(RESTROOM_MAPS[traffic.restroom_id], traffic.stall_manager)
+    game_map = GameMap(npc_restroom(traffic.restroom_id).map, traffic.stall_manager)
     update_stall_doors(
         game_map,
         dt,
@@ -167,14 +166,14 @@ def _run_until(traffic: RestroomTraffic, condition, limit_s: float = 120, **kwar
 
 def test_initial_population_fills_part_of_the_usable_stalls() -> None:
     for seed in range(30):
-        traffic = _traffic(WOMENS_RESTROOM_MAP, seed, initial_occupancy=(0.5, 0.7))
+        traffic = _traffic("womens", seed, initial_occupancy=(0.5, 0.7))
         traffic.stall_manager.get_stall("womens-2").set_availability(Availability.CLEANING)
 
         traffic.populate_initial()
 
         stalls = traffic.stall_manager.stalls.values()
         occupied = [stall for stall in stalls if stall.occupant is not None]
-        assert len(occupied) == 2  # 3 usable stalls x 50-70% rounds to 2
+        assert len(occupied) in (2, 3)  # 4 usable stalls x 50-70% (RF-3a: the big map's women's)
         assert traffic.stall_manager.get_stall("womens-2").occupant is None
         assert set(traffic.npcs) == {stall.occupant for stall in occupied}
         _assert_consistent(traffic.stall_manager)
@@ -222,7 +221,7 @@ def test_new_npc_sets_off_after_the_interval_and_walks_into_a_free_closed_stall(
 
     assert len(traffic.npcs) == 1
     npc = next(iter(traffic.npcs))
-    assert npc.location == HALLWAY
+    assert npc.location == "mens"  # RF-3a: on its own, in at the entry
     assert npc.current_stall is None
 
     _run_until(traffic, lambda: traffic.trip_of(npc).phase is TripPhase.USING, 60)
@@ -300,8 +299,7 @@ def test_npc_sets_off_even_when_no_stall_is_free_and_waits_in_line() -> None:
     npc = next(iter(traffic.npcs))
     trip = traffic.trip_of(npc)
 
-    _run_until(traffic, lambda: npc.location == "mens", 30, is_reserved=lambda stall: True)
-    assert trip.phase is TripPhase.QUEUED
+    _run_until(traffic, lambda: trip.phase is TripPhase.QUEUED, 30, is_reserved=lambda stall: True)
     _run(lambda dt: _tick(traffic, dt, lambda stall: True), 30)
     assert trip.phase is TripPhase.QUEUED
     assert npc.current_stall is None
@@ -310,7 +308,7 @@ def test_npc_sets_off_even_when_no_stall_is_free_and_waits_in_line() -> None:
 
 def test_same_seed_gives_the_same_history() -> None:
     def history(seed: int) -> list:
-        traffic = _traffic(WOMENS_RESTROOM_MAP, seed)
+        traffic = _traffic("womens", seed)
         traffic.populate_initial()
         frames = []
 
@@ -348,7 +346,7 @@ INSIDE_PHASES = {
 
 
 def test_long_run_keeps_npcs_and_stalls_consistent() -> None:
-    traffic = _traffic(WOMENS_RESTROOM_MAP, 13)
+    traffic = _traffic("womens", 13)
     traffic.populate_initial()
     arrivals = set()
 

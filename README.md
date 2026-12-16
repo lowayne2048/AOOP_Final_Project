@@ -225,7 +225,6 @@ python main.py --help               # 列出所有選項
 | `map_data.py`、`game_map.py` | 地圖資料、碰撞 |
 | `render_geometry.py`、`fp_camera.py` | 牆段與射線（測試檢查視線）、第一人稱鏡頭的位置與朝向 |
 | `restroom_layout.py` | NPC 在廁所走與排的幾何（隊伍、走道、出入口），地圖座標、方向跟著設施、可平移；V5 的「從隊尾排隊」路線 |
-| `tail_join_traffic.py` | V5 的 NPC 人流（照動線圖：觀察點選隔間、從隊尾排隊、從隊伍之間出去） |
 | `walk_grid.py`、`queue_space.py`、`routing_walker.py` | V5 的 NPC 被擋時用 A* 找另一條路（格子、隊伍佔用空間、何時重找） |
 | `layout_prototypes.py` | 男廁布局 V5（比較過的原型 V1～V4 已移除，說明見 `docs/R1D_LAYOUTS.md`） |
 | `player.py`、`body_shape.py`、`urgency.py`、`hud.py`、`game_session.py` | 玩家移動與推門、玩家與 NPC 共用的身體方向規則、便意系統、選單按鈕的位置、角色與每局紀錄 |

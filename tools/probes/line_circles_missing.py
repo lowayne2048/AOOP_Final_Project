@@ -6,9 +6,9 @@ import pygame
 pygame.init()
 from test_tail_join_traffic import _Run, ROOM
 from npc_trip import TripPhase
-import tail_join_traffic
+import restroom_traffic
 if sys.argv[1] == "off":
-    tail_join_traffic.TailJoinTraffic._on_someone = lambda self, spot: False
+    restroom_traffic.RestroomTraffic._on_someone = lambda self, spot: False
 total = missing = 0; runs_missing_long = 0
 for seed in range(40):
     rng = random.Random(seed)

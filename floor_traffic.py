@@ -1,6 +1,6 @@
 """NPC traffic of one restroom on a floor of the big map (M4).
 
-Inside the restroom everything is TailJoinTraffic's (V5). The floor is one
+Inside the restroom everything is RestroomTraffic's (V5). The floor is one
 map, so nobody is put from one place into another: an NPC walks through the
 entrance, and only its ``location`` changes there, from the hallway's to
 the restroom's (which rules it goes by; Bodies' ``spaces`` says that both
@@ -41,11 +41,10 @@ from map_data import FLOORS, Point, floor_of, hallway_id, restroom_id, restroom_
 from npc import NPC, DelinquentPersonality, LonerPersonality
 from npc_trip import NPCTrip, TripPhase
 from npc_walker import NPCWalker
-from restroom_traffic import StallFilter
+from restroom_traffic import RestroomTraffic, StallFilter
 from stall import Availability
 from routing_walker import STANDING_S
 from stall_manager import StallManager
-from tail_join_traffic import TailJoinTraffic
 from traffic_settings import TrafficSettings
 
 # How near a classroom door's first route point an NPC asks for its turn.
@@ -89,8 +88,8 @@ class DoorTurns:
         return True
 
 
-class FloorTraffic(TailJoinTraffic):
-    """TailJoinTraffic for ``restroom``, its NPCs walking to it from their
+class FloorTraffic(RestroomTraffic):
+    """RestroomTraffic for ``restroom``, its NPCs walking to it from their
     classrooms and back."""
 
     def __init__(
@@ -160,11 +159,6 @@ class FloorTraffic(TailJoinTraffic):
         return self._seats.get(trip)
 
     # --- From a seat to the restroom ------------------------------------------------
-
-    def _set_off(self) -> NPCTrip:
-        trip = self._new_trip()
-        self._step_out_of_classroom(trip)
-        return trip
 
     def _step_out_of_classroom(self, trip: NPCTrip) -> bool:
         """Up from a seat the player does not see, of its class or else of

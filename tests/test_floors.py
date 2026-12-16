@@ -7,7 +7,6 @@ Task 07A-2: the restrooms alternate sides from floor to floor, each floor's
 students differ, and the men's restrooms are busiest just after the bell
 and just before the next class."""
 
-from random import Random
 
 import pygame
 import pytest
@@ -29,16 +28,15 @@ from map_data import (
 )
 from behavior import EatingBehavior, SmokingBehavior
 from npc_trip import TripPhase
-from restroom_traffic import RestroomTraffic
 from traffic_settings import (
     BREAK_LENGTH_S,
     DEFAULT_TRAFFIC_SETTINGS,
     MENS_ARRIVAL_CURVE,
     traffic_settings,
 )
-from stall_manager import StallManager
 from floor_plan import floor_location
 from scenes import FloorScene, SceneManager, update_stall_doors
+from tests.big_map import npc_restroom, restroom_traffic
 
 
 @pytest.fixture(autouse=True)
@@ -192,9 +190,8 @@ def test_break_is_three_minutes() -> None:
 
 
 def test_drawn_interval_is_scaled_by_the_time_of_the_break() -> None:
-    room = RESTROOM_MAPS["mens"]
-    plain = RestroomTraffic(StallManager.from_map_data(room), Random(5), DEFAULT_TRAFFIC_SETTINGS)
-    rush = RestroomTraffic(StallManager.from_map_data(room), Random(5), traffic_settings("mens"))
+    plain = restroom_traffic("mens", 5, DEFAULT_TRAFFIC_SETTINGS)  # RF-3a: the big map's, on its own
+    rush = restroom_traffic("mens", 5, traffic_settings("mens"))
 
     assert rush.next_arrival_s == pytest.approx(plain.next_arrival_s * 0.4)
     rush.update(1.0)
@@ -205,13 +202,9 @@ def _stall_behaviors(room_id: str, seeds: range) -> list[type]:
     """What each NPC that used a stall did there, over a few breaks."""
     seen: dict[object, type] = {}
     for seed in seeds:
-        traffic = RestroomTraffic(
-            StallManager.from_map_data(RESTROOM_MAPS[room_id]),
-            Random(seed),
-            traffic_settings(room_id),
-        )
+        traffic = restroom_traffic(room_id, seed)  # RF-3a: the big map's, on its own
         traffic.populate_initial()
-        game_map = GameMap(RESTROOM_MAPS[room_id], traffic.stall_manager)
+        game_map = GameMap(npc_restroom(room_id).map, traffic.stall_manager)
         for _ in range(round(BREAK_LENGTH_S * 20)):
             traffic.update(0.05)
             update_stall_doors(

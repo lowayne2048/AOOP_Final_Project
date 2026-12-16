@@ -11,7 +11,7 @@ from layout_prototypes import BODIES, LAYOUTS_BY_NAME, SPEED_SCALE
 from npc import MaleNormalStudent
 from queue_space import LINE_COST, LINE_HALF_WIDTH, QueueSpace
 from stall_manager import StallManager
-from tail_join_traffic import TailJoinTraffic
+from restroom_traffic import RestroomTraffic
 from traffic_settings import traffic_settings
 from walk_grid import CELL, Obstacles, WalkGrid, clear_sight, find_path, smooth
 
@@ -150,7 +150,7 @@ def test_the_grid_is_fine_enough_for_v5() -> None:
 def _v5_queues():
     v5 = LAYOUTS_BY_NAME["V5"]
     stalls = StallManager.from_map_data(v5.map)
-    traffic = TailJoinTraffic(
+    traffic = RestroomTraffic(
         stalls, Random(1), traffic_settings(v5.room_id),
         layout=v5.map.npc_layout, bodies=BODIES, speed_scale=SPEED_SCALE,
     )
@@ -184,7 +184,7 @@ def test_the_room_lines_take_up_moves_with_the_restroom(offset) -> None:
     v5 = LAYOUTS_BY_NAME["V5"]
     room = v5.map.translated(*offset)
     stalls = StallManager.from_map_data(room)
-    traffic = TailJoinTraffic(
+    traffic = RestroomTraffic(
         stalls, Random(1), traffic_settings(v5.room_id),
         layout=room.npc_layout, bodies=BODIES, speed_scale=SPEED_SCALE,
     )

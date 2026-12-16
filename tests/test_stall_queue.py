@@ -287,7 +287,7 @@ def test_npc_picks_the_shortest_line() -> None:
     _fill_queue(world, "mens-3", 2)
     trip = world.send_one()
 
-    world.run_until(lambda: trip.npc.location == "mens", 60)
+    world.run_until(lambda: trip.phase is not TripPhase.TO_RESTROOM, 60)  # (RF-3a: past the look point)
 
     assert trip.queue.stall.stall_id == "mens-2"
     assert trip.queue.position_of(trip.npc) in (0, 1)  # may cut in
@@ -300,7 +300,7 @@ def test_npc_goes_back_when_every_line_is_full() -> None:
         _fill_queue(world, stall_id, STALL_QUEUE_CAPACITY)
     trip = world.send_one()
 
-    world.run_until(lambda: trip.npc.location == "mens", 60)
+    world.run_until(lambda: trip.phase is not TripPhase.TO_RESTROOM, 60)  # (RF-3a: past the look point)
 
     assert trip.phase is TripPhase.TO_EXIT
     world.run_until(lambda: trip.npc not in world.traffic.npcs, 60)
@@ -341,7 +341,7 @@ def test_a_cutting_npc_goes_to_the_front(monkeypatch) -> None:
     _fill_queue(world, "mens-3", 3)
     trip = world.send_one()
 
-    world.run_until(lambda: trip.npc.location == "mens", 60)
+    world.run_until(lambda: trip.phase is not TripPhase.TO_RESTROOM, 60)  # (RF-3a: past the look point)
 
     queue = world.traffic.queue_for(world.stalls.get_stall("mens-1"))
     assert queue.members == (trip.npc, *waiting)
@@ -392,49 +392,6 @@ def _stand_at_door(world: QueueWorld, stall_id: str) -> None:
     world.player_pos = world.stalls.get_stall(stall_id).interaction_point
 
 
-def test_player_joins_a_line_by_standing_in_front_of_the_stall() -> None:
-    world = QueueWorld()
-    _occupy_all(world)
-    stall = world.stalls.get_stall("mens-2")
-    queue = world.traffic.queue_for(stall)
-    waiting = _fill_queue(world, "mens-2", 2)
-
-    world.player_pos = queue.spot(3)
-    world.tick()
-
-    assert queue.members == (*waiting, PLAYER)
-    assert world.traffic.player_place() == (stall, 2)
-
-
-def test_player_who_walks_up_to_the_door_still_goes_to_the_back() -> None:
-    world = QueueWorld()
-    _occupy_all(world)
-    stall = world.stalls.get_stall("mens-1")
-    waiting = _fill_queue(world, "mens-1", 2)
-
-    _stand_at_door(world, "mens-1")
-    world.tick()
-
-    queue = world.traffic.queue_for(stall)
-    assert queue.members == (*waiting, PLAYER)
-    assert not world.traffic.player_reserves(stall, world.player_pos)
-
-
-def test_player_leaves_the_line_by_stepping_away() -> None:
-    world = QueueWorld()
-    _occupy_all(world)
-    queue = world.traffic.queue_for(world.stalls.get_stall("mens-1"))
-    _stand_at_door(world, "mens-1")
-    world.tick()
-    assert PLAYER in queue
-
-    world.player_pos = (200, 300)
-    world.tick()
-
-    assert PLAYER not in queue
-    assert world.traffic.player_place() is None
-
-
 def test_player_cannot_join_a_full_line() -> None:
     world = QueueWorld()
     _occupy_all(world)
@@ -456,72 +413,6 @@ def test_player_is_never_in_a_line_for_an_unusable_stall() -> None:
     world.tick()
 
     assert world.traffic.player_place() is None
-
-
-def test_npcs_ahead_of_the_player_go_first_even_past_the_player_at_the_door() -> None:
-    world = QueueWorld(seed=8)
-    _only_stall_free(world, "mens-1")
-    stall = world.stalls.get_stall("mens-1")
-    trip = world.send_one()
-    world.run_until(lambda: trip.phase is TripPhase.USING, 60)
-    trip.npc.begin_stall_use(999)
-    second = world.send_one()
-    world.run_until(lambda: second.phase is TripPhase.QUEUED, 60)
-    world.run(5)
-
-    _stand_at_door(world, "mens-1")
-    world.tick()
-    queue = world.traffic.queue_for(stall)
-    assert queue.members == (second.npc, PLAYER)
-
-    trip.npc.begin_stall_use(0.01)
-    world.run_until(lambda: stall.occupant is second.npc, 20)
-
-    assert queue.head is PLAYER
-
-
-def test_player_first_in_line_gets_the_stall_and_npcs_wait() -> None:
-    world = QueueWorld(seed=9)
-    _only_stall_free(world, "mens-1")
-    stall = world.stalls.get_stall("mens-1")
-    trip = world.send_one()
-    world.run_until(lambda: trip.phase is TripPhase.USING, 60)
-    trip.npc.begin_stall_use(999)
-
-    _stand_at_door(world, "mens-1")
-    world.tick()
-    second = world.send_one()
-    world.run_until(lambda: second.phase is TripPhase.QUEUED, 60)
-    queue = world.traffic.queue_for(stall)
-    assert queue.members == (PLAYER, second.npc)
-
-    trip.npc.begin_stall_use(0.01)
-    world.run_until(lambda: trip.npc not in world.traffic.npcs, 60)
-    world.run(5)
-
-    assert stall.occupant is None
-    assert second.phase is TripPhase.QUEUED
-    assert world.traffic.player_reserves(stall, world.player_pos)
-
-    # The player wanders off: the next one in line goes in.
-    world.player_pos = (200, 300)
-    world.run_until(lambda: stall.occupant is second.npc, 10)
-
-
-def test_player_first_at_a_free_stall_keeps_it_from_a_newcomer() -> None:
-    world = QueueWorld(seed=10)
-    _only_stall_free(world, "mens-1")
-    stall = world.stalls.get_stall("mens-1")
-    _stand_at_door(world, "mens-1")
-    world.tick()
-    assert world.traffic.queue_for(stall).head is PLAYER
-
-    trip = world.send_one()
-    world.run_until(lambda: trip.phase is TripPhase.QUEUED, 60)
-    world.run(20)
-
-    assert stall.occupant is None
-    assert world.traffic.queue_for(stall).members == (PLAYER, trip.npc)
 
 
 def test_player_inside_the_stall_is_out_of_the_line() -> None:

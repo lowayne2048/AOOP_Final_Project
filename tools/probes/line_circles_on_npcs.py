@@ -8,7 +8,7 @@ pygame.init()
 from test_tail_join_traffic import _Run, ROOM, _here
 from npc_trip import TripPhase
 from stall_queue import PLAYER
-from tail_join_traffic import PLAYER_SPOT_RADIUS
+from restroom_traffic import PLAYER_SPOT_RADIUS
 
 def run_one(seed):
     rng = random.Random(seed)

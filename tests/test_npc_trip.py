@@ -1,14 +1,11 @@
 """07B-1: the NPC trip as a state machine."""
 
-from random import Random
 
 import pytest
 
 from npc import MaleNormalStudent
 from npc_trip import TRANSITIONS, InvalidTransition, NPCTrip, TripPhase
-from map_data import MENS_RESTROOM_MAP
-from restroom_traffic import RestroomTraffic
-from stall_manager import StallManager
+from tests.big_map import restroom_traffic
 
 
 def _trip() -> NPCTrip:
@@ -63,5 +60,5 @@ def test_every_phase_can_be_reached_and_every_trip_can_end() -> None:
 
 
 def test_traffic_has_a_step_for_every_phase() -> None:
-    traffic = RestroomTraffic(StallManager.from_map_data(MENS_RESTROOM_MAP), Random(0))
+    traffic = restroom_traffic("mens", 0)
     assert set(traffic._steps) == set(TripPhase)

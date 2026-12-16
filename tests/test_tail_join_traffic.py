@@ -1,4 +1,4 @@
-"""R1d-3b: V5 runs NPCs (TailJoinTraffic), after the user's flow sketch
+"""R1d-3b: V5 runs NPCs (RestroomTraffic), after the user's flow sketch
 (docs/art_references/V5動線圖.jpg).
 
 In by the right half of the entrance and round the screen wall to the look
@@ -18,26 +18,24 @@ import pytest
 from collision import Bodies
 from game_map import GameMap
 from layout_prototypes import BODIES, LAYOUTS_BY_NAME, SPEED_SCALE
-from map_data import HALLWAY_MAPS, HOME_FLOOR, hallway_id
 from npc import NPC, MaleNormalStudent
 from npc_trip import TripPhase
 from restroom_layout import TailJoinLayout
 from scenes import update_stall_doors
 from stall_queue import PLAYER
 from stall_manager import StallManager
-from tail_join_traffic import (
+from restroom_traffic import (
     MOVE_UP_AFTER,
     MOVE_UP_GRACE_S,
     MOVE_UP_PACE,
     PLAYER_HOLD_S,
     PLAYER_SPOT_RADIUS,
-    TailJoinTraffic,
+    RestroomTraffic,
 )
 from traffic_settings import traffic_settings
 
 V5 = LAYOUTS_BY_NAME["V5"]
 ROOM = V5.room_id
-HALLWAY = hallway_id(HOME_FLOOR)
 WAYS: TailJoinLayout = V5.map.npc_layout
 OFFSET = (1000, 700)
 TOLERANCE = 0.01
@@ -57,7 +55,7 @@ class _Run:
         self.offset = offset
         self.map = V5.map.translated(dx, dy)
         self.stalls = StallManager.from_map_data(self.map)
-        self.traffic = TailJoinTraffic(
+        self.traffic = RestroomTraffic(
             self.stalls,
             Random(seed),
             traffic_settings(ROOM),
@@ -68,7 +66,7 @@ class _Run:
         if populate:
             self.traffic.populate_initial()
         self.game_map = GameMap(self.map, self.stalls)
-        self.maps = {ROOM: self.game_map, HALLWAY: GameMap(HALLWAY_MAPS[HOME_FLOOR])}
+        self.maps = {ROOM: self.game_map}  # (RF-3a: on its own, nobody is in a hallway)
         # The player standing in the restroom (a rect), if anywhere.
         self.player: pygame.Rect | None = None
 
@@ -177,13 +175,13 @@ def test_an_npc_picks_its_stall_only_at_the_look_point(monkeypatch) -> None:
     run = _Run(2, populate=False)
     run.traffic.stop_arrivals()
     picked_at = []
-    original = TailJoinTraffic._head_for_a_stall
+    original = RestroomTraffic._head_for_a_stall
 
     def head_for_a_stall(self, trip, is_reserved):
         picked_at.append(_here(trip))
         original(self, trip, is_reserved)
 
-    monkeypatch.setattr(TailJoinTraffic, "_head_for_a_stall", head_for_a_stall)
+    monkeypatch.setattr(RestroomTraffic, "_head_for_a_stall", head_for_a_stall)
     trip = run.traffic.send_in()
     assert _until(run, lambda: trip.phase is not TripPhase.TO_RESTROOM, 10)
     assert picked_at[0] == WAYS.look_point
@@ -295,7 +293,7 @@ def test_out_of_a_stall_it_goes_down_beside_its_own_line(index) -> None:
         ):
             off_the_gap.append(abs(gap.offset(here)))
 
-    assert _until(run, lambda: trip.npc.location == HALLWAY, 20, track)
+    assert _until(run, lambda: trip not in traffic.trips, 20, track)  # (RF-3a: out, it is gone)
     assert off_the_gap and max(off_the_gap) <= 1
 
 
@@ -359,7 +357,7 @@ def test_from_the_foot_of_its_line_it_walks_up_round_whoever_is_in_the_way() -> 
 
 
 def test_moving_up_one_place_at_a_time_it_would_wait_behind_the_player(monkeypatch) -> None:
-    monkeypatch.setattr(TailJoinTraffic, "_walk_up_to_the_line", lambda self, trip: None)
+    monkeypatch.setattr(RestroomTraffic, "_walk_up_to_the_line", lambda self, trip: None)
     run, trip, queue = _at_the_foot_of_its_line_behind_the_player()
     assert not _until(run, lambda: _here(trip) == queue.spot(0), 8)
 
@@ -1259,3 +1257,30 @@ def test_v5_npcs_never_hold_each_other_up_for_long(seed) -> None:
     assert longest < 5.0
     assert gone >= 5
     assert len(locked) >= 5
+
+
+# --- RF-3a: from V0's test_restroom_lane -------------------------------------------
+
+
+def test_head_of_the_line_waits_for_the_player_to_leave_the_door() -> None:
+    """07B-3a.1: the player (just out of the stall, say) stands at its door:
+    the head of its line waits in its place, asks them once, and goes in
+    once they have moved."""
+    run = _Run(2, populate=False)
+    traffic = run.traffic
+    traffic.stop_arrivals()
+    stall = run.stall(1)
+    (head,) = traffic.place_in_line(stall, 1)
+    spot = head.queue.spot(0)
+    run.player = pygame.Rect(0, 0, 25, 13)
+    run.player.center = stall.interaction_point
+
+    for _ in range(120):
+        run.step()
+
+    assert head.phase is TripPhase.QUEUED
+    assert head.npc.position.distance_to(spot) < 1
+    assert traffic.take_player_notices() == [head.npc.EXCUSE_LINE]
+    run.player = None
+    assert _until(run, lambda: head.phase is TripPhase.USING, 10)
+    assert stall.occupant is head.npc
