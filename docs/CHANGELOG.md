@@ -1289,6 +1289,21 @@ Commit：d948de2
 - 單獨一間廁所時 NPC 從入口進來、走到出口就消失（`_step_out_of_classroom`、`_step_to_exit`、`_gone`）；遊戲的 `FloorTraffic` 覆寫這些步驟，replay 兩條 digest 不變（`7e36b170`、`db518bf1`）。
 - 測試 1200 → 1126：建 V0 交通的測試改用大地圖的一間廁所（`tests/big_map.restroom_traffic`），約 60 個一般規則的測試照原樣通過；只測 V0 幾何、走廊、教室門、V0 玩家排隊方式的 79 個刪除；「玩家站在門前時隊首等待」改寫到 V5（`test_tail_join_traffic`）。完整 pytest 約 3 分 53 秒。
 
+### RF-3b-1 路線拆成 RestroomRoutes
+
+Commit：dc7e143
+
+- 改用組合（has-a）拆 `restroom_traffic.py`（2026-12-17 使用者選定，不用 mixin）。新檔 `restroom_routes.py` 的 `RestroomRoutes` 規劃廁所裡的路線：進門（`way_in`）、到隊尾（`to_line`）、到門口（`to_door`）、出去（`out`）、沿門前換一間（`along_the_doors`）、剛出門口（`just_out_of`）；只說要經過哪些點，去哪仍由交通決定。依賴在建構時傳入，每幀的 `Bodies` 當參數。
+- 測試只改呼叫方式（`test_floor_traffic`、`test_tail_join_traffic` 的 `_route_to_door`、`_route_to_line`、`_route_up`、`_exit_route` 改成 `routes.*`）；完整 pytest 1126 passed、2 xfailed，replay digest 不變。
+
+### RF-3b-2 隊伍拆成 StallLines
+
+Commit：87b605d
+
+- 新檔 `stall_lines.py` 的 `StallLines`：各隔間的隊伍、玩家加入與保留位置、白圈、`_settled`。讀交通的 trips（只讀），用兩個回呼告訴交通：玩家先站進滿隊最後一格時路上的 NPC 重選（`turn_away`）、NPC 對玩家說的話（`notify`）；時間由 `update_player(position, now)` 傳入。`RestroomTraffic` 保留 `queue_for`、`queues`、`update_player`、`player_spots`、`player_place`、`player_reserves`，轉給 `lines`。
+- `PLAYER_HOLD_S`、`PLAYER_DRIFT`、`PLAYER_SPOT_RADIUS`、`MOVE_UP_GRACE_S` 移到 `stall_lines`（`view3d`、`test_tail_join_traffic` 改從那裡匯入）；`take_player_notices` 改成複製後清空，讓 `notify` 一直指向同一份清單。
+- `restroom_traffic.py` 1535 → 1183 行（另 `restroom_routes.py` 167、`stall_lines.py` 337）。完整 pytest 1126 passed、2 xfailed，replay digest 不變。
+
 ## 已處理或不再處理的待辦
 
 編號是 `NOTES.md` 待辦的原編號，程式註解與固定情境會引用。V0 是原本的正式廁所，不再開發。
