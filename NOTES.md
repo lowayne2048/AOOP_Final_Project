@@ -33,7 +33,7 @@
 | RF-3b-2.1 | 刪 `floor_traffic.py` 沒用到的 `restroom_kind` import；`tests/test_tail_join_traffic.py` 改名 `tests/test_restroom_traffic.py` | 完成（`9d9dd95`） |
 | RF-3b-3 | `line_walking.py` `LineWalking`：補位速度、碰到玩家退回、等人過、螃蟹走的朝向 | 完成（`42f0044`） |
 | RF-3b-4 | `arrivals.py` `Arrivals`：新 NPC、出發間隔；同一個 rng 物件、同樣的抽取順序（開局人數 `populate_initial` 會碰隔間，留在交通） | 完成（`feac2a7`） |
-| RF-3c | 廁所外的走法改成策略物件：`EntranceOnly`（單獨一間）與 `FloorJourney`（今天的 `FloorTraffic`），`RestroomTraffic` 不再被繼承 | 待使用者測試 |
+| RF-3c | 廁所外的走法改成策略物件：`EntranceOnly`（單獨一間）與 `FloorJourney`（今天的 `FloorTraffic`），`RestroomTraffic` 不再被繼承 | 完成（`4803d8a`） |
 | RF-4 | 拆 `scenes.py`：`FloorScene` 獨立成檔，`SceneManager` 拆出交通建立、碰撞快照、撞人處理（P3-4 未使用的 import 已在 RF-2b-1 清掉） | 未開始 |
 | RF-5 | （可選）`figure3d.py` 的髮型搬到 `hair3d.py` | 未開始 |
 

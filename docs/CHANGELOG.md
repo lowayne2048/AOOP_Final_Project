@@ -1325,6 +1325,14 @@ Commit：feac2a7
 - 測試只改呼叫方式：直接設定 `traffic._next_arrival_s` 的 6 處改成 `traffic.arrivals.set_next_in(...)`（`test_door_push`、`test_npc_traffic`、`test_npc_walking`、`test_stall_queue`）。`restroom_traffic.py` 916 → 889 行（RF-3b 開始前 1535 行）。
 - RF-3b 系列結束的完整 pytest：1126 passed、2 xfailed；兩條 replay digest 不變（遊戲迴圈與 Panda 版）。
 
+### RF-3c 廁所外的走法改成策略物件
+
+Commit：4803d8a
+
+- `RestroomTraffic` 不再被繼承：廁所外的走法是它持有的 `outside`（新檔 `restroom_outside.py` 的抽象類別 `Outside`）。單獨一間用 `EntranceOnly`（預設，從入口進、出口消失）；大地圖用 `FloorJourney`（原 `FloorTraffic(RestroomTraffic)`，`floor_traffic.py` 改名 `floor_journey.py`）。交通在出發、往廁所途中、跨門口、看到隊伍後改去別層、出廁所、回程等交界處問策略；策略只透過 `TrafficHost`（`Protocol`：`new_trip`、`place_if_free`、`adopt`、`release`、`bodies` 等）用交通。換樓層由兩個 `FloorJourney` 交接，各自透過自己的交通 `release`／`adopt`。走廊車道偏移 `_lines` 改名 `_lanes`。
+- 測試只改呼叫方式：`_new_trip` → `new_trip`（27 處）；`seat_of`、`getting_up`、`_floor`、`_visitors`、`_moving_to`、`_climbing` 改經 `traffic.outside`；`_step_out_of_classroom` → `outside.set_off`；`isinstance(traffic, FloorTraffic)` → `isinstance(traffic.outside, FloorJourney)`；`test_floor_stairs` 的 monkeypatch 模組改成 `floor_journey`；`test_figure3d` 的假交通物件加 `outside=EntranceOnly()`（`view3d` 改讀 `traffic.outside.getting_up()`，不再用 `hasattr`）。
+- RF-3 系列結束：`restroom_traffic.py` 1535 → 893 行，另 `restroom_routes` 167、`stall_lines` 337、`line_walking` 341、`arrivals` 103、`restroom_outside` 176、`floor_journey` 429。完整 pytest 1126 passed、2 xfailed（第一次 3 個 3D 測試因假物件缺 `outside` 失敗，修正後通過）；兩條 replay digest 不變（遊戲迴圈與 Panda 版）。
+
 ## 已處理或不再處理的待辦
 
 編號是 `NOTES.md` 待辦的原編號，程式註解與固定情境會引用。V0 是原本的正式廁所，不再開發。
