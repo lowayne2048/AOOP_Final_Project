@@ -11,7 +11,8 @@ per drawn frame when fast. ``people_of`` and ``panel_lines`` read the game;
 DebugView draws them: a panel bottom left (M5-2a: with how many of each class
 of the player's floor are where), over each NPC in sight its number (M5-2a:
 the pupil's, ``2-1-66``: class 2-1, row 6 from the blackboard, seat 6 from
-the windows) and what it is doing, and on the small map (larger then) every NPC here, its
+the windows) and what it is doing (M5-2b: and the floor it is going to, if
+not this one), and on the small map (larger then) every NPC here, its
 way, who it is blocked by, the lanes and the places in line. Only the pause
 and the frozen urgency act on the game.
 """
@@ -23,6 +24,7 @@ from dataclasses import dataclass
 
 from debug_tools import DebugClock
 from frontend3d.screen2d import Layer, fitted
+from map_data import floor_of
 from npc_trip import TripPhase
 from stall_queue import PLAYER
 
@@ -98,6 +100,9 @@ def people_of(manager) -> list[Person]:
                 continue
             number = who(npc)
             label, blocker, place = f"{number} {PHASES[trip.phase]}", walker.blocked_by, None
+            going = floor_of(traffic.restroom_id)
+            if floor_of(npc.location) != going:  # M5-1, M5-2b: up or down the stairs
+                label += f" → {going}F"
             if blocker is PLAYER:
                 label += f"　被玩家擋 {walker.blocked_s:.1f} 秒"
                 place = tuple(player.rect.center) if player is not None else None

@@ -19,7 +19,10 @@ from frontend3d.debug3d import PHASES, DebugTools3D, DebugView, people_of  # noq
 from frontend3d.game3d import FRAME_S, Frontend, Game3D, new_game  # noqa: E402
 from frontend3d.hud3d import LARGE_MAP, MAP, MapView  # noqa: E402
 from frontend3d.world3d import heading  # noqa: E402
+from map_data import floor_of  # noqa: E402
 from npc_trip import TripPhase  # noqa: E402
+import restroom_choice  # noqa: E402
+from restroom_choice import ChoiceSettings  # noqa: E402
 from stall_queue import PLAYER  # noqa: E402
 
 SIZE = (1280, 720)
@@ -183,6 +186,30 @@ def test_everyone_here_is_listed_with_what_blocks_them() -> None:
     # M5-2a: by the pupil each is (class 2-3, row 4 from the board, seat 2).
     assert all(p.number == p.npc.looks_like.npc_id for p in people_of(manager))
     assert re.fullmatch(r"\d-\d-[1-6][1-6]", first.number)
+
+
+def test_who_is_on_the_way_to_another_floor_says_to_which(monkeypatch) -> None:
+    """M5-2b: setting off for the nearest restroom, a floor up or down."""
+    monkeypatch.setattr(restroom_choice, "SETTINGS", ChoiceSettings(nearest_above=0.0))
+    frontend, tools = _frontend(), DebugTools3D(seed=replay.SEED, speed=8)
+    manager = frontend.manager
+
+    def labels():
+        owners = {trip.npc: traffic for traffic in manager.school.traffic.values() for trip in traffic.trips}
+        return [(person, floor_of(owners[person.npc].restroom_id)) for person in people_of(manager)]
+
+    for _ in range(2000):
+        if any(going != floor_of(person.npc.location) for person, going in labels()):
+            break
+        _draw(frontend, tools, 1)
+    found = 0
+    for person, going in labels():
+        if going != floor_of(person.npc.location):
+            assert person.label.endswith(f" → {going}F")
+            found += 1
+        else:
+            assert "→" not in person.label
+    assert found
 
 
 def test_the_panel_counts_each_class_of_the_floor_in_and_out() -> None:

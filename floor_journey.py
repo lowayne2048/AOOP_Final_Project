@@ -28,26 +28,32 @@ M5-1: someone who comes in to find two or more in every line may walk on to
 a restroom of their gender a floor up or down (once; floor_stairs). The trip
 is that restroom's while it is there, and comes back to this one, which holds
 its seat, for the way home. A classroom door is walked one way at a time.
+
+M5-2b (restroom_choice): setting off, someone may make for the nearest
+restroom of their gender instead, a floor up or down (stairs included in how
+far it is). Out of the classroom door they are that restroom's, as in M5-1.
 """
 
 from __future__ import annotations
 
 import math
 from collections.abc import Iterator, Mapping
+from itertools import pairwise
 from random import Random
 
 import pygame
 
-from class_roster import Whereabouts
+from class_roster import Whereabouts, pupil_code
 from classmates import GET_UP_S
 from classroom_ways import LANE_SPREAD, FloorGround, FloorWays, Gate, Seat, seat_order
 from floor_plan import STAIR_WIDTH, FloorRestroom
 from floor_stairs import stair_way
 from floor_walker import FloorWalker
-from map_data import FLOORS, Point, floor_of, hallway_id, restroom_id
+from map_data import FLOORS, Point, RectData, floor_of, hallway_id, restroom_id
 from npc import NPC, DelinquentPersonality, LonerPersonality
 from npc_trip import NPCTrip, TripPhase
 from npc_walker import NPCWalker
+from restroom_choice import Motives, pick_for
 from restroom_outside import Outside
 from routing_walker import STANDING_S
 from stall import Availability
@@ -122,6 +128,8 @@ class FloorJourney(Outside):
         self._climbing: dict[NPCTrip, tuple[int, float]] = {}
         self._moved: set[NPCTrip] = set()
         self._stepped: set[NPCTrip] = set()  # handed over, and moved this frame already
+        # M5-2b: who set off for another floor's, still in their classroom.
+        self._heading: dict[NPCTrip, int] = {}
         self._floor_number = floor_of(restroom.room_id)
 
     def walker_for(self, npc: NPC) -> NPCWalker:
@@ -166,8 +174,10 @@ class FloorJourney(Outside):
             mate = self._floor.seated.get(seat)
             if mate is None and self._floor.sees(seat.spot):
                 continue
+            self._pick_restroom(trip, seat)
             route = self._route_out(trip, seat.spot, self._standing(trip))
             if route is None or not self.place(trip, self._host.hallway, seat.spot):
+                self._heading.pop(trip, None)
                 continue
             trip.npc.face((0, -1))
             trip.waypoints = route
@@ -226,8 +236,70 @@ class FloorJourney(Outside):
         self._floor.taken.add(seat)
 
     def _route_out(self, trip: NPCTrip, here: Point, standing: list[pygame.Rect]) -> list[Point] | None:
+        floor = self._heading.get(trip)
+        if floor is not None:
+            # (M5-2b: out to the staircase; handed over at the door.)
+            stairs = self._stairs_to(here, floor)
+            foot = (stair_way(stairs, floor > self._floor_number)[0][0][0], self._floor.hallway_top)
+            return self._floor.way_out(here, foot, self._lanes[trip], standing, trip.npc.body)
         route = self._floor.way_out(here, self._restroom.outside_in, self._lanes[trip], standing, trip.npc.body)
         return None if route is None else [*route, self._host.ways.entry]
+
+    # --- M5-2b: which floor's restroom ----------------------------------------------
+
+    def _pick_restroom(self, trip: NPCTrip, seat: Seat) -> None:
+        """Whether ``trip``, setting off from ``seat``, makes for another
+        floor's restroom (restroom_choice)."""
+        motives = Motives.of(pupil_code(self._floor_number, seat), trip.npc.npc_id, trip.npc.walk_speed)
+        floor = pick_for(motives).floor(self._floor_number, self.distances(seat.spot[0]))
+        if floor == self._floor_number:
+            self._heading.pop(trip, None)
+        else:
+            self._heading[trip] = floor
+
+    def distances(self, x: float) -> dict[int, float]:
+        """How far, along the hallway and the stairs, the restroom of this
+        floor and of the floor up and down are from ``x`` at the hallway's
+        wall (px)."""
+        here = (x, self._floor.hallway_top)
+        found = {self._floor_number: abs(x - self._restroom.outside_in[0])}
+        for floor, there in self.other_floors.items():
+            if abs(floor - self._floor_number) == 1:
+                to = there._restroom.outside_in
+                found[floor] = self._via(self._stairs_to(here, floor), floor > self._floor_number, x, to[0])
+        return found
+
+    def _stairs_to(self, here: Point, floor: int) -> RectData:
+        """The staircase the shortest way from ``here`` to ``floor``'s
+        restroom goes by."""
+        to = self.other_floors[floor]._restroom.outside_in[0]
+        up = floor > self._floor_number
+        return min(self._restroom.stairwells, key=lambda stairs: self._via(stairs, up, here[0], to))
+
+    def _via(self, stairs: RectData, up: bool, start: float, end: float) -> float:
+        """How far it is from ``start`` to ``end`` (x at the hallway's wall)
+        by ``stairs``, a floor up or down."""
+        first, second = stair_way(stairs, up)
+        top = self._floor.hallway_top
+        foot, out = (first[0][0], top), (second[-1][0], top)
+        climb = sum(math.dist(a, b) for a, b in pairwise([foot, *first, *second, out]))
+        return abs(start - foot[0]) + climb + abs(out[0] - end)
+
+    def _leave_for(self, trip: NPCTrip) -> None:
+        """Out of the classroom, on to the floor ``trip`` set off for: that
+        floor's restroom's from now on (as in M5-1)."""
+        floor = self._heading.pop(trip)
+        there = self.other_floors[floor]
+        line = self._lanes[trip]
+        here = (trip.npc.position.x, trip.npc.position.y)
+        to = there._restroom.outside_in
+        way, middle, out = self._stair_route(here, self._floor_number, floor, line, self._stairs_to(here, floor))
+        rest = self._floor.along_the_hallway(out, to, line)
+        self._hand_over(trip, there)
+        there._visitors[trip] = self
+        there._lanes[trip] = line
+        there._climbing[trip] = (floor, middle)
+        trip.waypoints = [*way[1:], *rest[1:], there._host.ways.entry]
 
     def send_in(self) -> NPCTrip | None:
         trip = self._host.new_trip()
@@ -254,6 +326,9 @@ class FloorJourney(Outside):
                 return False
             del self._rising[trip]
         self._climb(trip)
+        if trip in self._heading and self._floor.room_at(trip.npc.position) is None:
+            self._leave_for(trip)
+            return False
         return trip.npc.location != self._host.hallway or self._may_walk(trip)
 
     # --- M5-1: to another floor -----------------------------------------------------
@@ -288,11 +363,14 @@ class FloorJourney(Outside):
         self._moving_to[trip] = random.choice(near)
         return True
 
-    def _stair_route(self, here: Point, start: int, end: int, line: float) -> tuple[list[Point], float, Point]:
-        """From ``here`` in the hallway up (or down) a floor by the nearest
-        staircase: the way, the middle of its landing (x), and where it comes
-        out into the hallway."""
-        stairs = min(self._restroom.stairwells, key=lambda r: abs(r[0] + r[2] / 2 - here[0]))
+    def _stair_route(
+        self, here: Point, start: int, end: int, line: float, stairs: RectData | None = None
+    ) -> tuple[list[Point], float, Point]:
+        """From ``here`` in the hallway up (or down) a floor by ``stairs``,
+        else the nearest staircase: the way, the middle of its landing (x),
+        and where it comes out into the hallway."""
+        if stairs is None:
+            stairs = min(self._restroom.stairwells, key=lambda r: abs(r[0] + r[2] / 2 - here[0]))
         first, second = stair_way(stairs, end > start)
         foot = (first[0][0], self._floor.hallway_top)
         out = (second[-1][0], self._floor.hallway_top)

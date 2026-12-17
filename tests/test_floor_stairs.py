@@ -12,6 +12,8 @@ from floor_plan import floor_plan  # noqa: E402
 from floor_stairs import stair_height, stair_way  # noqa: E402
 from map_data import FLOORS, FP_FLOOR_HEIGHT, floor_of, hallway_id, restroom_kind  # noqa: E402
 from npc_trip import TripPhase  # noqa: E402
+import restroom_choice  # noqa: E402
+from restroom_choice import ChoiceSettings  # noqa: E402
 from tests.test_classroom_ways import FRAME, _game, _NoKeys  # noqa: E402
 
 
@@ -70,6 +72,8 @@ def test_people_go_to_another_floor_and_home_again(monkeypatch, seed, going) -> 
 
 def test_nobody_moves_on_unless_every_line_is_long(monkeypatch) -> None:
     monkeypatch.setattr(floor_journey, "LONG_LINE", 99)
+    # (M5-2b: nor sets off for the nearest restroom, a floor up or down.)
+    monkeypatch.setattr(restroom_choice, "SETTINGS", ChoiceSettings(nearest_above=1.0))
     manager = _game(7)
     for _ in range(round(100 / FRAME)):
         manager.update(FRAME, _NoKeys())
