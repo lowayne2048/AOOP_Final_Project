@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -179,6 +180,22 @@ def test_everyone_here_is_listed_with_what_blocks_them() -> None:
     first, second = people_of(manager)[:2]
     assert first.label.endswith("被玩家擋 1.3 秒") and first.blocked_by == manager.player.rect.center
     assert f"被 {first.number} 擋" in second.label and second.blocked_by == first.middle
+    # M5-2a: by the pupil each is (class 2-3, row 4 from the board, seat 2).
+    assert all(p.number == p.npc.looks_like.npc_id for p in people_of(manager))
+    assert re.fullmatch(r"\d-\d-[1-6][1-6]", first.number)
+
+
+def test_the_panel_counts_each_class_of_the_floor_in_and_out() -> None:
+    frontend, tools = _crowded()
+    manager = frontend.manager
+    lines = tools.panel_lines(manager, [])
+    ways = manager.school.floor_ways[manager.floor]
+    title = lines.index(f"{manager.floor}F 在教室／在外（出去、回來）")
+    cells = "　".join(lines[title + 1:title + 3])
+    for number, roster in ways.rosters.items():
+        away = sum(trip.npc.looks_like in roster.members.values() for traffic in manager.school.traffic.values() for trip in traffic.trips)
+        assert f"{number}班 {roster.in_the_room}／{away}（出{roster.left} 回{roster.returned}）" in cells
+    assert sum(roster.left for roster in ways.rosters.values()) > 0
 
 
 @pytest.mark.parametrize("size", [(1280, 720), (2880, 1800)])

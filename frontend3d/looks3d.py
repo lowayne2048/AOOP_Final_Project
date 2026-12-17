@@ -145,10 +145,15 @@ def manner_of(npc) -> str:
 
 
 def grade_of(npc_id: str) -> int:
-    """The floor whose restroom its id names (1F: the first year); anyone
-    else is of the player's floor."""
+    """The floor whose restroom its id names (1F: the first year), or
+    (M5-2a) the grade of a pupil's id; anyone else is of the player's
+    floor."""
+    from class_roster import grade_of_code
     from map_data import HOME_FLOOR, floor_of
 
+    grade = grade_of_code(npc_id)
+    if grade is not None:
+        return grade
     try:
         return floor_of(npc_id.rpartition("-npc-")[0])
     except ValueError:

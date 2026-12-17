@@ -55,10 +55,15 @@ def test_the_hands_are_on_the_desk_not_in_it_and_the_knees_under_it(gender) -> N
             assert face > DESK_M - 0.02, doing
 
 
+def _on_their_way(manager) -> set:
+    """M5-2a: the pupils walking about (whose figures the desks keep)."""
+    return {trip.npc.looks_like for traffic in manager.school.traffic.values() for trip in traffic.trips}
+
+
 def test_the_whole_class_sits_at_its_desks_in_two_pieces_each() -> None:
     frontend = _frontend()
     ways, desks = frontend.manager.school.floor_ways[HOME_FLOOR], frontend.view.desks
-    assert set(desks.sitters) == set(ways.seated.values())
+    assert set(ways.seated.values()) <= set(desks.sitters) <= set(ways.seated.values()) | _on_their_way(frontend.manager)
     frontend.step(DT)
     chats = {}
     for seat, npc in ways.seated.items():
@@ -125,17 +130,20 @@ def test_whoever_is_gone_from_another_class_and_the_last_game_are_let_go() -> No
     seat = ways.classrooms[number].seats[0]
     trip = manager.school.traffic["mens"].new_trip()
     manager.school.traffic["mens"]._trips.remove(trip)
+    # (M5-2a: as the pupil of that seat, who went out.)
+    pupil = trip.npc.looks_like = ways.rosters[number].go(seat)
     ways.sees = lambda point: True
     ways.sit_down(seat, trip.npc)
     frontend.step(DT)
-    assert trip.npc in view.desks.sitters
+    assert pupil in view.desks.sitters
     ways.sees = lambda point: False
     frontend.step(DT)
-    assert trip.npc not in view.desks.sitters
+    assert pupil not in view.desks.sitters
     old = set(view.desks.sitters)
     manager.start_game("male")
     frontend.step(DT)
-    assert set(view.desks.sitters) == set(manager.school.floor_ways[HOME_FLOOR].seated.values()) and not old & set(view.desks.sitters)
+    seated = set(manager.school.floor_ways[HOME_FLOOR].seated.values())
+    assert seated <= set(view.desks.sitters) <= seated | _on_their_way(manager) and not old & set(view.desks.sitters)
     assert view.desks.root.getNumChildren() == len(view.desks.sitters)
 
 

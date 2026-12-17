@@ -8,8 +8,10 @@ Keys (number row, only with the tools on; 1 to 6 as in debug_tools.py):
 
 The time is debug_tools.DebugClock's: fixed 1/60 s frames, several of them
 per drawn frame when fast. ``people_of`` and ``panel_lines`` read the game;
-DebugView draws them: a panel bottom left, over each NPC in sight its number
-and what it is doing, and on the small map (larger then) every NPC here, its
+DebugView draws them: a panel bottom left (M5-2a: with how many of each class
+of the player's floor are where), over each NPC in sight its number (M5-2a:
+the pupil's, ``2-1-66``: class 2-1, row 6 from the blackboard, seat 6 from
+the windows) and what it is doing, and on the small map (larger then) every NPC here, its
 way, who it is blocked by, the lanes and the places in line. Only the pause
 and the frozen urgency act on the game.
 """
@@ -63,6 +65,28 @@ class Person:
     passing_through: bool
 
 
+def who(npc) -> str:
+    """What an NPC is called here: the pupil it is (M5-2a), else the number
+    of its id."""
+    pupil = getattr(npc, "looks_like", None)
+    return pupil.npc_id if pupil is not None else npc.npc_id.rsplit("-", 1)[-1]
+
+
+def class_lines(manager) -> list[str]:
+    """M5-2a: each class of the player's floor: in the room now, out of it
+    (on their way), how many left it and came back this break."""
+    ways = manager.school.floor_ways.get(manager.floor)
+    if ways is None or not ways.rosters:
+        return []
+    from class_roster import Whereabouts
+
+    cells = [
+        f"{number}班 {roster.in_the_room}／{roster.count(Whereabouts.AWAY)}（出{roster.left} 回{roster.returned}）"
+        for number, roster in sorted(ways.rosters.items())
+    ]
+    return [f"{manager.floor}F 在教室／在外（出去、回來）", "　".join(cells[:3]), "　".join(cells[3:])]
+
+
 def people_of(manager) -> list[Person]:
     """Every NPC where the player is, in sight or not."""
     location, player = manager.player_location(), manager.player
@@ -72,13 +96,13 @@ def people_of(manager) -> list[Person]:
             npc, walker = trip.npc, trip.walker
             if manager.school.space_of(npc.location) != location:
                 continue
-            number = npc.npc_id.rsplit("-", 1)[-1]
+            number = who(npc)
             label, blocker, place = f"{number} {PHASES[trip.phase]}", walker.blocked_by, None
             if blocker is PLAYER:
                 label += f"　被玩家擋 {walker.blocked_s:.1f} 秒"
                 place = tuple(player.rect.center) if player is not None else None
             elif blocker is not None:
-                label += f"　被 {blocker.npc_id.rsplit('-', 1)[-1]} 擋 {walker.blocked_s:.1f} 秒"
+                label += f"　被 {who(blocker)} 擋 {walker.blocked_s:.1f} 秒"
                 place = tuple(blocker.position)
             people.append(Person(
                 npc, number, label, tuple(npc.position), tuple(tuple(p) for p in walker.detour),
@@ -131,7 +155,7 @@ class DebugTools3D:
         if player is not None:
             x, y = player.rect.center
             lines.append(f"玩家 ({x}, {y})　朝向 {player.yaw_deg:.0f}°　俯仰 {player.pitch_deg:.0f}°")
-        return [*lines, *drawing, *KEY_LINES]
+        return [*lines, *class_lines(manager), *drawing, *KEY_LINES]
 
 
 class Texts:

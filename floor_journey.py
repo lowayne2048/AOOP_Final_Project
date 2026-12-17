@@ -19,6 +19,11 @@ there, of the NPC's gender and personality, seen or not; it takes them a
 moment to get up (GET_UP_S), and the chair is empty until they are back.
 Back at its seat everyone sits down: the trip ends there.
 
+M5-2a (class_roster): everyone who walks is a pupil of a class, the walking
+NPC's ``looks_like``: one of its kind still at their desk sets off (none left
+on the floor: nobody does), and goes once. Those in a restroom at the bell
+were out of their rooms then, and are taken from those.
+
 M5-1: someone who comes in to find two or more in every line may walk on to
 a restroom of their gender a floor up or down (once; floor_stairs). The trip
 is that restroom's while it is there, and comes back to this one, which holds
@@ -33,6 +38,7 @@ from random import Random
 
 import pygame
 
+from class_roster import Whereabouts
 from classmates import GET_UP_S
 from classroom_ways import LANE_SPREAD, FloorGround, FloorWays, Gate, Seat, seat_order
 from floor_plan import STAIR_WIDTH, FloorRestroom
@@ -150,8 +156,13 @@ class FloorJourney(Outside):
     def set_off(self, trip: NPCTrip) -> bool:
         """Up from a seat the player does not see, of its class or else of
         another; with none, it stays seated for now. A classmate of the
-        player's may be seen."""
-        for seat in self._seats_to_try(trip, leaving=True):
+        player's may be seen. M5-2a: nobody of its kind left at their desk
+        on this floor, nobody goes (the trip is dropped)."""
+        seats = list(self._seats_to_try(trip, Whereabouts.AT_DESK))
+        if not seats:
+            self._host.release(trip)
+            return False
+        for seat in seats:
             mate = self._floor.seated.get(seat)
             if mate is None and self._floor.sees(seat.spot):
                 continue
@@ -160,11 +171,9 @@ class FloorJourney(Outside):
                 continue
             trip.npc.face((0, -1))
             trip.waypoints = route
-            trip.class_number = seat.class_number
-            self._sit(trip, seat)
+            self._claim(trip, seat)
             if mate is not None:
                 del self._floor.seated[seat]
-                trip.npc.looks_like = mate
                 self._rising[trip] = 0.0
             return True
         return False
@@ -173,26 +182,44 @@ class FloorJourney(Outside):
         """Who is getting up, from where, for how long already."""
         return {trip.npc: (self._seats[trip], since) for trip, since in self._rising.items()}
 
-    def _seats_to_try(self, trip: NPCTrip, leaving: bool = False) -> Iterator[Seat]:
-        """One free seat of its class, one of every other; then the rest.
-        ``leaving``: in the player's class, those someone like it sits in."""
+    def _seats_to_try(self, trip: NPCTrip, where: Whereabouts, home_too: bool = True) -> Iterator[Seat]:
+        """The seats of the pupils of its kind ``where``: one of its class,
+        one of every other; then the rest. ``home_too``: the player's class
+        as well."""
         order = self._own_random(trip)
         others = [number for number in self._floor.classrooms if number != trip.class_number]
         order.shuffle(others)
         rest = []
         for number in (trip.class_number, *others):
-            if leaving and number == self._floor.home:
-                seats = [
-                    seat
-                    for seat, mate in self._floor.seated.items()
-                    if seat.class_number == number and type(mate) is type(trip.npc)
-                ]
-            else:
-                seats = self._floor.free_seats(number)
+            if not home_too and number == self._floor.home:
+                continue
+            seats = self._floor.rosters[number].seats(where, type(trip.npc))
             order.shuffle(seats)
             yield from seats[:1]
             rest += seats[1:]
         yield from rest
+
+    def _someone_for(self, trip: NPCTrip) -> Seat:
+        """Whose seat ``trip``, here since the bell, goes back to: one of its
+        kind out of their room then; else one at their desk where the player
+        would not miss them."""
+        for where, home_too in ((Whereabouts.OUT, True), (Whereabouts.AT_DESK, False)):
+            seat = next(self._seats_to_try(trip, where, home_too), None)
+            if seat is not None:
+                return seat
+        raise RuntimeError(f"nobody of {type(trip.npc).__name__} left on floor {self._floor_number}")
+
+    def here_at_the_bell(self, trip: NPCTrip) -> None:
+        """``trip`` was in the restroom when the bell rang: it is one of
+        those out of their room then from the start."""
+        if trip not in self._seats:
+            self._claim(trip, self._someone_for(trip))
+
+    def _claim(self, trip: NPCTrip, seat: Seat) -> None:
+        """``trip`` walks as the pupil of ``seat`` from now on."""
+        trip.npc.looks_like = self._floor.rosters[seat.class_number].go(seat)
+        trip.class_number = seat.class_number
+        self._sit(trip, seat)
 
     def _sit(self, trip: NPCTrip, seat: Seat) -> None:
         self._seats[trip] = seat
@@ -297,7 +324,7 @@ class FloorJourney(Outside):
         there = self.other_floors[floor]
         line = self._lanes[trip]
         if trip not in self._seats:
-            self._sit(trip, next(self._seats_to_try(trip)))
+            self._claim(trip, self._someone_for(trip))
         here = self._restroom.outside_out
         way, middle, out = self._stair_route(here, self._floor_number, floor, line)
         rest = self._floor.along_the_hallway(out, there._restroom.outside_in, line)
@@ -355,7 +382,7 @@ class FloorJourney(Outside):
         trip.npc.location = self._host.hallway
         if trip not in self._seats:
             # (Here since the bell: never seen coming from anywhere.)
-            self._sit(trip, next(self._seats_to_try(trip)))
+            self._claim(trip, self._someone_for(trip))
         outside = self._restroom.outside_out
         route = self._route_home(trip, outside, self._standing(trip))
         if route is None:

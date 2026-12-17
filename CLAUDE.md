@@ -17,7 +17,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 
 ## 工作流程（必須遵守）
 
-1. 每個階段：先提出具體計畫 → 使用者確認 → 實作 → 跑必要的測試 → 回報。每個階段只跑必要的測試：改到的模組與直接相關的測試檔；行為不該改變的程式改動（重構等）加跑兩條 `replay`（遊戲迴圈版，兩條共約 5 秒；改到 `frontend3d` 的輸入或每幀流程時再加 `--panda --offscreen`）；行為改動的 digest 本來就會變，不必跑來比對，若改變則提交時更新「指令」記錄的 digest；沒有必要（例如只改文件）就不跑。完整 pytest 在一個大系列或大段落（例如 RF-3b、M1c 全部）結束時跑一次（2026-12-17 使用者同意，取代原本每階段跑完整 pytest 的規定）。
+1. 每個階段：先提出具體計畫 → 使用者確認 → 實作 → 跑必要的測試 → 回報。每個階段只跑必要的測試：改到的模組與直接相關的測試檔；行為不該改變的程式改動（重構等）加跑兩條 `replay`（遊戲迴圈版，兩條共約 5 秒；改到 `frontend3d` 的輸入或每幀流程時再加 `--panda --offscreen`）；行為改動的 digest 本來就會變，不必跑來比對，若改變則提交時更新「指令」記錄的 digest；沒有必要（例如只改文件）就不跑。完整 pytest 在一個大系列或大段落（例如 RF-3b、M1c、M5-2 全部）結束時跑一次（2026-12-17 使用者同意，取代原本每階段跑完整 pytest 的規定）；即使改動動到核心（例如 NPC 出發、行程），階段中也只跑相關的測試檔，不自行加跑完整 pytest，除非使用者要求（2026-12-17 使用者再次確認）。
 2. 回報內容：改動檔案、測試結果、手動驗證步驟、`git status`、未解決問題。
 3. 使用者手動測試，回覆沒問題後，由 Claude 選擇性 `git add`（只加該階段的檔案，不用 `git add .`）、commit、push origin main，不必再問。
 4. 使用者確認前不 commit、不 push。先看 `git status`／`git log`，使用者可能已自行提交。
@@ -39,7 +39,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 - 環境：只有一個 `.venv`（`.venv/bin/pip install -r requirements.txt`，含 Panda3D）。上面的測試指令也包含 3D 版（`frontend3d/tests`）
 - Windows 測試副本：`tools/sync_windows.sh` 把 WSL 的版本單向覆蓋到 `C:\AOOP3D\code`；程式只在 WSL 改，不在副本改。執行（PowerShell）：`cd C:\AOOP3D\code; ..\.venv\Scripts\python.exe main.py --map`
 - 執行：`.venv/bin/python main.py`（開始畫面選男女，進大地圖；RF-2a 起只有 Panda3D 版，俯視版在 tag `before-rf2`）；開發工具 `--debug`、`--seed N`、`--speed 1|2|4|8`、`--map [male|female]`（跳過開始畫面）、`--no-mouse-look`、`--mouse-speed X`。`--debug` 或 `--speed` 才有除錯工具（1 除錯顯示、2 暫停、3 逐幀、4／5 速度、6 凍結便意、7 陰影、8 逐像素光照、9 截圖）
-- 3D 逐幀比對：`frontend3d/replay`，兩條路線 `restroom`（2F 男廁）、`stairs`；改動不該影響遊戲時 digest 要不變：`7e36b170`、`db518bf1`。量每幀時間用 `game3d --report`
+- 3D 逐幀比對：`frontend3d/replay`，兩條路線 `restroom`（2F 男廁）、`stairs`；改動不該影響遊戲時 digest 要不變：`85f32028`、`bdd2898a`（M5-2a 起）。量每幀時間用 `game3d --report`
 
 ## 模組一覽
 
@@ -54,7 +54,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 | `game_map.py`、`render_geometry.py`、`fp_camera.py` | 碰撞、牆段與射線、第一人稱鏡頭 |
 | `restroom_layout.py` | NPC 在廁所走與排的幾何（`QueueLine`、`Lane`、`TailJoinLayout`） |
 | `player.py`、`body_shape.py`、`collision.py` | 玩家移動；身體方向；每幀的碰撞快照 `Bodies` |
-| `npc.py`、`gender.py`、`behavior.py`、`classmates.py` | NPC 類別階層、隔間內行為、坐著的同學 |
+| `npc.py`、`gender.py`、`behavior.py`、`classmates.py`、`class_roster.py` | NPC 類別階層、隔間內行為、坐著的同學、每班名冊與學生編號（`2-1-66`） |
 | `npc_walker.py`、`routing_walker.py`、`floor_walker.py`、`walk_grid.py`、`queue_space.py` | NPC 移動、A* 繞路 |
 | `npc_trip.py` | 行程狀態機（`TripPhase`、`TRANSITIONS`） |
 | `restroom_traffic.py`、`floor_journey.py`、`floor_stairs.py` | 廁所交通：一間廁所（V5）、大地圖上廁所外的走法（`FloorJourney`）、換層 |

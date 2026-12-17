@@ -9,7 +9,8 @@ and the other side up from them, and a doorway is walked one way at a time
 (``gates``: the route points in and about it, and which way they go).
 
 ``FloorWays`` is a floor: every classroom, the hallway's two lanes (people
-keep to their right), who sits where, and the routes from a seat to a
+keep to their right), who sits where (M5-2a: and who is in each class,
+``rosters``), and the routes from a seat to a
 restroom and back, the shortest one nobody stands in. The ways are plain map
 coordinates worked out from the FloorPlan. ``FloorGround`` is what is in the
 way there.
@@ -22,6 +23,7 @@ import math
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from random import Random
+from typing import TYPE_CHECKING
 
 import pygame
 
@@ -37,6 +39,9 @@ from floor_plan import (
 from map_data import Point, RectData
 from npc import NPC
 from walk_grid import _line_meets
+
+if TYPE_CHECKING:
+    from class_roster import ClassRoster
 
 # The widest body (layout_prototypes.LAYOUT_BODIES: a man's): across the
 # shoulders, front to back, with a px to spare.
@@ -382,6 +387,8 @@ class FloorWays:
         # and everyone sitting at their desk.
         self.home: int | None = None
         self.seated: dict[Seat, NPC] = {}
+        # M5-2a (class_roster): every class's pupils and where each is.
+        self.rosters: dict[int, ClassRoster] = {}
 
     def room_at(self, point: Point) -> ClassroomWays | None:
         return next((room for room in self.classrooms.values() if room.is_in(point)), None)
@@ -396,6 +403,9 @@ class FloorWays:
     def sit_down(self, seat: Seat, npc: NPC) -> None:
         """``npc`` is back at its ``seat``."""
         self.seated[seat] = npc if npc.looks_like is None else npc.looks_like
+        roster = self.rosters.get(seat.class_number)
+        if roster is not None:
+            roster.back(seat)
         if seat.class_number == self.home:
             self.taken.discard(seat)
 

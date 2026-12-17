@@ -20,7 +20,7 @@ from random import Random
 
 import pygame
 
-from classmates import classmates
+from class_roster import Whereabouts, class_rosters
 from classroom_ways import FloorGround, FloorWays
 from collision import Bodies
 from floor_journey import DoorTurns, FloorJourney
@@ -84,8 +84,11 @@ class School:
         """M4-1: the NPCs of every restroom of the big map, each floor one
         place (the home floor first). ``rng`` is the game's: each restroom
         draws its own seed from it, in that order. ``home_class``: the
-        player's class, where their classmates sit."""
+        player's class, where their classmates sit. M5-2a: every class has
+        its pupils (``FloorWays.rosters``), from random numbers of the
+        game's own (theirs drawn as before)."""
         self.floor_ways = {}
+        own = _own_random(rng)
         for floor in (HOME_FLOOR, *(floor for floor in FLOORS if floor != HOME_FLOOR)):
             plan = plans[floor]
             stalls = maps[floor].stall_manager
@@ -95,9 +98,11 @@ class School:
             self._spaces[hallway_id(floor)] = plan.location_id
             ways = FloorWays(plan, partial(self._sees, floor))
             self.floor_ways[floor] = ways
+            ways.rosters = class_rosters(ways.classrooms, floor, Random(f"class {own.random()}"), LAYOUT_BODIES)
             if floor == HOME_FLOOR and home_class is not None:
                 ways.home = home_class
-                ways.seated = classmates(ways.classrooms[ways.home].seats, floor, _own_random(rng))
+                roster = ways.rosters[home_class]
+                ways.seated = {seat: roster.members[seat] for seat in roster.seats(Whereabouts.AT_DESK)}
             turns = DoorTurns(ways.gates)
             self._grounds[hallway_id(floor)] = ways.ground
             rooms = {room.room_id: room for room in plan.npc_restrooms}
@@ -106,6 +111,7 @@ class School:
                 part = stalls.only(room.room_id, room.map.gender)
                 layout = room.map.npc_layout
                 assert layout is not None
+                journey = FloorJourney(room, ways=ways, turns=turns)
                 traffic = RestroomTraffic(
                     part,
                     Random(rng.randrange(2**32)),
@@ -113,9 +119,11 @@ class School:
                     layout=layout,
                     bodies=LAYOUT_BODIES,
                     speed_scale=LAYOUT_SPEED_SCALE,
-                    outside=FloorJourney(room, ways=ways, turns=turns),
+                    outside=journey,
                 )
                 traffic.populate_initial()
+                for trip in traffic.trips:  # M5-2a: someone of a class
+                    journey.here_at_the_bell(trip)
                 self.traffic[room.room_id] = traffic
                 self._restroom_game_maps[room.room_id] = GameMap(room.map, part)
                 self._spaces[room.room_id] = plan.location_id

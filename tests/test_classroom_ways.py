@@ -288,7 +288,8 @@ def test_back_at_a_seat_of_another_class_it_sits_until_nobody_looks() -> None:
         manager.update(FRAME, _NoKeys())
     assert math.dist(last, seat.spot) < 4
     assert trip not in traffic.trips and trip.npc.location is None  # in nobody's way
-    assert floor.seated[seat] is trip.npc and seat in floor.taken and seat not in floor.free_seats(seat.class_number)
+    # (M5-2a: the pupil it walks as.)
+    assert floor.seated[seat] is trip.npc.looks_like and seat in floor.taken and seat not in floor.free_seats(seat.class_number)
     floor.sees = lambda point: False
     manager.update(FRAME, _NoKeys())
     assert seat not in floor.seated and seat not in floor.taken
