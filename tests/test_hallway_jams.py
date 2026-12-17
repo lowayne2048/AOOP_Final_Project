@@ -1,5 +1,6 @@
 """M5-2c-1.1: two jams in the hallway, found comparing M5-2c-1 with the version
-before it (seeds 13 and 14)."""
+before it (seeds 13 and 14); M5-2c-3: one at the foot of the stairs (seed 3,
+found comparing M5-2c-2)."""
 
 import os
 from collections import defaultdict
@@ -49,3 +50,12 @@ def test_two_each_in_the_others_way_do_not_wait_for_each_other_as_in_a_line(monk
     monkeypatch.setattr(restroom_choice, "SETTINGS", ChoiceSettings(max_moves=1))
     stuck, passes, _ = _stuck_and_passes(14, 140)
     assert stuck == 0 and 0 < passes <= 2
+
+
+def test_one_stepped_aside_at_the_foot_of_the_stairs_gets_back_onto_its_way() -> None:
+    """M5-2c-3, seed 3: at 148 s one off to 3F's restroom (set off for it)
+    gives way at the foot of 2F's left stairs, and walks on from 27 px off
+    the line of the flight up, into the wall between the flights; on the
+    stairs nobody reroutes, so it walked into it to the end of the break."""
+    stuck, _, walls = _stuck_and_passes(3, 160)
+    assert stuck == 0 and walls < 300

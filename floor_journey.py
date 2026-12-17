@@ -43,6 +43,10 @@ remembers seeing at the others (``memory``, shared by the whole school);
 one's own floor's is one of them. Moving on from a restroom one came to from
 another floor, one's seat stays with one's own; back at one's own floor's,
 one is its traffic's as before. ``max_moves`` moves at most.
+
+M5-2c-3: on the stairs nobody reroutes (there is one way up and down); one
+who stepped aside off the line of the stairs and walks into a wall steps
+back onto the stretch it is walking first (``_stair_ways``).
 """
 
 from __future__ import annotations
@@ -75,6 +79,9 @@ from stall import Availability
 GATE_REACH = {"out": 40, "in": 60}
 # M5-2c-1.1: this near the exit just walked out of, still in its doorway.
 DOORWAY_REACH = 60
+# M5-2c-3: this far off the stretch of its way to the stairs it is walking,
+# one who walks into a wall steps back onto it.
+BACK_ON_THE_WAY_PX = 4
 # Held up this near its seat (someone stands there): near enough.
 SEAT_REACH = NPC.SIZE
 
@@ -143,6 +150,8 @@ class FloorJourney(Outside):
         # M5-2c-1.1: the exit of the restroom each has just walked out of,
         # while still in its doorway.
         self._exits: dict[NPCTrip, Point] = {}
+        # M5-2c-3: the whole way of each on its way up or down the stairs.
+        self._stair_ways: dict[NPCTrip, list[Point]] = {}
         self._judged: set[NPCTrip] = set()
         # M5-2c-1 (the debug view): what those who found this restroom full
         # did, and how many of each.
@@ -337,6 +346,7 @@ class FloorJourney(Outside):
         there._lanes[trip] = line
         there._climbing[trip] = landings
         trip.waypoints = [*way[1:], *rest[1:], there._host.ways.entry]
+        there._stair_ways[trip] = [here, *trip.waypoints]
         self.sent_straight += 1
         there.came_in += 1
 
@@ -475,6 +485,7 @@ class FloorJourney(Outside):
                 self._off_the_landing.add(trip)
             else:
                 del self._climbing[trip]
+                self._stair_ways.pop(trip, None)
 
     def _go_to_another_floor(self, trip: NPCTrip) -> None:
         floor = self._moving_to.pop(trip)
@@ -498,6 +509,7 @@ class FloorJourney(Outside):
             there._lanes[trip] = line
         there._climbing[trip] = landings
         trip.waypoints = [*self._back_to_the_exit(trip), here, *way, *rest[1:], there._host.ways.entry]
+        there._stair_ways[trip] = [self._host.ways.exit, *trip.waypoints]
         there._exits[trip] = self._host.ways.exit
         self.memory.moved(self._code(trip))
         self.sent_on += 1
@@ -516,12 +528,14 @@ class FloorJourney(Outside):
         self._hand_over(trip, home)
         home._climbing[trip] = landings
         trip.waypoints = [*self._back_to_the_exit(trip), here, *way, *rest]
+        home._stair_ways[trip] = [self._host.ways.exit, *trip.waypoints]
         home._exits[trip] = self._host.ways.exit
 
     def _forget(self, trip: NPCTrip) -> None:
         """``trip``, here from another floor, goes on: nothing of it here."""
         del self._lanes[trip]
         self._exits.pop(trip, None)
+        self._stair_ways.pop(trip, None)
         self._judged.discard(trip)
         self.full_choices.pop(trip, None)
         self.full_memory.pop(trip, None)
@@ -605,6 +619,7 @@ class FloorJourney(Outside):
             self.full_choices.pop(trip, None)
             self.full_memory.pop(trip, None)
             self._exits.pop(trip, None)
+            self._stair_ways.pop(trip, None)
 
     def _at_seat(self, trip: NPCTrip) -> bool:
         """Held up right at its seat, someone standing there."""
@@ -644,7 +659,9 @@ class FloorJourney(Outside):
             # door frame's way: back onto the exit first.)
             return [exit_point, *trip.waypoints] if trip.waypoints[:1] != [exit_point] else None
         if trip in self._climbing:
-            return None  # (there is one way up and down)
+            # (There is one way up and down; M5-2c-3: off it, into a wall,
+            # back onto it.)
+            return self._back_on_the_way(trip) if blocker is None else None
         here = (trip.npc.position.x, trip.npc.position.y)
         standing = self._standing(trip, blocker)
         if trip.phase is TripPhase.TO_RESTROOM:
@@ -652,6 +669,29 @@ class FloorJourney(Outside):
         if trip.phase is TripPhase.TO_CLASSROOM:
             return self._route_home(trip, here, standing)
         return None
+
+
+    def _back_on_the_way(self, trip: NPCTrip) -> list[Point] | None:
+        """M5-2c-3: from where ``trip`` stands, having stepped aside off the
+        stretch of its way to the stairs it is walking, back onto that
+        stretch first (the nearest point of it), then on."""
+        way = self._stair_ways.get(trip)
+        if not way:
+            return None
+        for skip in (0, 1):  # (it may be on its way back onto it already)
+            ahead = trip.waypoints[skip:]
+            if ahead and len(ahead) < len(way) and way[-len(ahead):] == ahead:
+                break
+        else:
+            return None
+        start, end = pygame.Vector2(way[-len(ahead) - 1]), pygame.Vector2(ahead[0])
+        here = pygame.Vector2(trip.npc.position)
+        along = end - start
+        share = 0.0 if along.length_squared() == 0 else max(0.0, min(1.0, (here - start).dot(along) / along.length_squared()))
+        back = start + along * share
+        if here.distance_to(back) <= BACK_ON_THE_WAY_PX:
+            return None
+        return [(back.x, back.y), *ahead]
 
 
 def floor_of_hallway(location: str | None) -> int:
