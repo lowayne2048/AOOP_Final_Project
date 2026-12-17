@@ -1283,6 +1283,22 @@ Commit：5d002bf
 - 新舊對照（種子 1～16，全校 180 秒）：2F 出發就去 1F 男廁、女廁 0 → 25、27，去 3F 71、68 → 34、34；卡超過 5 秒都是 0；重疊幀數 80 → 228，增加的幾乎都是種子 9 的一對同車道重疊（既有問題，見 `NOTES.md`）。
 - 新測試：`test_restroom_choice` 的一樣近時上下樓、`down_above` 0 與 1；`test_debug3d::test_the_panel_counts_who_went_to_another_floor_and_who_came`。修改的測試：`test_restroom_choice` 的 `NEAREST` 改成 `Nearest()`，直接去別層的測試多檢查上下樓都有與面板計數。
 
+### M5-2c-1 看到很滿時的選擇、隔兩層換層
+
+Commit：3aabdbb
+
+- 使用者決定：插隊是隨機事件，層級高於看到很滿時的選擇，機率與排隊時的插隊相同（一般 5%、不良 50%、孤僻 0）；看到很滿（每條隊伍都已有 2 人以上）時依序：插隊 → 便意不急（`Motives.urgency` ≤ `urgent_above` 0.3）回教室 → 比較「在這裡等」（最短隊伍人數 × 平均使用時間 `mean_use_s`，30 秒，由 `NormalUseBehavior.DURATION_RANGE_S` 算）與「走去別層再等」（走過去的時間 + 估計等待；沒有記憶時當作沒人排隊但隔間有人，即 `mean_use_s / 2`）。
+- 從 1F、3F 看，另兩層要都有人去（使用者）：別層依時間排序，`Motives.faster_floor` 大於 `faster_floor_above`（0.3）去較快的那層，否則去另一層；那層比在這裡等快，且 `Motives.risk` 大於 `risk_above`（0.5）才去，否則排隊。新的動機值接在 `nearest`、`down` 之後抽，原本的值不變。
+- `restroom_choice.py` 新增 `WhenFull` 與 `CutIn`、`GoBackToClass`、`WaitInLine`、`TryAnotherFloor(floor)`；`Outside.when_full(trip)` 取代 `goes_elsewhere`；`RestroomTraffic` 仍照原順序抽插隊亂數，再以選擇覆蓋。取代 M5-1 的「每隊 2 人以上就按個性機率換層」（`LONG_LINE`、`CHANCE_BY_MANNER` 移除）。
+- 換層可以隔兩層（1F ↔ 3F），連爬兩段樓梯。
+- 除錯：標籤 `看到很滿：改去 3F` 等；面板每層一行 `看到很滿：插隊 a、回教室 b、改去別層 c、排隊 d`。
+- **M5-2c-1.1 兩個卡住的修正**（同一個 commit，使用者推測的入口太窄、沒有側身、原路返回都不是主因）：
+  - 種子 13：在 1F 男廁出口交給 3F 的人讓路退到出口旁，直接往外走會撞門框，換層途中又不改道，一直卡在門口。改成記住剛走出的出口（`_exits`），人還在門口 60 px 內（`DOORWAY_REACH`）撞牆或被擋時先走回出口點再接原路線，走到走廊就清掉。
+  - 種子 14：走廊上「擋路的人要去同一個點就算排隊、不穿過」只比座標，2F 男廁與 1F 女廁入口同座標，兩人互把對方當成前面排隊的人。改成擋路的人自己也被我擋住時不算排隊（`NPCWalker._held_up_by`）。
+- 兩條 replay digest 不變（`4819d605`、`c779cf1a`）。
+- 新舊對照（種子 1～16，全校 180 秒，對 M5-2b.1）：穿過 10 → 12；卡超過 5 秒都是 0；重疊幀數 228 → 222；回到座位 1076 → 1199；到了才換層 284 → 171，回教室 81 → 184；看到很滿：插隊 61、回教室 180、改去別層 173、排隊 235；1F 很滿改去 3F／2F 0／152 → 69／29。
+- 新測試：`tests/test_full_restroom.py`（12 個）、`tests/test_hallway_jams.py`（種子 13、14）、`test_debug3d::test_who_found_a_restroom_full_says_what_they_did_and_the_panel_counts_it`。修改的測試：`test_floor_stairs` 的換層測試改用 `ChoiceSettings` 並對種子 7、11 檢查上下兩層都有人去，`test_nobody_moves_on...` 與 `test_restroom_choice` 的閾值測試改用 `full_line=99`；`test_door_push::test_game_tells_the_player_when_an_npc_pushes_their_door` 改成只去自己樓層（M5-2b 起就失敗：出發的人去了別層最近的廁所，當時沒跑這個檔案）。
+
 ### NPC 外觀的決定
 
 - **NPC 外觀（2026-12-13 使用者確認計畫、樣板與比例）**：女生水手服、男生白短袖襯衫配黑長褲，日本高中生；參考圖（`NPC參考資料/`，同一部動畫，只留本機）只取制服與畫風，臉與髮型自己設計。參數隨機但有比例（`looks3d.py` 開頭的表）。領巾與髮圈用年級色（1F 紅、2F 藍、3F 綠）；鞋子一律黑色（使用者），所以男生看不出年級。角色是高中生，胸部大小不做成變化項目，裙子底下封閉。分兩步：**NPC-1** 外觀 → **NPC-2** 動作（都完成，使用者確認）。使用者看過第一版後要求照參考圖加多髮型與髮色：女生 15 種、男生 10 種髮型，6 種瀏海，14 種髮色（另有布丁頭、漸層、挑染），是自由搭配的零件，不照搬單一角色。M4 把 NPC 放進大地圖時要再量效能：每人 12～13 個節點，多人入鏡時繪圖約是方塊人版的兩倍以上。
