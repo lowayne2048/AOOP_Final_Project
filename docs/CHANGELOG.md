@@ -1273,6 +1273,16 @@ Commit：7068fe1
 - 使用者手動測試後指出：2F 的人一律去 3F（上樓路線比下樓短約 2.5 m），希望上下樓都有人去（M5-2b.1）。
 - 新測試 `tests/test_restroom_choice.py`、`test_debug3d::test_who_is_on_the_way_to_another_floor_says_to_which`；修改的測試：`test_floor_stairs::test_nobody_moves_on_unless_every_line_is_long` 多設閾值 1（沒人去最近的廁所）。
 
+### M5-2b.1 上下樓都有人去、除錯面板的換層人數
+
+Commit：5d002bf
+
+- 使用者要求 2F 的人上下樓都有人去（M5-2b 時 2F 一律去 3F：上樓路線比下樓短約 2.5 m）。`Nearest(goes_down, as_near)`：距最近的那間 5 m（`as_near_px` 250 px）以內都算一樣近；自己樓層在其中就選自己樓層，否則上下兩層一樣近時，新的動機值 `Motives.down` 大於 `down_above`（0.5）下樓，否則上樓。`down` 接在 `nearest` 之後抽，原本的值不變。
+- 除錯面板加一行本層換層人數：`2F 去別層 N（出發就去 a、到了才換 b）／從別層來 c`（`FloorJourney.sent_straight`、`sent_on`、`came_in`）。使用者手動測試時人數少、發生在走廊兩端，用眼睛看不到。
+- 兩條 replay digest 不變（`4819d605`、`c779cf1a`）。
+- 新舊對照（種子 1～16，全校 180 秒）：2F 出發就去 1F 男廁、女廁 0 → 25、27，去 3F 71、68 → 34、34；卡超過 5 秒都是 0；重疊幀數 80 → 228，增加的幾乎都是種子 9 的一對同車道重疊（既有問題，見 `NOTES.md`）。
+- 新測試：`test_restroom_choice` 的一樣近時上下樓、`down_above` 0 與 1；`test_debug3d::test_the_panel_counts_who_went_to_another_floor_and_who_came`。修改的測試：`test_restroom_choice` 的 `NEAREST` 改成 `Nearest()`，直接去別層的測試多檢查上下樓都有與面板計數。
+
 ### NPC 外觀的決定
 
 - **NPC 外觀（2026-12-13 使用者確認計畫、樣板與比例）**：女生水手服、男生白短袖襯衫配黑長褲，日本高中生；參考圖（`NPC參考資料/`，同一部動畫，只留本機）只取制服與畫風，臉與髮型自己設計。參數隨機但有比例（`looks3d.py` 開頭的表）。領巾與髮圈用年級色（1F 紅、2F 藍、3F 綠）；鞋子一律黑色（使用者），所以男生看不出年級。角色是高中生，胸部大小不做成變化項目，裙子底下封閉。分兩步：**NPC-1** 外觀 → **NPC-2** 動作（都完成，使用者確認）。使用者看過第一版後要求照參考圖加多髮型與髮色：女生 15 種、男生 10 種髮型，6 種瀏海，14 種髮色（另有布丁頭、漸層、挑染），是自由搭配的零件，不照搬單一角色。M4 把 NPC 放進大地圖時要再量效能：每人 12～13 個節點，多人入鏡時繪圖約是方塊人版的兩倍以上。
