@@ -1261,6 +1261,18 @@ Commit：7cf3d97
 - 新測試 `tests/test_class_roster.py`、`test_debug3d::test_the_panel_counts_each_class_of_the_floor_in_and_out`；修改的測試：`test_classroom_ways`（坐下的是 `looks_like`）、`test_desks3d`（坐著的人包含正在路上的人；先從名冊取人再坐下）、`test_debug3d`（標籤是學生編號）。
 - 完整 pytest：1132 passed、2 xfailed、1 failed（`test_desks3d` 的測試順序相依，前一版同樣失敗，見 `NOTES.md`）。
 
+### M5-2b 出發時選廁所
+
+Commit：7068fe1
+
+- 新檔 `restroom_choice.py`（企劃書的 Strategy Pattern）：不綁個性，每人用自己的種子（學生編號、行程編號、速度）抽動機值（0～1 均勻分布，浮點數比整數快）；大於閾值 `SETTINGS.nearest_above`（0.5）就去最近的同性廁所（`NEAREST`，可能在上下一層），否則去自己樓層的（`OWN_FLOOR`）。
+- 距離是走廊加實際樓梯路線長。去別層的人從座位走到樓梯口，一出教室門就交給那層的交通（同 M5-1），用完回座位。
+- 除錯標籤加上目的地樓層（`→ 3F`）。
+- 新的 replay digest：`restroom` 4819d605、`stairs` c779cf1a。
+- 新舊對照（種子 1～16，全校 180 秒）：一出發就去別層 424 人；到了才換層 351 → 293；回到座位 1055 → 1092；卡超過 5 秒都是 0；重疊幀數 233 → 80。
+- 使用者手動測試後指出：2F 的人一律去 3F（上樓路線比下樓短約 2.5 m），希望上下樓都有人去（M5-2b.1）。
+- 新測試 `tests/test_restroom_choice.py`、`test_debug3d::test_who_is_on_the_way_to_another_floor_says_to_which`；修改的測試：`test_floor_stairs::test_nobody_moves_on_unless_every_line_is_long` 多設閾值 1（沒人去最近的廁所）。
+
 ### NPC 外觀的決定
 
 - **NPC 外觀（2026-12-13 使用者確認計畫、樣板與比例）**：女生水手服、男生白短袖襯衫配黑長褲，日本高中生；參考圖（`NPC參考資料/`，同一部動畫，只留本機）只取制服與畫風，臉與髮型自己設計。參數隨機但有比例（`looks3d.py` 開頭的表）。領巾與髮圈用年級色（1F 紅、2F 藍、3F 綠）；鞋子一律黑色（使用者），所以男生看不出年級。角色是高中生，胸部大小不做成變化項目，裙子底下封閉。分兩步：**NPC-1** 外觀 → **NPC-2** 動作（都完成，使用者確認）。使用者看過第一版後要求照參考圖加多髮型與髮色：女生 15 種、男生 10 種髮型，6 種瀏海，14 種髮色（另有布丁頭、漸層、挑染），是自由搭配的零件，不照搬單一角色。M4 把 NPC 放進大地圖時要再量效能：每人 12～13 個節點，多人入鏡時繪圖約是方塊人版的兩倍以上。
