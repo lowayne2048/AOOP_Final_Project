@@ -212,6 +212,24 @@ def test_who_is_on_the_way_to_another_floor_says_to_which(monkeypatch) -> None:
     assert found
 
 
+def test_the_panel_counts_who_went_to_another_floor_and_who_came(monkeypatch) -> None:
+    """M5-2b.1: of the player's floor (both restrooms)."""
+    monkeypatch.setattr(restroom_choice, "SETTINGS", ChoiceSettings(nearest_above=0.0))
+    frontend, tools = _frontend(), DebugTools3D(seed=replay.SEED, speed=8)
+    manager = frontend.manager
+    journeys = [traffic.outside for room_id, traffic in manager.school.traffic.items() if floor_of(room_id) == manager.floor]
+    for _ in range(2000):
+        if sum(journey.sent_straight for journey in journeys) and sum(journey.came_in for journey in journeys):
+            break
+        _draw(frontend, tools, 1)
+    straight = sum(journey.sent_straight for journey in journeys)
+    on = sum(journey.sent_on for journey in journeys)
+    came = sum(journey.came_in for journey in journeys)
+    assert straight and came
+    line = f"{manager.floor}F 去別層 {straight + on}（出發就去 {straight}、到了才換 {on}）／從別層來 {came}"
+    assert line in tools.panel_lines(manager, [])
+
+
 def test_the_panel_counts_each_class_of_the_floor_in_and_out() -> None:
     frontend, tools = _crowded()
     manager = frontend.manager

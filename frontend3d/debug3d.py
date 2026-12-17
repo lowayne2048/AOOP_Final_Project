@@ -9,7 +9,8 @@ Keys (number row, only with the tools on; 1 to 6 as in debug_tools.py):
 The time is debug_tools.DebugClock's: fixed 1/60 s frames, several of them
 per drawn frame when fast. ``people_of`` and ``panel_lines`` read the game;
 DebugView draws them: a panel bottom left (M5-2a: with how many of each class
-of the player's floor are where), over each NPC in sight its number (M5-2a:
+of the player's floor are where; M5-2b.1: and how many went to another floor's
+restroom or came from one), over each NPC in sight its number (M5-2a:
 the pupil's, ``2-1-66``: class 2-1, row 6 from the blackboard, seat 6 from
 the windows) and what it is doing (M5-2b: and the floor it is going to, if
 not this one), and on the small map (larger then) every NPC here, its
@@ -89,6 +90,23 @@ def class_lines(manager) -> list[str]:
     return [f"{manager.floor}F 在教室／在外（出去、回來）", "　".join(cells[:3]), "　".join(cells[3:])]
 
 
+def floor_moves_line(manager) -> list[str]:
+    """M5-2b.1: how many of the player's floor went to another floor's
+    restroom this break (setting off, or on finding this one full, M5-1),
+    and how many came from another floor to this one's."""
+    journeys = [
+        traffic.outside
+        for room_id, traffic in manager.school.traffic.items()
+        if floor_of(room_id) == manager.floor and hasattr(traffic.outside, "sent_straight")
+    ]
+    if not journeys:
+        return []
+    straight = sum(journey.sent_straight for journey in journeys)
+    on = sum(journey.sent_on for journey in journeys)
+    came = sum(journey.came_in for journey in journeys)
+    return [f"{manager.floor}F 去別層 {straight + on}（出發就去 {straight}、到了才換 {on}）／從別層來 {came}"]
+
+
 def people_of(manager) -> list[Person]:
     """Every NPC where the player is, in sight or not."""
     location, player = manager.player_location(), manager.player
@@ -160,7 +178,7 @@ class DebugTools3D:
         if player is not None:
             x, y = player.rect.center
             lines.append(f"玩家 ({x}, {y})　朝向 {player.yaw_deg:.0f}°　俯仰 {player.pitch_deg:.0f}°")
-        return [*lines, *class_lines(manager), *drawing, *KEY_LINES]
+        return [*lines, *class_lines(manager), *floor_moves_line(manager), *drawing, *KEY_LINES]
 
 
 class Texts:

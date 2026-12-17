@@ -130,6 +130,12 @@ class FloorJourney(Outside):
         self._stepped: set[NPCTrip] = set()  # handed over, and moved this frame already
         # M5-2b: who set off for another floor's, still in their classroom.
         self._heading: dict[NPCTrip, int] = {}
+        # M5-2b.1 (the debug panel): of this floor, how many set off for
+        # another floor's restroom, moved on from this one (M5-1), and came
+        # from another floor to this one, this break.
+        self.sent_straight = 0
+        self.sent_on = 0
+        self.came_in = 0
         self._floor_number = floor_of(restroom.room_id)
 
     def walker_for(self, npc: NPC) -> NPCWalker:
@@ -300,6 +306,8 @@ class FloorJourney(Outside):
         there._lanes[trip] = line
         there._climbing[trip] = (floor, middle)
         trip.waypoints = [*way[1:], *rest[1:], there._host.ways.entry]
+        self.sent_straight += 1
+        there.came_in += 1
 
     def send_in(self) -> NPCTrip | None:
         trip = self._host.new_trip()
@@ -413,6 +421,8 @@ class FloorJourney(Outside):
         there._lanes[trip] = line
         there._climbing[trip] = (floor, middle)
         trip.waypoints = [here, *way, *rest[1:], there._host.ways.entry]
+        self.sent_on += 1
+        there.came_in += 1
 
     def _go_home(self, trip: NPCTrip) -> None:
         home = self._visitors.pop(trip)
