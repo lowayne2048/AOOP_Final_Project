@@ -10,6 +10,8 @@ from map_data import HOME_FLOOR, MENS_RESTROOM_MAP, RESTROOM_NPC_UP_X
 from npc import MaleNPC, MaleNormalStudent
 from npc_trip import TripPhase
 from player import Player
+import restroom_choice
+from restroom_choice import ChoiceSettings
 from floor_scene import PlayScene
 from scenes import GameState, SceneManager
 from stall import Availability, DoorState, LockState
@@ -426,7 +428,9 @@ def test_npc_still_cannot_get_into_the_players_stall_when_it_opens_the_door() ->
     assert trip.phase is TripPhase.QUEUED
 
 
-def test_game_tells_the_player_when_an_npc_pushes_their_door() -> None:
+def test_game_tells_the_player_when_an_npc_pushes_their_door(monkeypatch) -> None:
+    # (M5-2b: the one sent off goes to this floor's restroom, not the nearest.)
+    monkeypatch.setattr(restroom_choice, "SETTINGS", ChoiceSettings(nearest_above=1.0))
     manager, scene = _restroom(npc_traffic=True, rng_seed=9)
     traffic = manager.school.traffic["mens"]
     for stall in scene.stall_manager.stalls.values():

@@ -8,7 +8,6 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
 import pytest  # noqa: E402
 
-import floor_journey  # noqa: E402
 import restroom_choice  # noqa: E402
 from gender import Gender  # noqa: E402
 from map_data import FLOORS, floor_of, hallway_id, restroom_id  # noqa: E402
@@ -147,8 +146,8 @@ def test_with_everyone_making_for_the_nearest_some_set_off_straight_up_or_down(m
 
 
 def test_with_the_threshold_at_one_nobody_sets_off_for_another_floor(monkeypatch) -> None:
-    monkeypatch.setattr(restroom_choice, "SETTINGS", ChoiceSettings(nearest_above=1.0))
-    monkeypatch.setattr(floor_journey, "LONG_LINE", 99)  # (nor moves on, M5-1)
+    # (Nor moves on, finding a restroom full: M5-1, M5-2c-1.)
+    monkeypatch.setattr(restroom_choice, "SETTINGS", ChoiceSettings(nearest_above=1.0, full_line=99))
     manager = _game(7)
     for _ in range(round(60 / FRAME)):
         manager.update(FRAME, _NoKeys())

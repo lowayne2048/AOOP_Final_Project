@@ -79,6 +79,12 @@ def _standing_on_the_way_to(bodies: Bodies, blocker: object, end: Point) -> bool
     return blocker.position == pygame.Vector2(end)
 
 
+def _held_up_by(bodies: Bodies, blocker: object, npc: NPC) -> bool:
+    """Whether ``blocker`` is held up by ``npc`` itself."""
+    walker = None if blocker is PLAYER else bodies.walker_of(blocker)
+    return walker is not None and walker.blocked_by is npc
+
+
 def held_up_by_player(blocker: object, bodies: Bodies) -> bool:
     """Whether ``blocker`` is stuck behind the player, directly or behind
     others who are (07A-2.1). Passing through it would only end up stuck
@@ -327,9 +333,13 @@ class NPCWalker:
         short of them): how long, by whom, and the ways out."""
         npc = self.npc
         # Behind someone waiting at the same door in the hallway: line up
-        # instead of going through them.
-        lining_up = is_hallway(npc.location) and _standing_on_the_way_to(
-            bodies, blocker, saved[-1] if saved else tuple(npc.position)
+        # instead of going through them. (M5-2c-1.1: not behind one held up
+        # by this one: two who are each in the other's way are no line. The
+        # doors of two floors may be at the same point.)
+        lining_up = (
+            is_hallway(npc.location)
+            and _standing_on_the_way_to(bodies, blocker, saved[-1] if saved else tuple(npc.position))
+            and not _held_up_by(bodies, blocker, npc)
         )
         if blocker is not self.blocked_by:
             self.blocked_s = 0.0

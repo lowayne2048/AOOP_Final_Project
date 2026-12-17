@@ -16,6 +16,20 @@ M5-2b.1: restrooms no more than ``as_near_px`` farther than the nearest are as
 near; one's own floor's among them, one stays; else, the floors up and down
 as near, over ``down_above`` one goes down (from 2F, 3F's was a little
 nearer for everyone, by the way up the stairs).
+
+M5-2c-1, finding every line of a restroom ``full_line`` long or longer
+(``when_full``), in this order:
+
+1. Cutting in, a chance event, comes first: as likely as when joining any
+   line (the NPC's ``CUT_IN_CHANCE``), drawn from the pupil's own numbers.
+2. Not urgent (``urgency`` not over ``urgent_above``): back to class.
+3. Of the other floors' restrooms (two floors off too: 1F's and 3F's are on
+   the same side), the fastest to reach and wait at, or (``faster_floor`` not
+   over ``faster_floor_above``) the next fastest.
+4. Waiting here (how many are in the shortest line, each ``mean_use_s``)
+   against walking there and waiting there (nobody seen there yet: nobody in
+   line but someone in the stall, half ``mean_use_s``): there is sooner and
+   ``risk`` is over ``risk_above``, one goes; else waits in line.
 """
 
 from __future__ import annotations
@@ -24,6 +38,8 @@ from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass
 from random import Random
+
+from behavior import NormalUseBehavior
 
 
 @dataclass(frozen=True)
@@ -34,6 +50,17 @@ class ChoiceSettings:
     as_near_px: float = 250.0
     # M5-2b.1: a floor up and down as near, over this one goes down.
     down_above: float = 0.5
+    # M5-2c-1: every line this long or longer, a restroom is full.
+    full_line: int = 2
+    # M5-2c-1: not over this, one is not in a hurry (back to class).
+    urgent_above: float = 0.3
+    # M5-2c-1: over this, the fastest other floor's restroom, else the next.
+    faster_floor_above: float = 0.3
+    # M5-2c-1: over this, one takes the risk of going there.
+    risk_above: float = 0.5
+    # M5-2c-1: how long one is in a stall, as people reckon (s); it may
+    # change with the length of the break.
+    mean_use_s: float = sum(NormalUseBehavior.DURATION_RANGE_S) / 2
 
 
 SETTINGS = ChoiceSettings()
@@ -45,14 +72,20 @@ class Motives:
 
     nearest: float
     down: float = 0.0  # M5-2b.1
+    # M5-2c-1: the chance event of cutting in (under the NPC's chance: it
+    # does), how urgent, and the two motives of going to another floor.
+    cut_in: float = 1.0
+    urgency: float = 1.0
+    faster_floor: float = 1.0
+    risk: float = 1.0
 
     @classmethod
     def of(cls, *keys: object) -> Motives:
         """The motives drawn by the seed ``keys`` make (new motives are
         drawn after these, so these stay the same)."""
         random = Random("motives " + " ".join(str(key) for key in keys))
-        nearest = random.random()
-        return cls(nearest=nearest, down=random.random())
+        names = ("nearest", "down", "cut_in", "urgency", "faster_floor", "risk")
+        return cls(**{name: random.random() for name in names})
 
 
 class RestroomPick(ABC):
@@ -96,7 +129,87 @@ def pick_for(motives: Motives, settings: ChoiceSettings | None = None) -> Restro
     return Nearest(goes_down=motives.down > settings.down_above, as_near=settings.as_near_px)
 
 
+# --- M5-2c-1: finding a restroom full ------------------------------------------------
+
+
+class WhenFull(ABC):
+    """What one does on finding every line of a restroom long."""
+
+    LABEL = ""
+
+    @property
+    def label(self) -> str:
+        return self.LABEL
+
+
+class CutIn(WhenFull):
+    LABEL = "插隊"
+
+
+class GoBackToClass(WhenFull):
+    LABEL = "回教室"
+
+
+class WaitInLine(WhenFull):
+    LABEL = "排隊"
+
+
+@dataclass(frozen=True)
+class TryAnotherFloor(WhenFull):
+    floor: int
+
+    @property
+    def label(self) -> str:
+        return f"改去 {self.floor}F"
+
+
+CUT_IN = CutIn()
+GO_BACK = GoBackToClass()
+WAIT = WaitInLine()
+
+
+def wait_there_s(seen: int | None, settings: ChoiceSettings | None = None) -> float:
+    """How long one reckons to wait at a restroom where ``seen`` were in
+    the shortest line (None: not seen; nobody in line, someone inside)."""
+    settings = settings or SETTINGS
+    return settings.mean_use_s / 2 if seen is None else seen * settings.mean_use_s
+
+
+def when_full(
+    motives: Motives,
+    cut_in_chance: float,
+    wait_here_s: float,
+    elsewhere_s: Mapping[int, float],
+    settings: ChoiceSettings | None = None,
+) -> WhenFull:
+    """What someone of ``motives`` does at a full restroom: waiting there
+    ``wait_here_s``, or ``elsewhere_s`` getting to and waiting at each other
+    floor's (floor: s; none: no other to go to)."""
+    settings = settings or SETTINGS
+    if motives.cut_in < cut_in_chance:
+        return CUT_IN
+    if motives.urgency <= settings.urgent_above:
+        return GO_BACK
+    if not elsewhere_s:
+        return WAIT
+    ranked = sorted(elsewhere_s, key=lambda floor: (elsewhere_s[floor], floor))
+    floor = ranked[0] if motives.faster_floor > settings.faster_floor_above or len(ranked) == 1 else ranked[1]
+    if elsewhere_s[floor] < wait_here_s and motives.risk > settings.risk_above:
+        return TryAnotherFloor(floor)
+    return WAIT
+
+
 __all__ = [
+    "CUT_IN",
+    "GO_BACK",
+    "WAIT",
+    "CutIn",
+    "GoBackToClass",
+    "TryAnotherFloor",
+    "WaitInLine",
+    "WhenFull",
+    "wait_there_s",
+    "when_full",
     "OWN_FLOOR",
     "SETTINGS",
     "ChoiceSettings",

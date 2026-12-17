@@ -29,6 +29,7 @@ from routing_walker import RoutingWalker
 if TYPE_CHECKING:
     from collision import Bodies
     from npc_walker import NPCWalker
+    from restroom_choice import WhenFull
     from restroom_layout import TailJoinLayout
     from restroom_routes import RestroomRoutes
     from routing_walker import Router
@@ -115,10 +116,11 @@ class Outside(ABC):
         frame (False: it waits)."""
         return True
 
-    def goes_elsewhere(self, trip: NPCTrip) -> bool:
-        """About to pick a stall: whether ``trip`` turns round instead
-        (out again, for another restroom)."""
-        return False
+    def when_full(self, trip: NPCTrip) -> WhenFull | None:
+        """About to pick a stall: what ``trip`` does if it finds the
+        restroom full (M5-2c-1, restroom_choice); None: it goes on as
+        ever (not full, or it was decided already)."""
+        return None
 
     @abstractmethod
     def out(self, trip: NPCTrip) -> None:

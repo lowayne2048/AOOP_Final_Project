@@ -47,6 +47,7 @@ from npc_trip import NPCTrip, TripPhase
 from npc_walker import EXCUSE_AFTER_S
 from queue_space import QueueSpace
 from line_walking import LineWalking
+from restroom_choice import CutIn, GoBackToClass, TryAnotherFloor
 from restroom_layout import TailJoinLayout
 from restroom_outside import EntranceOnly, Outside, body_at
 from restroom_routes import RestroomRoutes
@@ -535,9 +536,11 @@ class RestroomTraffic:
         A stall seen to be empty (door open, nobody in it) comes first, then
         one that might be free (door shut, nobody waiting: worth a try).
         With neither, line up for one known to be taken; with every line
-        full, go back. M5-1: outside may send it elsewhere instead.
+        full, go back. M5-1: outside may send it elsewhere instead (M5-2c-1:
+        or back to class, or have it cut in or wait in line, when_full).
         """
-        if self.outside.goes_elsewhere(trip):
+        choice = self.outside.when_full(trip)
+        if isinstance(choice, (GoBackToClass, TryAnotherFloor)):
             self._head_for_exit(trip)
             return
         trip.stall = None
@@ -562,7 +565,12 @@ class RestroomTraffic:
             # Every line is full: give up and go back.
             self._head_for_exit(trip)
             return
-        index = queue.join(trip.npc, cut_in=trip.npc.decides_to_cut_in(self._rng))
+        # (Drawn as ever, for the random numbers after it; M5-2c-1: but at a
+        # full restroom the chance event was decided before.)
+        cut_in = trip.npc.decides_to_cut_in(self._rng)
+        if choice is not None:
+            cut_in = isinstance(choice, CutIn)
+        index = queue.join(trip.npc, cut_in=cut_in)
         trip.queue = queue
         trip.waypoints = self.routes.to_line(trip.npc, queue, index, self._bodies)
         trip.enter(TripPhase.QUEUED)

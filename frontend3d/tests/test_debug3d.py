@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 from types import SimpleNamespace
 
 import pytest
@@ -228,6 +229,30 @@ def test_the_panel_counts_who_went_to_another_floor_and_who_came(monkeypatch) ->
     assert straight and came
     line = f"{manager.floor}F 去別層 {straight + on}（出發就去 {straight}、到了才換 {on}）／從別層來 {came}"
     assert line in tools.panel_lines(manager, [])
+
+
+def test_who_found_a_restroom_full_says_what_they_did_and_the_panel_counts_it(monkeypatch) -> None:
+    """M5-2c-1."""
+    monkeypatch.setattr(restroom_choice, "SETTINGS", ChoiceSettings(full_line=1))
+    frontend, tools = _frontend(), DebugTools3D(seed=replay.SEED, speed=8)
+    manager = frontend.manager
+    journeys = [traffic.outside for room_id, traffic in manager.school.traffic.items() if floor_of(room_id) == manager.floor]
+
+    def judged():
+        return [p for p in people_of(manager) if any(p.npc is trip.npc for j in journeys for trip in j.full_choices)]
+
+    for _ in range(2000):
+        if judged():
+            break
+        _draw(frontend, tools, 1)
+    choices = {trip.npc: choice for journey in journeys for trip, choice in journey.full_choices.items()}
+    people = judged()
+    assert people and all(p.label.endswith(f"　看到很滿：{choices[p.npc].label}") for p in people)
+    others = [p for p in people_of(manager) if p.npc not in choices]
+    assert all("看到很滿" not in p.label for p in others)
+    counts = sum((journey.full_counts for journey in journeys), Counter())
+    line = f"{manager.floor}F 看到很滿：插隊 {counts['插隊']}、回教室 {counts['回教室']}、改去別層 {counts['改去別層']}、排隊 {counts['排隊']}"
+    assert sum(counts.values()) and line in tools.panel_lines(manager, [])
 
 
 def test_the_panel_counts_each_class_of_the_floor_in_and_out() -> None:

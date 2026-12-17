@@ -10,10 +10,11 @@ The time is debug_tools.DebugClock's: fixed 1/60 s frames, several of them
 per drawn frame when fast. ``people_of`` and ``panel_lines`` read the game;
 DebugView draws them: a panel bottom left (M5-2a: with how many of each class
 of the player's floor are where; M5-2b.1: and how many went to another floor's
-restroom or came from one), over each NPC in sight its number (M5-2a:
+restroom or came from one; M5-2c-1: and what those who found a restroom of the
+floor full did), over each NPC in sight its number (M5-2a:
 the pupil's, ``2-1-66``: class 2-1, row 6 from the blackboard, seat 6 from
 the windows) and what it is doing (M5-2b: and the floor it is going to, if
-not this one), and on the small map (larger then) every NPC here, its
+not this one; M5-2c-1: and what it did on finding a restroom full), and on the small map (larger then) every NPC here, its
 way, who it is blocked by, the lanes and the places in line. Only the pause
 and the frozen urgency act on the game.
 """
@@ -21,6 +22,7 @@ and the frozen urgency act on the game.
 from __future__ import annotations
 
 import itertools
+from collections import Counter
 from dataclasses import dataclass
 
 from debug_tools import DebugClock
@@ -93,7 +95,8 @@ def class_lines(manager) -> list[str]:
 def floor_moves_line(manager) -> list[str]:
     """M5-2b.1: how many of the player's floor went to another floor's
     restroom this break (setting off, or on finding this one full, M5-1),
-    and how many came from another floor to this one's."""
+    and how many came from another floor to this one's; M5-2c-1: what those
+    who found a restroom of the floor full did."""
     journeys = [
         traffic.outside
         for room_id, traffic in manager.school.traffic.items()
@@ -104,13 +107,27 @@ def floor_moves_line(manager) -> list[str]:
     straight = sum(journey.sent_straight for journey in journeys)
     on = sum(journey.sent_on for journey in journeys)
     came = sum(journey.came_in for journey in journeys)
-    return [f"{manager.floor}F 去別層 {straight + on}（出發就去 {straight}、到了才換 {on}）／從別層來 {came}"]
+    counts = sum((journey.full_counts for journey in journeys), Counter())
+    full = "、".join(f"{label} {counts[label]}" for label in FULL_CHOICES)
+    return [
+        f"{manager.floor}F 去別層 {straight + on}（出發就去 {straight}、到了才換 {on}）／從別層來 {came}",
+        f"{manager.floor}F 看到很滿：{full}",
+    ]
+
+
+# M5-2c-1: what those who find a restroom full do, as the panel counts them.
+FULL_CHOICES = ("插隊", "回教室", "改去別層", "排隊")
 
 
 def people_of(manager) -> list[Person]:
     """Every NPC where the player is, in sight or not."""
     location, player = manager.player_location(), manager.player
     people = []
+    choices = {
+        trip: choice
+        for traffic in manager.school.traffic.values()
+        for trip, choice in getattr(traffic.outside, "full_choices", {}).items()
+    }
     for traffic in manager.school.traffic.values() if location is not None else ():
         for trip in traffic.trips:
             npc, walker = trip.npc, trip.walker
@@ -121,6 +138,8 @@ def people_of(manager) -> list[Person]:
             going = floor_of(traffic.restroom_id)
             if floor_of(npc.location) != going:  # M5-1, M5-2b: up or down the stairs
                 label += f" → {going}F"
+            if trip in choices:  # M5-2c-1
+                label += f"　看到很滿：{choices[trip].label}"
             if blocker is PLAYER:
                 label += f"　被玩家擋 {walker.blocked_s:.1f} 秒"
                 place = tuple(player.rect.center) if player is not None else None

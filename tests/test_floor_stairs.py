@@ -7,7 +7,6 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
 import pytest  # noqa: E402
 
-import floor_journey  # noqa: E402
 from floor_plan import floor_plan  # noqa: E402
 from floor_stairs import stair_height, stair_way  # noqa: E402
 from map_data import FLOORS, FP_FLOOR_HEIGHT, floor_of, hallway_id, restroom_kind  # noqa: E402
@@ -32,11 +31,14 @@ def test_the_ways_on_the_stairs_keep_clear_of_their_walls_and_climb_a_floor(floo
             assert abs(first[0][0] - other_second[-1][0]) >= 25
 
 
-@pytest.mark.parametrize("seed, going", [(7, 1.0), (11, 1.0)])
-def test_people_go_to_another_floor_and_home_again(monkeypatch, seed, going) -> None:
-    monkeypatch.setattr(floor_journey, "CHANCE_OF_MOVING", going)
-    monkeypatch.setattr(floor_journey, "CHANCE_BY_MANNER", {})
-    monkeypatch.setattr(floor_journey, "LONG_LINE", 1)
+@pytest.mark.parametrize("seed", [7, 11])
+def test_people_go_to_another_floor_and_home_again(monkeypatch, seed) -> None:
+    # (M5-2c-1: everyone in a hurry and taking the risk, a stall reckoned to
+    # take so long that any other floor's is sooner; nobody sets off for
+    # another floor's, M5-2b.)
+    monkeypatch.setattr(restroom_choice, "SETTINGS", ChoiceSettings(
+        nearest_above=1.0, full_line=1, urgent_above=0.0, risk_above=0.0, mean_use_s=600.0,
+    ))
     manager = _game(seed)
     last: dict = {}
     visited: dict = {}  # npc -> the floor it went to
@@ -67,13 +69,14 @@ def test_people_go_to_another_floor_and_home_again(monkeypatch, seed, going) -> 
                 if trip.phase is not TripPhase.QUEUED and trip in traffic.outside._climbing:
                     assert trip.walker.blocked_s < 5, (npc.npc_id, here)
     assert climbed_high and len(visited) >= 5 and len(home_again) >= 1
-    assert all(abs(floor - floor_of(npc.npc_id.rpartition("-npc-")[0])) == 1 for npc, floor in visited.items())
+    # A floor or (M5-2c-1) two up or down.
+    off = [abs(floor - floor_of(npc.npc_id.rpartition("-npc-")[0])) for npc, floor in visited.items()]
+    assert set(off) == {1, 2}
 
 
 def test_nobody_moves_on_unless_every_line_is_long(monkeypatch) -> None:
-    monkeypatch.setattr(floor_journey, "LONG_LINE", 99)
     # (M5-2b: nor sets off for the nearest restroom, a floor up or down.)
-    monkeypatch.setattr(restroom_choice, "SETTINGS", ChoiceSettings(nearest_above=1.0))
+    monkeypatch.setattr(restroom_choice, "SETTINGS", ChoiceSettings(nearest_above=1.0, full_line=99))
     manager = _game(7)
     for _ in range(round(100 / FRAME)):
         manager.update(FRAME, _NoKeys())
