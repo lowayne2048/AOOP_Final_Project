@@ -96,7 +96,8 @@ def floor_moves_line(manager) -> list[str]:
     """M5-2b.1: how many of the player's floor went to another floor's
     restroom this break (setting off, or on finding this one full, M5-1),
     and how many came from another floor to this one's; M5-2c-1: what those
-    who found a restroom of the floor full did."""
+    who found a restroom of the floor full did; M5-2c-2: how many of those
+    moving on had come from another floor."""
     journeys = [
         traffic.outside
         for room_id, traffic in manager.school.traffic.items()
@@ -107,10 +108,11 @@ def floor_moves_line(manager) -> list[str]:
     straight = sum(journey.sent_straight for journey in journeys)
     on = sum(journey.sent_on for journey in journeys)
     came = sum(journey.came_in for journey in journeys)
+    again = sum(journey.sent_again for journey in journeys)
     counts = sum((journey.full_counts for journey in journeys), Counter())
     full = "、".join(f"{label} {counts[label]}" for label in FULL_CHOICES)
     return [
-        f"{manager.floor}F 去別層 {straight + on}（出發就去 {straight}、到了才換 {on}）／從別層來 {came}",
+        f"{manager.floor}F 去別層 {straight + on}（出發就去 {straight}、到了才換 {on}，其中再換 {again}）／從別層來 {came}",
         f"{manager.floor}F 看到很滿：{full}",
     ]
 
@@ -119,12 +121,20 @@ def floor_moves_line(manager) -> list[str]:
 FULL_CHOICES = ("插隊", "回教室", "改去別層", "排隊")
 
 
+def remembered(lines: dict[int, int]) -> str:
+    """M5-2c-2: what someone remembered of other floors' restrooms
+    (floor: how many in line) when judging, as their label shows it."""
+    if not lines:
+        return ""
+    return "（記得 " + "、".join(f"{floor}F {line} 人" for floor, line in sorted(lines.items())) + "）"
+
+
 def people_of(manager) -> list[Person]:
     """Every NPC where the player is, in sight or not."""
     location, player = manager.player_location(), manager.player
     people = []
     choices = {
-        trip: choice
+        trip: choice.label + remembered(traffic.outside.full_memory.get(trip, {}))
         for traffic in manager.school.traffic.values()
         for trip, choice in getattr(traffic.outside, "full_choices", {}).items()
     }
@@ -139,7 +149,7 @@ def people_of(manager) -> list[Person]:
             if floor_of(npc.location) != going:  # M5-1, M5-2b: up or down the stairs
                 label += f" → {going}F"
             if trip in choices:  # M5-2c-1
-                label += f"　看到很滿：{choices[trip].label}"
+                label += f"　看到很滿：{choices[trip]}"
             if blocker is PLAYER:
                 label += f"　被玩家擋 {walker.blocked_s:.1f} 秒"
                 place = tuple(player.rect.center) if player is not None else None

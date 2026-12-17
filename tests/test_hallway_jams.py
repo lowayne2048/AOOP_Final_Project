@@ -8,6 +8,9 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
 import pygame  # noqa: E402
 
+import restroom_choice  # noqa: E402
+from restroom_choice import ChoiceSettings  # noqa: E402
+
 from scenes import SceneManager  # noqa: E402
 from tests.test_classroom_ways import FRAME, _NoKeys  # noqa: E402
 
@@ -37,10 +40,12 @@ def test_one_stepped_aside_in_a_restroom_doorway_on_the_way_to_another_floor_get
     assert stuck == 0 and passes == 0 and walls < 50
 
 
-def test_two_each_in_the_others_way_do_not_wait_for_each_other_as_in_a_line() -> None:
+def test_two_each_in_the_others_way_do_not_wait_for_each_other_as_in_a_line(monkeypatch) -> None:
     """Seed 14: at 126 s one off to 2F (its restroom's door at the same
     point of the map as 1F women's) and one to 1F women's step out of class
     1-6, each into the other's way; each took the other for the last of a
-    line to that door, and neither went on (with 11 more behind them)."""
+    line to that door, and neither went on (with 11 more behind them).
+    (M5-2c-2: as in M5-2c-1, one moving on once at most.)"""
+    monkeypatch.setattr(restroom_choice, "SETTINGS", ChoiceSettings(max_moves=1))
     stuck, passes, _ = _stuck_and_passes(14, 140)
     assert stuck == 0 and 0 < passes <= 2

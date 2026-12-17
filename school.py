@@ -31,6 +31,7 @@ from layout_prototypes import SPEED_SCALE as LAYOUT_SPEED_SCALE
 from map_data import FLOORS, HOME_FLOOR, RESTROOM_KINDS, Point, floor_of, hallway_id, restroom_id, restroom_kind
 from npc import NPC
 from npc_walker import NPCWalker
+from restroom_choice import RestroomMemory
 from restroom_traffic import RestroomTraffic, StallFilter
 from stall import Stall
 from stall_manager import StallManager
@@ -130,9 +131,11 @@ class School:
         # M5-1: who may walk on to which floor's.
         grounds = {floor: ways.ground for floor, ways in self.floor_ways.items()}
         journeys = {room_id: traffic.outside for room_id, traffic in self.traffic.items()}
+        memory = RestroomMemory()  # M5-2c-2: what each pupil saw, wherever
         for room_id, journey in journeys.items():
             assert isinstance(journey, FloorJourney)
             journey.other_grounds = grounds
+            journey.memory = memory
             journey.other_floors = {
                 floor: journeys[restroom_id(restroom_kind(room_id), floor)]
                 for floor in FLOORS

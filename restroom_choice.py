@@ -30,11 +30,20 @@ M5-2c-1, finding every line of a restroom ``full_line`` long or longer
    against walking there and waiting there (nobody seen there yet: nobody in
    line but someone in the stall, half ``mean_use_s``): there is sooner and
    ``risk`` is over ``risk_above``, one goes; else waits in line.
+
+M5-2c-2, a pupil's own memory (``RestroomMemory``; the user chose to let one
+move on any number of times, what one saw counting for ``memory_s``): at
+every restroom one comes to, the shortest line one sees there is remembered.
+Remembered, a restroom is reckoned at that many each ``mean_use_s`` (the
+count not lessened with time: one knows it was full, not how it went on).
+Each restroom one comes to full is judged again, one's own floor's among the
+others; after ``max_moves`` moves one stays where one is.
 """
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
 from random import Random
@@ -61,6 +70,10 @@ class ChoiceSettings:
     # M5-2c-1: how long one is in a stall, as people reckon (s); it may
     # change with the length of the break.
     mean_use_s: float = sum(NormalUseBehavior.DURATION_RANGE_S) / 2
+    # M5-2c-2: for how long what one saw at a restroom counts (s).
+    memory_s: float = 90.0
+    # M5-2c-2: one moves on to another floor's restroom this often at most.
+    max_moves: int = 3
 
 
 SETTINGS = ChoiceSettings()
@@ -175,6 +188,34 @@ def wait_there_s(seen: int | None, settings: ChoiceSettings | None = None) -> fl
     return settings.mean_use_s / 2 if seen is None else seen * settings.mean_use_s
 
 
+class RestroomMemory:
+    """M5-2c-2: what each pupil saw at the restrooms they came to (the
+    shortest line, and when: s after the bell), and how often they moved on
+    to another floor's, this break."""
+
+    def __init__(self) -> None:
+        self._seen: dict[str, dict[str, tuple[int, float]]] = {}
+        self._moves: Counter[str] = Counter()
+
+    def see(self, who: str, restroom: str, line: int, now_s: float) -> None:
+        self._seen.setdefault(who, {})[restroom] = (line, now_s)
+
+    def recall(self, who: str, restroom: str, now_s: float, settings: ChoiceSettings | None = None) -> int | None:
+        """How many ``who`` saw in the shortest line of ``restroom``, if
+        that was no longer than ``memory_s`` ago."""
+        settings = settings or SETTINGS
+        seen = self._seen.get(who, {}).get(restroom)
+        if seen is None or not 0 <= now_s - seen[1] <= settings.memory_s:
+            return None
+        return seen[0]
+
+    def moved(self, who: str) -> None:
+        self._moves[who] += 1
+
+    def moves(self, who: str) -> int:
+        return self._moves[who]
+
+
 def when_full(
     motives: Motives,
     cut_in_chance: float,
@@ -210,6 +251,7 @@ __all__ = [
     "WhenFull",
     "wait_there_s",
     "when_full",
+    "RestroomMemory",
     "OWN_FLOOR",
     "SETTINGS",
     "ChoiceSettings",

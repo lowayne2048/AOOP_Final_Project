@@ -36,7 +36,13 @@ far it is). Out of the classroom door they are that restroom's, as in M5-1.
 M5-2c-1: who finds every line long decides by restroom_choice.when_full (in
 place of M5-1's chances by personality): cut in, go back to class, wait, or
 go to another floor's, two floors off too (1F's and 3F's are on the same
-side), up or down two flights then. Once a trip; not again where it went.
+side), up or down two flights then.
+
+M5-2c-2: each restroom one comes to full is judged again, by what the pupil
+remembers seeing at the others (``memory``, shared by the whole school);
+one's own floor's is one of them. Moving on from a restroom one came to from
+another floor, one's seat stays with one's own; back at one's own floor's,
+one is its traffic's as before. ``max_moves`` moves at most.
 """
 
 from __future__ import annotations
@@ -60,7 +66,7 @@ from npc import NPC
 from npc_trip import NPCTrip, TripPhase
 from npc_walker import NPCWalker
 import restroom_choice
-from restroom_choice import Motives, TryAnotherFloor, WhenFull, pick_for, wait_there_s, when_full
+from restroom_choice import Motives, RestroomMemory, TryAnotherFloor, WhenFull, pick_for, wait_there_s, when_full
 from restroom_outside import Outside
 from routing_walker import STANDING_S
 from stall import Availability
@@ -142,6 +148,11 @@ class FloorJourney(Outside):
         # did, and how many of each.
         self.full_choices: dict[NPCTrip, WhenFull] = {}
         self.full_counts: Counter[str] = Counter()
+        # M5-2c-2: what everyone saw at the restrooms of its gender (the
+        # school's, shared), and (the debug view) how many in line at which
+        # floor's each who judged remembered.
+        self.memory = RestroomMemory()
+        self.full_memory: dict[NPCTrip, dict[int, int]] = {}
         self._stepped: set[NPCTrip] = set()  # handed over, and moved this frame already
         # M5-2b: who set off for another floor's, still in their classroom.
         self._heading: dict[NPCTrip, int] = {}
@@ -151,6 +162,7 @@ class FloorJourney(Outside):
         self.sent_straight = 0
         self.sent_on = 0
         self.came_in = 0
+        self.sent_again = 0  # M5-2c-2: of sent_on, here from another floor
         self._floor_number = floor_of(restroom.room_id)
 
     def walker_for(self, npc: NPC) -> NPCWalker:
@@ -363,28 +375,36 @@ class FloorJourney(Outside):
 
     def when_full(self, trip: NPCTrip) -> WhenFull | None:
         """Just in, every line long (M5-2c-1): what ``trip`` does, once
-        here. One here from another floor goes to no other."""
+        here. M5-2c-2: what it sees here it remembers; what it remembers of
+        the others counts (``max_moves`` moves on at most)."""
         settings = restroom_choice.SETTINGS
-        if (
-            trip.phase is not TripPhase.TO_RESTROOM
-            or trip.npc.location != self._host.restroom_id
-            or trip in self._judged
-        ):
+        if trip.phase is not TripPhase.TO_RESTROOM or trip.npc.location != self._host.restroom_id:
             return None
         lines = [
             queue
             for queue in self._host.lines.queues
             if queue.stall.availability is Availability.AVAILABLE
         ]
-        if not lines or any(len(queue) < settings.full_line for queue in lines):
+        who, now = self._code(trip), self._host.elapsed_s
+        if lines:
+            self.memory.see(who, self._host.restroom_id, min(len(queue) for queue in lines), now)
+        if trip in self._judged or not lines or any(len(queue) < settings.full_line for queue in lines):
             return None
         self._judged.add(trip)
         wait_here = min(len(queue) for queue in lines) * settings.mean_use_s
-        elsewhere = {} if trip in self._visitors else {
-            floor: self.walk_s(trip, floor) + wait_there_s(None, settings) for floor in self.other_floors
+        recalled = {
+            floor: self.memory.recall(who, there._host.restroom_id, now, settings)
+            for floor, there in self.other_floors.items()
+        }
+        elsewhere = {} if self.memory.moves(who) >= settings.max_moves else {
+            floor: self.walk_s(trip, floor) + wait_there_s(recalled[floor], settings) for floor in self.other_floors
         }
         choice = when_full(self._motives(trip), trip.npc.CUT_IN_CHANCE, wait_here, elsewhere, settings)
+        for there in self.other_floors.values():  # (what it did last is what counts)
+            there.full_choices.pop(trip, None)
+            there.full_memory.pop(trip, None)
         self.full_choices[trip] = choice
+        self.full_memory[trip] = {floor: line for floor, line in recalled.items() if line is not None}
         self.full_counts["改去別層" if isinstance(choice, TryAnotherFloor) else choice.label] += 1
         if isinstance(choice, TryAnotherFloor):
             self._moving_to[trip] = choice.floor
@@ -396,11 +416,15 @@ class FloorJourney(Outside):
         return self._far_to(self._restroom.outside_out[0], floor) / trip.npc.walk_speed
 
     @staticmethod
-    def _motives(trip: NPCTrip) -> Motives:
-        """``trip``'s pupil's motives (as when it set off, M5-2b)."""
+    def _code(trip: NPCTrip) -> str:
+        """Who ``trip``'s pupil is (``2-1-66``)."""
         pupil = trip.npc.looks_like
-        code = pupil.npc_id if pupil is not None else trip.npc.npc_id
-        return Motives.of(code, trip.npc.npc_id, trip.npc.walk_speed)
+        return pupil.npc_id if pupil is not None else trip.npc.npc_id
+
+    @classmethod
+    def _motives(cls, trip: NPCTrip) -> Motives:
+        """``trip``'s pupil's motives (as when it set off, M5-2b)."""
+        return Motives.of(cls._code(trip), trip.npc.npc_id, trip.npc.walk_speed)
 
     def _stair_route(
         self, here: Point, start: int, end: int, line: float, stairs: RectData | None = None
@@ -456,7 +480,12 @@ class FloorJourney(Outside):
         floor = self._moving_to.pop(trip)
         there = self.other_floors[floor]
         line = self._lanes[trip]
-        if trip not in self._seats:
+        # (M5-2c-2: here from another floor, its seat is with its own.)
+        home = self._visitors.pop(trip, None)
+        if home is not None:
+            self._forget(trip)
+            self.sent_again += 1
+        elif trip not in self._seats:
             self._claim(trip, self._someone_for(trip))
         here = self._restroom.outside_out
         way, landings, out = self._stair_route(here, self._floor_number, floor, line, self._stairs_to(here, floor))
@@ -464,21 +493,19 @@ class FloorJourney(Outside):
         trip.npc.location = self._host.hallway
         trip.enter(TripPhase.TO_RESTROOM)
         self._hand_over(trip, there)
-        there._visitors[trip] = self
-        there._lanes[trip] = line
+        if there is not home:  # (back on its own floor: its traffic's again)
+            there._visitors[trip] = home or self
+            there._lanes[trip] = line
         there._climbing[trip] = landings
-        there._judged.add(trip)  # (not again there)
         trip.waypoints = [*self._back_to_the_exit(trip), here, *way, *rest[1:], there._host.ways.entry]
         there._exits[trip] = self._host.ways.exit
+        self.memory.moved(self._code(trip))
         self.sent_on += 1
         there.came_in += 1
 
     def _go_home(self, trip: NPCTrip) -> None:
         home = self._visitors.pop(trip)
-        del self._lanes[trip]
-        self._exits.pop(trip, None)
-        self._judged.discard(trip)
-        self.full_choices.pop(trip, None)
+        self._forget(trip)
         here = self._restroom.outside_out
         line = home._lanes[trip]
         way, landings, out = self._stair_route(here, self._floor_number, home._floor_number, line)
@@ -490,6 +517,14 @@ class FloorJourney(Outside):
         home._climbing[trip] = landings
         trip.waypoints = [*self._back_to_the_exit(trip), here, *way, *rest]
         home._exits[trip] = self._host.ways.exit
+
+    def _forget(self, trip: NPCTrip) -> None:
+        """``trip``, here from another floor, goes on: nothing of it here."""
+        del self._lanes[trip]
+        self._exits.pop(trip, None)
+        self._judged.discard(trip)
+        self.full_choices.pop(trip, None)
+        self.full_memory.pop(trip, None)
 
     def _hand_over(self, trip: NPCTrip, to: FloorJourney) -> None:
         """``trip`` is ``to``'s traffic's from now on, walking by its rules."""
@@ -568,6 +603,7 @@ class FloorJourney(Outside):
             del self._lanes[trip]
             self._judged.discard(trip)
             self.full_choices.pop(trip, None)
+            self.full_memory.pop(trip, None)
             self._exits.pop(trip, None)
 
     def _at_seat(self, trip: NPCTrip) -> bool:

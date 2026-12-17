@@ -16,7 +16,7 @@ from panda3d.core import NodePath, PerspectiveLens, Point2, Point3  # noqa: E402
 from debug_tools import SPEEDS  # noqa: E402
 from frontend3d import replay  # noqa: E402
 from frontend3d.camera3d import setup_lens  # noqa: E402
-from frontend3d.debug3d import PHASES, DebugTools3D, DebugView, people_of  # noqa: E402
+from frontend3d.debug3d import PHASES, DebugTools3D, DebugView, people_of, remembered  # noqa: E402
 from frontend3d.game3d import FRAME_S, Frontend, Game3D, new_game  # noqa: E402
 from frontend3d.hud3d import LARGE_MAP, MAP, MapView  # noqa: E402
 from frontend3d.world3d import heading  # noqa: E402
@@ -226,8 +226,9 @@ def test_the_panel_counts_who_went_to_another_floor_and_who_came(monkeypatch) ->
     straight = sum(journey.sent_straight for journey in journeys)
     on = sum(journey.sent_on for journey in journeys)
     came = sum(journey.came_in for journey in journeys)
+    again = sum(journey.sent_again for journey in journeys)
     assert straight and came
-    line = f"{manager.floor}F 去別層 {straight + on}（出發就去 {straight}、到了才換 {on}）／從別層來 {came}"
+    line = f"{manager.floor}F 去別層 {straight + on}（出發就去 {straight}、到了才換 {on}，其中再換 {again}）／從別層來 {came}"
     assert line in tools.panel_lines(manager, [])
 
 
@@ -245,14 +246,24 @@ def test_who_found_a_restroom_full_says_what_they_did_and_the_panel_counts_it(mo
         if judged():
             break
         _draw(frontend, tools, 1)
-    choices = {trip.npc: choice for journey in journeys for trip, choice in journey.full_choices.items()}
+    choices = {
+        trip.npc: choice.label + remembered(journey.full_memory[trip])
+        for journey in journeys
+        for trip, choice in journey.full_choices.items()
+    }
     people = judged()
-    assert people and all(p.label.endswith(f"　看到很滿：{choices[p.npc].label}") for p in people)
+    assert people and all(p.label.endswith(f"　看到很滿：{choices[p.npc]}") for p in people)
     others = [p for p in people_of(manager) if p.npc not in choices]
     assert all("看到很滿" not in p.label for p in others)
     counts = sum((journey.full_counts for journey in journeys), Counter())
     line = f"{manager.floor}F 看到很滿：插隊 {counts['插隊']}、回教室 {counts['回教室']}、改去別層 {counts['改去別層']}、排隊 {counts['排隊']}"
     assert sum(counts.values()) and line in tools.panel_lines(manager, [])
+
+
+def test_the_label_says_how_many_one_remembered_in_line_at_which_floor() -> None:
+    """M5-2c-2."""
+    assert remembered({}) == ""
+    assert remembered({3: 4, 1: 2}) == "（記得 1F 2 人、3F 4 人）"
 
 
 def test_the_panel_counts_each_class_of_the_floor_in_and_out() -> None:

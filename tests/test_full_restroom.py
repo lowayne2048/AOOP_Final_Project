@@ -88,16 +88,17 @@ def test_from_1f_3fs_restroom_is_sooner_than_2fs_on_the_same_side() -> None:
 
 
 def _choices(manager, seconds: float) -> dict:
-    """What everyone who found a restroom full did there: trip -> (the
-    restroom, its choice, the trip's motives)."""
+    """What everyone who found a restroom full did there: (trip, the
+    restroom) -> (the restroom, its choice, the trip's motives); M5-2c-2:
+    one may find more than one full."""
     found: dict = {}
     for _ in range(round(seconds / FRAME)):
         manager.update(FRAME, _NoKeys())
         for room_id, traffic in manager.school.traffic.items():
             journey = traffic.outside
             for trip, choice in journey.full_choices.items():
-                if trip not in found:
-                    found[trip] = (room_id, choice, journey._motives(trip))
+                if (trip, room_id) not in found:
+                    found[trip, room_id] = (room_id, choice, journey._motives(trip))
                     if isinstance(choice, WaitInLine) and trip.phase is TripPhase.QUEUED:
                         assert trip.queue is not None and trip.queue.position_of(trip.npc) == len(trip.queue) - 1
     return found
@@ -109,7 +110,7 @@ def test_each_does_what_its_motives_say_and_the_counts_add_up() -> None:
     assert len(found) >= 10
     kinds = {type(choice) for _, choice, _ in found.values()}
     assert {GoBackToClass, WaitInLine, TryAnotherFloor} <= kinds
-    for trip, (room_id, choice, motives) in found.items():
+    for (trip, _), (room_id, choice, motives) in found.items():
         if motives.cut_in < trip.npc.CUT_IN_CHANCE:
             assert isinstance(choice, CutIn)
         elif motives.urgency <= SETTINGS.urgent_above:
@@ -170,7 +171,7 @@ def test_who_cuts_in_at_a_full_restroom_joins_its_line_cutting_in_and_who_waits_
 
     monkeypatch.setattr(stall_queue.StallQueue, "join", recorded)
     found = _choices(_game(7), 80)
-    cutting = [trip for trip, (_, choice, _) in found.items() if isinstance(choice, CutIn) and trip.npc in joined]
-    waiting = [trip for trip, (_, choice, _) in found.items() if isinstance(choice, WaitInLine) and trip.npc in joined]
+    cutting = [trip for (trip, _), (_, choice, _) in found.items() if isinstance(choice, CutIn) and trip.npc in joined]
+    waiting = [trip for (trip, _), (_, choice, _) in found.items() if isinstance(choice, WaitInLine) and trip.npc in joined]
     assert cutting and waiting
     assert all(joined[trip.npc] for trip in cutting) and not any(joined[trip.npc] for trip in waiting)
