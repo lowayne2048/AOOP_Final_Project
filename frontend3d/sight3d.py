@@ -9,8 +9,9 @@ and their shadow, which the key light casts straight down) is
 - not behind walls: exactly, not by a few lines of sight, so that nobody
   pops up late in a gap (windows and doorways are gaps in the walls);
 - on another floor: seen through a staircase's opening. Every floor's slab
-  hides what is past it anywhere else (out over the parapets too: those
-  hide whoever walks behind them).
+  hides what is past it anywhere else; M5-4a: with ``slabs``, only within
+  the building (where each floor's floor is): past its edge, out over the
+  parapets, those below on the walkway and the campus are seen.
 
 What hides less (stalls' panels, doors, desks, parapets, the stairs
 themselves) is taken not to hide anyone.
@@ -106,17 +107,19 @@ def _hides(ex: float, ey: float, ux: float, uy: float, distance: float, wall: py
 class Sight:
     """What can be seen from the ``eye`` (map x, y), ``height`` px over the
     ground floor's floor, past the ``walls`` of each floor; with
-    ``openings``, where the floors' slabs are open."""
+    ``openings``, where the floors' slabs are open; M5-4a: with ``slabs``,
+    how far each floor's slab reaches (none given: everywhere)."""
 
     def __init__(
         self, eye: Point, height: float, walls: Mapping[int, Sequence[RectData | pygame.Rect]],
-        openings: Sequence[RectData] = (),
+        openings: Sequence[RectData] = (), slabs: Mapping[int, RectData | pygame.Rect] | None = None,
     ) -> None:
         self.eye, self.height = eye, height
         self.walls = walls
         self.floors = sorted(walls)
         reach = 2 * math.ceil(REACH_PX)
         self.openings = [pygame.Rect(opening).inflate(reach, reach) for opening in openings]
+        self.slabs = {floor: pygame.Rect(rect) for floor, rect in (slabs or {}).items()}
         # The floor the eye is over.
         self.floor = max((floor for floor in self.floors if floor_height(floor) <= height), default=self.floors[0])
 
@@ -147,12 +150,17 @@ class Sight:
                 (eye[0] + (person[0] - eye[0]) * share, eye[1] + (person[1] - eye[1]) * share)
                 for share in sorted(shares)
             ]
-            for opening in self.openings:
-                inside = opening.clipline(*ends)
-                if inside:
-                    break
+            slab = self.slabs.get(floor)
+            past = [] if slab is None else [end for end in ends if not slab.collidepoint(end)]
+            if past:
+                inside = (past[0], past[0])  # (M5-4a: past the building's edge)
             else:
-                return None
+                for opening in self.openings:
+                    inside = opening.clipline(*ends)
+                    if inside:
+                        break
+                else:
+                    return None
             near = min(near, inside[0], key=lambda point: math.dist(point, eye))
             far = max(far, inside[1], key=lambda point: math.dist(point, eye))
         return near, far

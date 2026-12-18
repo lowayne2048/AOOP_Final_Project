@@ -194,3 +194,34 @@ def test_those_walking_together_are_not_in_each_others_way() -> None:
     assert bodies.ahead(leader, pygame.Vector2(1, 0), 60) is None
     stranger.position.x = 118 + 30
     assert bodies.ahead(leader, pygame.Vector2(1, 0), 120)[0] is stranger
+
+
+def test_on_a_floor_the_player_is_not_on_one_held_up_walks_through_after_a_second() -> None:
+    """M5-4b (the user): out of the player's sight on another floor nobody
+    waits in a crowd or goes round: held up AWAY_THROUGH_S, through."""
+    for player_at, through in ((hallway_id(1), True), (HALL, False)):
+        walker, ahead, _, others = _crowd()
+        walkers = {walker.npc: walker, **others}
+        bodies = Bodies(
+            [walker.npc, *ahead], player_location=player_at, player_rect=lambda: pygame.Rect(3000, 550, 20, 20),
+            walker_of=walkers.get,
+        )
+        for _ in range(round((npc_walker.AWAY_THROUGH_S + 1.0) / FRAME)):  # (it walks up to them first)
+            walker.walk(FRAME, bodies)
+        assert (walker.pass_throughs > 0 and walker.npc.position.x > ahead[0].position.x) is through
+        assert (walker.crowd_waits == 0) is through
+
+
+def test_on_the_stairs_and_before_them_everyone_is_worked_out_in_full() -> None:
+    """M5-4b: who goes on to the player's floor comes there apart."""
+    walker, ahead, _, others = _crowd()
+    walkers = {walker.npc: walker, **others}
+    bodies = Bodies(
+        [walker.npc, *ahead], player_location=hallway_id(1), player_rect=lambda: pygame.Rect(3000, 550, 20, 20),
+        walker_of=walkers.get, near_stairs=[pygame.Rect(0, 400, 400, 300)],
+    )
+    assert not bodies.away_from_the_player(HALL, walker.npc.position)
+    assert bodies.away_from_the_player(HALL, pygame.Vector2(1000, 550))
+    for _ in range(round((npc_walker.AWAY_THROUGH_S + 1.0) / FRAME)):
+        walker.walk(FRAME, bodies)
+    assert walker.pass_throughs == 0 and walker.crowd_waits == 1

@@ -29,7 +29,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 9. 階段編號：如 `06C-2`，數字是 commit 邊界，`.1` 等小數是該階段的補丁。
 10. 詢問下一階段時，依 `NOTES.md` 待辦的優先級（P1→P3）列出編號選項與簡述，由使用者決定。
 11. 預計超過約 1 分鐘的量測或模擬，先告訴使用者規模與預估時間，同意後再跑。
-12. 行為改動要附數據：用暫時的 `git worktree`（放在 scratchpad，用完移除）跑改動前版本，與新版以相同腳本、種子、玩家位置對照（重疊幀數、穿過次數、回到教室人數、卡超過 5 秒次數）；只模擬相關樓層、多核心平行可大幅縮短時間（只跑一層樓時亂數順序與完整遊戲不同，新舊版要用同一腳本比較）。V5 的改動不必再附 V0（舊廁所）逐幀新舊比對（2026-12-11 使用者同意），V0 的自動測試照常要通過。重構（RF 系列，只改結構、不改行為）免做新舊對照（2026-12-16 使用者同意），改以完整 pytest 通過、兩條 `replay` digest 不變、RNG 抽取順序不動作為行為沒變的證明。
+12. 行為改動要附數據：用暫時的 `git worktree`（放在 scratchpad，用完移除）跑改動前版本，與新版以相同腳本、種子、玩家位置對照（重疊幀數、穿過次數、回到教室人數、卡超過 5 秒次數）；上一個階段已用同一腳本、種子、玩家位置跑過並存下的數據直接拿來當舊版比，不重跑舊版（2026-12-19 使用者：種子相同時重跑舊版只是浪費時間與算力；沒存就算了）。只模擬相關樓層、多核心平行可大幅縮短時間（只跑一層樓時亂數順序與完整遊戲不同，新舊版要用同一腳本比較）。V5 的改動不必再附 V0（舊廁所）逐幀新舊比對（2026-12-11 使用者同意），V0 的自動測試照常要通過。重構（RF 系列，只改結構、不改行為）免做新舊對照（2026-12-16 使用者同意），改以完整 pytest 通過、兩條 `replay` digest 不變、RNG 抽取順序不動作為行為沒變的證明。
 13. 新測試要確認真的測到改動：用 monkeypatch 把新功能關掉時應該失敗。
 14. `/compact`、`/clear` 由使用者自行執行。使用者表示要 compact 或 clear 時，先確認 `NOTES.md` 已記下下一階段所需的資訊、規則改動已寫進 `CLAUDE.md` 與 `docs/AI_PROJECT_RULES.md`（只有文件改動未提交時先提交；未經手動測試確認的程式改動仍不提交，並在回覆中說明），再告訴使用者可以執行。
 
@@ -39,7 +39,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 - 環境：只有一個 `.venv`（`.venv/bin/pip install -r requirements.txt`，含 Panda3D）。上面的測試指令也包含 3D 版（`frontend3d/tests`）
 - Windows 測試副本：`tools/sync_windows.sh` 把 WSL 的版本單向覆蓋到 `C:\AOOP3D\code`；程式只在 WSL 改，不在副本改。執行（PowerShell）：`cd C:\AOOP3D\code; ..\.venv\Scripts\python.exe main.py --map`
 - 執行：`.venv/bin/python main.py`（開始畫面選男女，進大地圖；RF-2a 起只有 Panda3D 版，俯視版在 tag `before-rf2`）；開發工具 `--debug`、`--seed N`、`--speed 1|2|4|8`、`--map [male|female]`（跳過開始畫面）、`--no-mouse-look`、`--mouse-speed X`。`--debug` 或 `--speed` 才有除錯工具（1 除錯顯示、2 暫停、3 逐幀、4／5 速度、6 凍結便意、7 陰影、8 逐像素光照、9 截圖）
-- 3D 逐幀比對：`frontend3d/replay`，兩條路線 `restroom`（2F 男廁）、`stairs`；改動不該影響遊戲時 digest 要不變：`8e9ef547`、`1a72a8b0`（M5-3 起）。量每幀時間用 `game3d --report`
+- 3D 逐幀比對：`frontend3d/replay`，兩條路線 `restroom`（2F 男廁）、`stairs`；改動不該影響遊戲時 digest 要不變：`e8c1e008`、`1b66c65e`（M5-4 起）。量每幀時間用 `game3d --report`
 
 ## 模組一覽
 
@@ -59,7 +59,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 | `npc_trip.py` | 行程狀態機（`TripPhase`、`TRANSITIONS`） |
 | `restroom_traffic.py`、`floor_journey.py`、`floor_stairs.py`、`restroom_choice.py` | 廁所交通：一間廁所（V5）、大地圖上廁所外的走法（`FloorJourney`）、換層、選哪一間廁所（動機值與閾值） |
 | `restroom_routes.py`、`stall_lines.py`、`line_walking.py`、`arrivals.py`、`restroom_outside.py` | 廁所交通的組件（RF-3b、RF-3c）：廁所外的走法策略（`Outside`、單獨一間的 `EntranceOnly`）；廁所裡的路線（`RestroomRoutes`）；各隔間的隊伍與玩家在隊伍裡（`StallLines`）；隊伍裡的 NPC 怎麼走（`LineWalking`）；新 NPC 與出發時間（`Arrivals`） |
-| `outings.py`、`campus_walker.py` | 下課走出本棟的學生（M5-3：去處、先後上廁所、結伴、其他大樓的學生）；校園上的人怎麼走（會撞、不避讓） |
+| `outings.py`、`campus_walker.py`、`campus_sight.py` | 下課走出本棟的學生（M5-3：去處、先後上廁所、結伴、其他大樓的學生）；校園上的人怎麼走（會撞、不避讓）；模擬這邊玩家看不看得到校園（M5-4a：看不到就不互撞、其他大樓的學生不在場） |
 | `classroom_ways.py`、`player_sight.py`、`traffic_settings.py` | 教室與走廊路網、玩家視線、各樓層 NPC 設定 |
 | `stall.py`、`stall_door.py`、`stall_manager.py`、`stall_queue.py` | 隔間、門物理、隔間管理、每間的隊伍 |
 | `urgency.py`、`hud.py`、`game_session.py` | 便意、選單按鈕的位置與點擊（`menu3d` 畫）、每局紀錄 |

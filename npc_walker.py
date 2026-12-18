@@ -25,6 +25,11 @@ from stall_queue import PLAYER
 # NPC may pass through NPCs (never the player) until it is clear of them:
 # the way out of a jam.
 PASS_THROUGH_AFTER_S = 1.5
+# M5-4b (the user): in the hallway (and on the stairs) of a floor the
+# player is not on, nobody looks ahead (no ways round, no slowing behind
+# others, no waiting in a crowd): held up this long, one walks on through
+# (not at once: as long about it as where the player is).
+AWAY_THROUGH_S = 1.0
 # 07B-2: getting at least this much nearer the goal counts as progress.
 PROGRESS_PX = 8
 # 07C-1.1: stopped by the player this recently, an NPC still counts as held
@@ -276,9 +281,13 @@ class NPCWalker:
         if self.rejoining:
             self._drop_passed(targets)
             self.rejoining = False
-        if bodies is not None and self._waits_in_a_crowd(targets, bodies, dt):
+        away = bodies is not None and bodies.away_from_the_player(npc.location, npc.position)
+        if away:
+            self.detour.clear()
+            self.crowd_wait_s = 0.0
+        elif bodies is not None and self._waits_in_a_crowd(targets, bodies, dt):
             return
-        if bodies is not None and may_detour:
+        if bodies is not None and may_detour and not away:
             self._plan_detour(targets, bodies)
         elif not may_detour:
             self.detour.clear()
@@ -287,7 +296,7 @@ class NPCWalker:
         previous = npc.rect
         saved = list(targets)
         saved_detour = list(self.detour)
-        budget = self._pace(targets, bodies) * dt
+        budget = (npc.walk_speed if away else self._pace(targets, bodies)) * dt
         if bodies is not None and not is_hallway(npc.location):
             holding, room = self._room_ahead(targets, bodies, budget)
             if holding is not None and room < HOLD_MIN_STEP:
@@ -339,10 +348,37 @@ class NPCWalker:
         if blocker is None:
             self._track_progress(dt, held=False)
             return
+        if away:
+            self._held_away(blocker, saved, dt, bodies, may_pass_through=may_pass_through)
+            return
         self._on_blocked(
             blocker, saved, dt, bodies,
             may_detour=may_detour, may_pass_through=may_pass_through,
         )
+
+    def _held_away(
+        self, blocker: object, saved: list[Point], dt: float, bodies: Bodies, *, may_pass_through: bool
+    ) -> None:
+        """M5-4b: held up out of the player's sight: it waits, AWAY_THROUGH_S
+        at most, then walks on through (not through the player, nor through
+        a line at a door)."""
+        if blocker is not self.blocked_by:
+            self.blocked_s = 0.0
+        self.blocked_s += dt
+        self.blocked_by = blocker
+        self._track_progress(dt, held=blocker is PLAYER)
+        lining_up = _standing_on_the_way_to(
+            bodies, blocker, saved[-1] if saved else tuple(self.npc.position)
+        ) and not _held_up_by(bodies, blocker, self.npc)
+        if (
+            blocker is not PLAYER
+            and may_pass_through
+            and not lining_up
+            and self.blocked_s >= AWAY_THROUGH_S
+            and not self.passing_through
+        ):
+            self.passing_through = True
+            self.pass_throughs += 1
 
     def _waits_in_a_crowd(self, targets: list[Point], bodies: Bodies, dt: float) -> bool:
         """M5-3c: whether it stands this frame, waiting in a crowd (see

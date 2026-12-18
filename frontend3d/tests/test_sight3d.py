@@ -108,6 +108,21 @@ def test_the_other_floors_are_seen_through_the_stairs_only() -> None:
     assert not _sight(2300, 300, 4).sees((2300, 553), 3)
 
 
+def test_from_upstairs_out_over_the_parapet_the_walkway_and_the_campus_are_seen() -> None:
+    """M5-4a (a bug since M4-3: every floor's slab reached everywhere, so
+    from 2F and 3F nobody below was drawn, out on the campus either)."""
+    slabs = {floor: floor_plan(floor).map.walkable_bounds for floor in MAP_FLOORS if floor != min(MAP_FLOORS)}
+    for floor in (2, 3):
+        eye = (1200, 600)  # (in the hallway, by its parapet)
+        height = floor_height(floor) + FP_EYE_HEIGHT
+        building = Sight(eye, height, WALLS, OPENINGS, slabs)
+        assert building.sees((1200, 1500), 1)  # out on the campus, 20 m off
+        assert not Sight(eye, height, WALLS, OPENINGS).sees((1200, 1500), 1)
+        # Still nobody in the hallways below, but through the stairs.
+        assert not any(building.sees((x, 553), below) for x in range(300, 3900, 60) for below in range(1, floor))
+    assert Sight((1200, 600), floor_height(2) + FP_EYE_HEIGHT, WALLS, OPENINGS, slabs).sees((1200, 700), 1)  # the walkway
+
+
 def test_crossing_halfway_up_changes_nothing_that_is_seen() -> None:
     """The landing halfway: the same eye, counted from 2F and from 3F."""
     below, above = _sight(140, 200, 2, 90), _sight(140, 200, 3, -90)
@@ -358,3 +373,19 @@ def test_out_on_the_campus_only_those_within_a_hundred_metres_are_drawn_on_its_g
     shown = view.shown_npcs(scene)
     assert near in shown and far not in shown and shown[near] == 1
     assert view.on_stairs(scene, near, 1) == FOOT * PX_PER_M < 0
+
+
+def test_from_the_hallway_upstairs_those_out_on_the_campus_are_drawn() -> None:
+    """M5-4a: the view's floors end at the building's edge."""
+    frontend = _frontend()
+    manager, view = frontend.manager, frontend.view
+    player = manager.player
+    player.position.update(1200 - player.rect.width / 2, 600 - player.rect.height / 2)
+    player.yaw_deg = 90.0  # (south, out over the parapet)
+    frontend.step(1 / 60)
+    scene = manager.current_scene
+    assert scene.floor == 2
+    someone = manager.school.outings.others[0].npc
+    someone.place(campus_id(), (1200, 1500))
+    assert someone in view.npcs_about(scene)
+    assert someone in view.shown_npcs(scene)

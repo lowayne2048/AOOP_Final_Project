@@ -22,6 +22,7 @@ import pygame
 
 from class_roster import ClassRoster, Whereabouts, class_rosters
 from classroom_ways import FloorGround, FloorWays
+from campus_sight import CampusSight, Eye
 from collision import Bodies
 from floor_journey import DoorTurns, FloorJourney
 from floor_plan import FloorPlan
@@ -53,12 +54,21 @@ def _own_random(rng: Random) -> Random:
     return Random(f"own {peek.random()}")
 
 
+# M5-4b: within this of a staircase (px) everyone is worked out in full, on
+# every floor (who comes down or up to the player's floor comes apart).
+NEAR_STAIRS_PX = 3 * 50
+
+
 class School:
     """Every restroom of the big map, its NPCs and who is where."""
 
-    def __init__(self, sees: Callable[[int, Point], bool]) -> None:
+    def __init__(self, sees: Callable[[int, Point], bool], eye: Callable[[], Eye] | None = None) -> None:
         # M4-2: whether the player sees someone standing somewhere on a floor.
         self._sees = sees
+        # M5-4a: where the player is and looks (None, as in tests: the
+        # campus is worked out in full, as if all of it were seen).
+        self._eye = eye
+        self._near_stairs: list[pygame.Rect] = []
         self.stall_managers: dict[str, StallManager] = {}
         self.traffic: dict[str, RestroomTraffic] = {}
         # Collision maps of restrooms not on screen, to settle their doors.
@@ -106,6 +116,9 @@ class School:
         again. M5-3c: ``going_out``, some of every class go out of the
         building (outings), the break ``break_length_s`` long."""
         self.floor_ways = {}
+        # M5-4b: the stairs and the hallway before them (as everywhere).
+        reach = NEAR_STAIRS_PX
+        self._near_stairs = [pygame.Rect(rect).inflate(2 * reach, 2 * reach) for rect in plans[min(FLOORS)].stairwells]
         own = _own_random(rng)
         turns_of: dict[int, DoorTurns] = {}
         for floor in (HOME_FLOOR, *(floor for floor in FLOORS if floor != HOME_FLOOR)):
@@ -182,9 +195,12 @@ class School:
             return self.traffic[restroom_id("mens" if gender is Gender.MALE else "womens", floor)]
 
         routers = {floor: self.traffic[restroom_id("mens", floor)].router for floor in self.floor_ways}
+        sight = None if self._eye is None else CampusSight(
+            self._eye, {floor: plan.map.walls for floor, plan in plans.items()}
+        )
         outings = self.outings = Outings(
             self.floor_ways, turns, routers, restroom_of, self._sees, random, LAYOUT_BODIES,
-            break_length_s, plans[min(FLOORS)].stairwells,
+            break_length_s, plans[min(FLOORS)].stairwells, sight,
         )
         outings.plan(home_class)
         outings.plan_others()  # M5-3e
@@ -327,6 +343,7 @@ class School:
             spaces=self._spaces,
             mates_of=None if self.outings is None else self.outings.mates_of(),
             indexed=True,  # (made anew every frame)
+            near_stairs=self._near_stairs,
         )
 
     def _restroom_game_map(self, restroom_id: str) -> GameMap:

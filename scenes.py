@@ -84,7 +84,7 @@ class SceneManager:
         self.npc_traffic = npc_traffic
         self.rng = Random(rng_seed)
         # RF-4a: the restrooms of the big map, their NPCs, who is where.
-        self.school = School(self.player_sees)
+        self.school = School(self.player_sees, self.player_eye)
         self.pause_menu = PauseMenu()
         self.game_over_panel = GameOverPanel()
         self.success_panel = SuccessPanel()
@@ -498,6 +498,14 @@ class SceneManager:
             (lambda: player.rect) if player is not None else None,
             self.player_still_s,
         )
+
+    def player_eye(self) -> tuple[int, tuple[float, float], float] | None:
+        """M5-4a: the floor of the big map the player is on, where they
+        stand and which way they look (degrees); None off the big map."""
+        scene = self.current_scene
+        if self.player is None or not isinstance(scene, FloorScene):
+            return None
+        return scene.floor, self.player.rect.center, self.player.yaw_deg
 
     def player_sees(self, floor: int, person: tuple[float, float]) -> bool:
         """M4-2: whether the player sees someone standing at ``person`` on

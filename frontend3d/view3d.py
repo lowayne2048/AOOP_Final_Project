@@ -33,6 +33,7 @@ from frontend3d.people3d import Facing, person_heading, stall_seat
 from frontend3d.restroom3d import StallDoorView, kind_of
 from frontend3d.sight3d import Sight, in_view
 from frontend3d.world3d import PX_PER_M, floor_height, to_world
+from campus_sight import SIGHT_PX
 from map_data import campus_id
 
 SPOT_COLOR = (1.0, 1.0, 1.0, 0.55)  # glowing white (as the top-down view drew it)
@@ -42,7 +43,7 @@ SPOT_LIFT_PX = 0.4  # over the floor's top
 SHOW_ALL_FRAMES = 3
 MAKING_S = 0.002  # a frame's time for making the NPCs on their way here
 # M5-3c (the user): those out on the campus are drawn only this near.
-CAMPUS_SIGHT_PX = 100 * PX_PER_M
+CAMPUS_SIGHT_PX = SIGHT_PX  # (M5-4a: as far as the simulation takes anyone out there to be seen)
 
 
 class View3D:
@@ -61,6 +62,7 @@ class View3D:
         self._whose: dict[str, object] = {}  # npc_id -> its NPC (a new game uses the ids again)
         self._walls: dict[int, list[pygame.Rect]] = {}  # each floor's, of the scene on screen
         self._openings: list = []  # of the staircases, between the floors
+        self._slabs: dict = {}  # M5-4a: how far each floor's floor reaches (above the ground floor)
         self.npc_root = render.attachNewNode("npcs")
         self.desks = Desks(render.attachNewNode("desks"))  # M4-4
         self.spots: list = []  # NodePaths, reused
@@ -117,7 +119,7 @@ class View3D:
             self.desks.fresh = True
         else:
             self.desks.clear()
-        self._walls, self._openings = {}, []
+        self._walls, self._openings, self._slabs = {}, [], {}
         if scene is None:
             self._all_shown = 0
             return
@@ -125,6 +127,8 @@ class View3D:
         for floor, plan in scene.plans.items():
             self._walls[floor] = [pygame.Rect(wall) for wall in plan.map.walls]
         self._openings = stairwell_openings(scene.plan)
+        ground = min(scene.plans)
+        self._slabs = {floor: plan.map.walkable_bounds for floor, plan in scene.plans.items() if floor != ground}
         if same:
             self.scene.root.find("doors").removeNode()
             self.scene.doors.clear()
@@ -187,7 +191,7 @@ class View3D:
     def sight(self, scene):
         """``seen(point, floor)``: whether the player sees anyone there."""
         camera = scene.fp_camera()
-        sight = Sight(camera.position, self.base_height(scene) + camera.eye_height, self._walls, self._openings)
+        sight = Sight(camera.position, self.base_height(scene) + camera.eye_height, self._walls, self._openings, self._slabs)
         found = self.camera.find("**/+Camera")
         # (No window, as in tests: whichever way it looks.)
         seen = in_view(self.camera, found.node().getLens(), self.render) if found else lambda x, y, base: True

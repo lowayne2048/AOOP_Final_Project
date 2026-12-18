@@ -189,6 +189,24 @@ def test_a_group_meets_walks_together_out_and_back_and_parts_on_its_floor() -> N
     assert o.sat_down == len(group) and not leader.mates and all(m.leader is None for m in group)
 
 
+def test_a_group_coming_back_each_goes_in_by_its_own_way_not_behind_the_leader() -> None:
+    """M5-4a.1 (a bug since M5-3f: one behind its leader onto the trail
+    where it goes in walked on behind it in the building, stuck at the door)."""
+    manager, o = _outings()
+    leader, group = _group(o, NEVER)
+    _only(manager, group)
+    _run_until(manager, lambda: leader.stage is Stage.THERE, 200)
+    for member in group:
+        member.back_s = o.elapsed_s
+    inside_behind = []
+
+    def watch():
+        inside_behind.extend(m for m in leader.mates if m.stage is Stage.WITH and m.npc.location not in (None, campus_id()))
+
+    _run_until(manager, lambda: all(m.stage is Stage.DONE for m in group), 200, watch)
+    assert not inside_behind
+
+
 def test_a_group_to_a_restroom_parts_at_its_door() -> None:
     manager, o = _outings()
     leader, group = _group(o, FIRST)
@@ -323,6 +341,7 @@ def test_far_from_the_player_they_walk_less_often() -> None:
 
 def test_the_other_buildings_pupils_walk_about_in_the_open_and_go_in_unseen() -> None:
     manager, o = _outings()
+    o._sight = None  # (M5-4a: all of the campus worked out, as if seen)
     others = list(o.others)
     assert len(others) == OTHERS_COUNT
     _only(manager, [])

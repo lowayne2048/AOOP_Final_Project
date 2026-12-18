@@ -20,6 +20,15 @@ reaches out over the campus.
 
 The random numbers are the outings' own (the game's and every restroom's
 are drawn as before); each outing's walker has its own too.
+
+M5-4a (the user: the campus is seldom looked at; the building has the
+time): with a ``CampusSight``, anyone on the campus out of the player's
+view (M5-4a.1: ``CampusSight.in_view``, at once) runs into nobody but the
+player, and stands still where it walks about; the other buildings' pupils
+are not there at all: each comes out (at random in its area) only near the
+player's view (``near_view``) but out of it, and is gone again once out of
+that for ``LINGER_S``.
+Without one (tests) all of the campus is worked out as if seen.
 """
 
 from __future__ import annotations
@@ -36,6 +45,7 @@ import pygame
 import campus_plan as cp
 from body_shape import Body
 from campus_ground import CampusGround, campus_ground
+from campus_sight import LINGER_S, CampusSight
 from campus_walker import CampusWalker
 from class_roster import ClassRoster, Whereabouts
 from classmates import GET_UP_S
@@ -248,8 +258,13 @@ class Outings:
         bodies: Mapping[str, Body],
         break_length_s: float,
         stairwells: tuple[RectData, ...],
+        sight: CampusSight | None = None,
     ) -> None:
         self._ways = ways
+        self._sight = sight
+        self._unseen_s: dict[NPC, float] = {}  # (M5-4a: out of sight on the campus, for how long)
+        self._ghosts: set[NPC] = set()  # (out of the player's view)
+        self._long_unseen: set[NPC] = set()  # (not near it for LINGER_S)
         self._stairwells = tuple(stairwells)
         self._turns = turns
         self._routers = routers
@@ -423,14 +438,49 @@ class Outings:
                 rect = bodies.player_rect_at(hallway_id(floor))
                 if rect is not None:
                     self._near_player = (floor, rect.center)
+        if self._sight is not None:
+            self._sight.update(dt)
+        campus = self.on_campus()
+        self._ghosts = self._out_of_sight(campus, dt)
         self._grid = {}
-        for npc in self.on_campus():
-            self._grid.setdefault(_cell(npc.position), []).append(npc)
+        for npc in campus:
+            if npc not in self._ghosts:
+                self._grid.setdefault(_cell(npc.position), []).append(npc)
         self._mates_by = self._group_mates()
         for index, outing in enumerate(list(self.outings)):
             self._advance(outing, dt, bodies, index)
         for other in self.others:
             self._walk_about(other, dt)
+
+    def _out_of_sight(self, campus: list[NPC], dt: float) -> set[NPC]:
+        """M5-4a: who on the campus is out of the player's view (M5-4a.1:
+        at once); and (``_long_unseen``) who has not been near it for
+        LINGER_S (newly out there: from the start)."""
+        sight = self._sight
+        if sight is None:
+            self._long_unseen = set()
+            return set()
+        unseen: dict[NPC, float] = {}
+        ghosts: set[NPC] = set()
+        for npc in campus:
+            here = (npc.position.x, npc.position.y)
+            if sight.near_view(here):
+                unseen[npc] = 0.0
+                if not sight.in_view(here):
+                    ghosts.add(npc)
+            else:
+                unseen[npc] = self._unseen_s.get(npc, LINGER_S) + dt
+                ghosts.add(npc)
+        self._unseen_s = unseen
+        self._long_unseen = {npc for npc, s in unseen.items() if s >= LINGER_S}
+        return ghosts
+
+    def _in_sight(self, point: Point) -> bool:
+        """Whether the player sees someone standing at ``point`` on the
+        campus (M5-4a: from upstairs too)."""
+        if self._sight is not None:
+            return self._sight.in_view(point)
+        return self._sees(GROUND, point)
 
     def _every(self, outing: Outing) -> int:
         """Every how many frames ``outing`` walks in the building: each
@@ -488,14 +538,14 @@ class Outings:
             together = [outing, *(m for m in outing.mates if m.stage is Stage.WITH)]
             if self.elapsed_s >= outing.back_s:
                 self._back(outing)
-            elif not any(self._sees(GROUND, tuple(one.npc.position)) for one in together):
+            elif not any(self._in_sight(tuple(one.npc.position)) for one in together):
                 for one in together:
                     one.npc.location = None  # in
                 outing.stage = Stage.IN_SHOP
                 outing.shop_until_s = self.elapsed_s + self._rng.uniform(*SHOP_S)
         elif stage is Stage.IN_SHOP:
             spot = cp.to_map(*_shop_door(outing.place))
-            if self.elapsed_s >= min(outing.shop_until_s, outing.back_s) and not self._sees(GROUND, spot):
+            if self.elapsed_s >= min(outing.shop_until_s, outing.back_s) and not self._in_sight(spot):
                 outing.npc.place(campus_id(), spot)
                 self._start_trail(outing)
                 for mate in outing.mates:
@@ -868,6 +918,8 @@ class Outings:
         player = self._player
         if player is not None and rect.colliderect(player) and not previous.colliderect(player):
             return "player"
+        if mover in self._ghosts:
+            return None  # (M5-4a: out of sight, through anyone but the player)
         cx, cy = _cell(rect.center)
         for column in (cx - 1, cx, cx + 1):
             for row in (cy - 1, cy, cy + 1):
@@ -885,6 +937,9 @@ class Outings:
         assert isinstance(walker, CampusWalker)
         if outing.stage in (Stage.THERE_BOUND, Stage.THERE) and self.elapsed_s >= outing.back_s:
             self._back(outing)
+        if walker.wandering and outing.npc in self._ghosts:
+            walker.velocity = pygame.Vector2()  # (M5-4a: out of sight, it stands)
+            return
         done = self._walk_at(outing, self._pace(outing), lambda: walker.walk(dt))
         if outing.leading:
             self._mark(outing)
@@ -951,9 +1006,13 @@ class Outings:
             if self.elapsed_s >= other.come_s and self.elapsed_s < other.go_s:
                 self._come_out(other)
             return
-        if self.elapsed_s >= other.go_s and not self._sees(GROUND, tuple(npc.position)):
+        if self.elapsed_s >= other.go_s and not self._in_sight(tuple(npc.position)):
             npc.location = None  # in again
             other.gone = True
+            return
+        if npc in self._long_unseen:
+            npc.location = None  # (M5-4a: out of sight a while: not there, till it comes out again)
+            other.walker = None
             return
         walker = other.walker
         assert walker is not None
@@ -961,11 +1020,15 @@ class Outings:
 
     def _come_out(self, other: Other) -> None:
         """Somewhere in its area nobody stands and the player does not see
-        (a few tries a frame)."""
+        (a few tries a frame); M5-4a: and near the player's view (within a
+        turn of the head), but out of it."""
         rng, area, npc = self._others_rng, other.area, other.npc
+        sight = self._sight
         for _ in range(3):
             spot = (rng.uniform(area.left, area.right), rng.uniform(area.top, area.bottom))
-            if self._sees(GROUND, spot):
+            if sight is not None and not sight.near_view(spot):
+                continue
+            if self._in_sight(spot):
                 continue
             rect = pygame.Rect((0, 0), npc.rect.size)
             rect.center = (round(spot[0]), round(spot[1]))
@@ -1258,7 +1321,10 @@ class Outings:
             if self._walled(npc, location, there, pygame.Vector2()):
                 outing.trail_at, there = trail_at, before
         if there != before:
-            who = self._in_the_way_of(outing, leader, there, heading if turn else pygame.Vector2(), previous, bodies)
+            if npc in self._ghosts:  # (M5-4a: out of sight, through anyone but the player)
+                who = self._player_in_the_way(npc, there, heading if turn else pygame.Vector2(), previous)
+            else:
+                who = self._in_the_way_of(outing, leader, there, heading if turn else pygame.Vector2(), previous, bodies)
             if who is not None and step.blocked_s < npc_walker.CROWD_GIVE_UP_S:
                 # Someone in the way (a mate too: they do not go round each
                 # other, nor walk into each other): it waits where it is,
@@ -1279,6 +1345,12 @@ class Outings:
                     outing.trail_at, there = trail_at, before
             else:
                 step.passing_through = True
+        if location is not None and location != campus_id() and npc.location == campus_id() and there != before:
+            # (M5-4a.1, a bug since M5-3f: onto the trail where it goes in,
+            # it went on behind the leader in the building, stuck at the door.)
+            npc.position.update(there)
+            self._in_after(outing, point)
+            return
         npc.position.update(there)
         if location is not None and npc.location != location and there != before:
             npc.location = location
@@ -1317,6 +1389,17 @@ class Outings:
             if rect.colliderect(body.rect) and not previous.colliderect(body.rect):
                 return body
         return None
+
+    def _player_in_the_way(
+        self, npc: NPC, there: pygame.Vector2, heading: pygame.Vector2, previous: pygame.Rect
+    ) -> object | None:
+        player = self._player
+        if player is None or npc.location != campus_id():
+            return None
+        size = npc.body_size_facing((heading.x, heading.y)) if heading.length_squared() else npc.rect.size
+        rect = pygame.Rect((0, 0), size)
+        rect.center = (round(there.x), round(there.y))
+        return PLAYER if rect.colliderect(player) and not previous.colliderect(player) else None
 
     def _walled(self, npc: NPC, location: str | None, point: pygame.Vector2, heading: pygame.Vector2) -> bool:
         """Whether ``npc`` at ``point`` (walking along ``heading``) would be

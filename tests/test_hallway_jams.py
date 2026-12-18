@@ -9,6 +9,8 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
 import pygame  # noqa: E402
 
+import collision  # noqa: E402
+
 import restroom_choice  # noqa: E402
 from restroom_choice import ChoiceSettings  # noqa: E402
 
@@ -35,9 +37,12 @@ def _stuck_and_passes(seed: float, seconds: float) -> tuple[int, int, int]:
     return stuck, sum(traffic.pass_throughs for traffic in manager.school.traffic.values()), walls
 
 
-def test_one_stepped_aside_in_a_restroom_doorway_on_the_way_to_another_floor_gets_out_of_it() -> None:
+def test_one_stepped_aside_in_a_restroom_doorway_on_the_way_to_another_floor_gets_out_of_it(monkeypatch) -> None:
     """Seed 13: at 37 s someone off to 3F gives way at 1F's men's exit and
-    ends up beside it; straight out from there is into the door frame."""
+    ends up beside it; straight out from there is into the door frame.
+    (M5-4b: on 1F, away from the player, anyone held up a second walks on
+    through: here everyone is worked out in full, as then.)"""
+    monkeypatch.setattr(collision.Bodies, "away_from_the_player", lambda self, location, at: False)
     stuck, passes, walls = _stuck_and_passes(13, 50)
     assert stuck == 0 and passes == 0 and walls < 50
 

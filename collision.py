@@ -16,10 +16,12 @@ the stall doors use), so two people pushed onto each other can step apart.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Union
 
 import pygame
+
+from map_data import is_hallway
 
 import npc as npc_module
 from stall_queue import PLAYER, _PlayerMarker
@@ -68,6 +70,7 @@ class Bodies:
         spaces: Mapping[str, str] | None = None,
         mates_of: Mapping[NPC, frozenset[NPC]] | None = None,
         indexed: bool = False,
+        near_stairs: Sequence[pygame.Rect] = (),
     ) -> None:
         """M4-1, ``spaces``: locations that are parts of one and the same
         place (a floor of the big map: its hallway and restrooms), each
@@ -81,6 +84,7 @@ class Bodies:
         self._mates = mates_of or {}
         self._npcs = list(npcs)
         self._player_location = player_location
+        self._near_stairs = list(near_stairs)  # (M5-4b: worked out in full there)
         self._player_rect = player_rect
         self._walker_of = walker_of
         self._maps = dict(maps or {})
@@ -158,6 +162,19 @@ class Bodies:
             return self._player_still_s
         walker = self.walker_of(blocker)
         return walker.still_s if walker is not None else math.inf
+
+    def away_from_the_player(self, location: str | None, at: pygame.Vector2) -> bool:
+        """M5-4b: whether ``at`` in ``location`` is in a hallway of a floor
+        the player is not on (there is a player): out of their sight, so
+        worked out less closely (npc_walker). Not on the stairs nor before
+        them (``near_stairs``): who goes on to the player's floor comes
+        there apart."""
+        player = self._player_location
+        if player is None or location is None or not is_hallway(location):
+            return False
+        if self._place(location) == self._place(player):
+            return False
+        return not any(rect.collidepoint(at) for rect in self._near_stairs)
 
     def player_rect_at(self, location: str | None) -> pygame.Rect | None:
         if (
