@@ -27,23 +27,17 @@ def _points(kind: str) -> list:
     return [at for at, _, _ in garden_mesh(_of(kind)).rows]
 
 
-def test_the_trees_reach_past_the_top_floors_parapet_and_clear_the_building() -> None:
-    for tree in _of("tree"):
-        points = [at for at, _, _ in garden_mesh([tree]).rows]
-        # Seen from 3F over its parapet, not only its foot from 1F.
-        assert max(z for _, _, z in points) > (floor_height(max(FLOORS)) + 65) / 50
-        # The leaves stay half a metre off the parapets, and over the heads
-        # of whoever is on the walkway.
-        assert max(y for _, y, _ in points) < -EDGE / 50 - 0.5
-        over_walkway = [z for _, y, z in points if y > -(WALKWAY[1] + WALKWAY[3]) / 50]
-        assert over_walkway and min(over_walkway) > 2.5
-
-
-def test_the_shrubs_and_flowers_are_seen_over_the_planters_edge() -> None:
-    assert 1.8 < max(z for _, _, z in _points("shrub")) < 3.2
+def test_only_flowers_and_low_bushes_grow_there() -> None:
+    # M1c-6f (the user): no trees in front of the building (they are in the
+    # campus's tree pits), only flowers and low shrubs.
+    assert {f.kind for f in PLAN.garden} == {"bush", "flowers", "notice_board"}
+    earth = min(z for _, _, z in _points("flowers"))
+    assert 0.4 < max(z for _, _, z in _points("bush")) - earth < 0.75
     assert 0.6 < max(z for _, _, z in _points("flowers")) < 1.0  # under the eyes
-    for kind in ("shrub", "bush", "flowers"):
+    for kind in ("bush", "flowers"):
         assert min(z for _, _, z in _points(kind)) >= 0.3
+    # Nothing reaches over the walkway.
+    assert max(y for kind in ("bush", "flowers") for _, y, _ in _points(kind)) < -(WALKWAY[1] + WALKWAY[3]) / 50
 
 
 def test_the_notice_boards_face_the_building_with_papers_on_them() -> None:
@@ -59,8 +53,9 @@ def test_the_notice_boards_face_the_building_with_papers_on_them() -> None:
 
 def test_every_triangle_faces_the_way_its_light_falls() -> None:
     # Counter-clockwise seen from outside, or it would not be drawn.
-    for kind in ("tree", "shrub", "bush", "notice_board"):
+    for kind in ("bush", "notice_board"):
         mesh = garden_mesh(_of(kind)[:1])
+        assert mesh.triangles, kind
         for corners in mesh.triangles:
             (a, na, _), (b, nb, _), (c, nc, _) = (mesh.rows[i] for i in corners)
             u, v = [q - p for p, q in zip(a, b)], [q - p for p, q in zip(a, c)]

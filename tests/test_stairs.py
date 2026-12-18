@@ -226,13 +226,23 @@ def test_out_of_the_ground_floors_hallway_as_far_as_the_planter() -> None:
     _walk(manager, [(STAIRS.down_x, STAIRS.front), (STAIRS.down_x, STAIRS.back), (STAIRS.up_x, STAIRS.back),
                     (STAIRS.up_x, STAIRS.front), (STAIRS.up_x, STAIRS.hallway)])
     assert scene.floor == 1
-    (front,) = [pygame.Rect(f.rect) for f in scene.plan.map.fixtures if f.kind == "planter"]
+    beds = [pygame.Rect(f.rect) for f in scene.plan.map.fixtures if f.kind == "planter"]
+    front = min(beds, key=lambda r: r.x)
     outside = front.top - 40
     _walk(manager, [(STAIRS.up_x, outside)])
     assert player.rect.top > floor_plan(2).map.walkable_bounds[3]  # past where the upper floors end
     assert (scene.floor, scene.elevation) == (1, 0.0)
     blocked = scene.game_map.blocks
+    # M1c-6f: none in front of the stairs: out to the map's edge there.
+    edge = scene.plan.map.walkable_bounds[3]
+    assert player.rect.right < front.left
+    _walk(manager, [(STAIRS.up_x, edge - 20)])
+    assert player.rect.bottom > front.bottom - 20  # past where the planter is, beside it
     body = player.rect.copy()
+    body.bottom = edge
+    assert not blocked(body) and blocked(body.move(0, 1))
+    # In front of the classrooms the planter stops whoever walks out.
+    body.left = front.left + 100
     body.bottom = front.top
     assert not blocked(body) and blocked(body.move(0, 1))
     body.midleft = (0, outside)

@@ -521,10 +521,10 @@ def test_the_buildings_ends_are_open_over_parapets_that_follow_the_stairs(floor)
         walls = [w for w in plan.map.walls if w[0] <= strip_x < w[0] + w[2]]
         assert max(w[1] + w[3] for w in walls) == top  # as far as the stairs' back
         # Along the hallway and the landing in front of the stairs (M1c-5:
-        # on the ground floor nothing, open to the grounds; the planter's
-        # end farthest out).
+        # on the ground floor nothing, open to the grounds; M1c-6f: no
+        # planter in front of the stairs either).
         level = None if floor == min(FLOORS) else high
-        assert _top_at(plan, strip_x, bottom - 1) == (22 if floor == min(FLOORS) else high)
+        assert _top_at(plan, strip_x, bottom - 1) == level
         for y in (bottom - 80, top + depth, top + depth - 50):
             assert _top_at(plan, strip_x, y) == level
         assert _top_at(plan, strip_x, top + 30) == 90 + high  # the landing at the back
@@ -579,9 +579,11 @@ def test_the_ground_floor_has_a_store_room_with_a_small_blue_door_under_both_sta
         assert not any("store" in f.kind for f in (*floor_plan(floor).map.fixtures, *floor_plan(floor).map.scenery))
 
 
-def test_the_ground_floor_is_open_to_a_walkway_with_a_planter_along_it() -> None:
+def test_the_ground_floor_is_open_to_a_walkway_with_planters_along_it() -> None:
     # M1c-1 (the user): no parapet on 1F; 3 m out a brick planter. M1c-5
-    # (the user): none across the walkway's and the hallway's ends.
+    # (the user): none across the walkway's and the hallway's ends. M1c-6f
+    # (the user): two, along the classrooms: none in front of the stairs
+    # and the restrooms, 4 m open between classes 3 and 4.
     plan = floor_plan(min(FLOORS))
     upper = floor_plan(2)
     edge = upper.map.walkable_bounds[3] - PARAPET[0]  # the hallway's
@@ -589,12 +591,20 @@ def test_the_ground_floor_is_open_to_a_walkway_with_a_planter_along_it() -> None
     assert not _fixtures(plan, "parapet") and len(_fixtures(upper, "parapet")) == 3
     (walkway,) = [f.rect for f in plan.map.scenery if f.kind == "walkway"]
     assert walkway == (0, edge, width, 3 * PX_PER_M)
-    (front,) = [pygame.Rect(f.rect) for f in _fixtures(plan, "planter")]
-    assert front.top == edge + 3 * PX_PER_M and front.height == 1.5 * PX_PER_M and front.bottom == bottom
-    assert front.left == 0 and front.right == width
+    west, east = sorted((pygame.Rect(f.rect) for f in _fixtures(plan, "planter")), key=lambda r: r.x)
+    for bed in (west, east):
+        assert bed.top == edge + 3 * PX_PER_M and bed.height == 1.5 * PX_PER_M and bed.bottom == bottom
+    rooms = sorted(plan.classrooms)
+    assert (west.left, east.right) == (rooms[0][0], rooms[-1][0] + rooms[-1][2])
+    assert east.left - west.right == 4 * PX_PER_M
+    middle = (rooms[2][0] + rooms[2][2] + rooms[3][0]) / 2  # the wall between classes 3 and 4
+    assert west.right < middle < east.left
+    for stairs_x, _, stairs_w, _ in plan.stairwells:  # 11 m or more open in front of them
+        assert stairs_x + stairs_w < west.left - 7 * PX_PER_M or stairs_x > east.right + 7 * PX_PER_M
+    assert west.left > 11 * PX_PER_M and width - east.right > 11 * PX_PER_M
     # Nothing in the way between the hallway's wall and the planter, out to
     # both ends.
-    open_floor = pygame.Rect(0, edge - HALLWAY_WIDTH, width, front.top - edge + HALLWAY_WIDTH)
+    open_floor = pygame.Rect(0, edge - HALLWAY_WIDTH, width, west.top - edge + HALLWAY_WIDTH)
     solid = (*plan.map.walls, *(f.rect for f in plan.map.fixtures))
     assert open_floor.collidelist([pygame.Rect(r) for r in solid]) == -1
     for floor in MAP_FLOORS[1:]:
@@ -605,8 +615,9 @@ def test_what_grows_outside_stands_in_the_planters() -> None:
     plan = floor_plan(min(FLOORS))
     beds = [pygame.Rect(f.rect) for f in _fixtures(plan, "planter")]
     kinds = [f.kind for f in plan.garden]
-    assert {"tree", "shrub", "bush", "flowers", "notice_board"} == set(kinds)
-    assert kinds.count("flowers") == len(beds) and kinds.count("tree") >= 6 and kinds.count("notice_board") == 2
+    # M1c-6f (the user): no trees there, only flowers and low shrubs.
+    assert {"bush", "flowers", "notice_board"} == set(kinds)
+    assert kinds.count("flowers") == len(beds) == kinds.count("notice_board") == 2 and kinds.count("bush") >= 10
     for thing in plan.garden:
         assert any(bed.contains(pygame.Rect(thing.rect)) for bed in beds), thing
     solid = [pygame.Rect(f.rect) for f in plan.garden if f.kind != "flowers"]
@@ -628,6 +639,14 @@ def test_nobody_walks_out_at_the_buildings_ends(floor) -> None:
         for x in (0, 13, width - 14, width - 1):
             for y in range(bottom):
                 assert any(r.collidepoint(x, y) for r in solid), (x, y)
+    if floor == min(FLOORS):  # M1c-6f: the planters, open where they are not
+        beds = [pygame.Rect(f.rect) for f in data.fixtures if f.kind == "planter"]
+        for x in range(0, width, 7):
+            assert any(r.collidepoint(x, bottom - 1) for r in solid) == any(b.collidepoint(x, bottom - 1) for b in beds)
+            body = pygame.Rect(min(x, width - 24), bottom - 24, 24, 24)
+            if body.collidelist(beds) == -1:  # out to the map's edge, no farther
+                assert not game_map.blocks(body) and game_map.blocks(body.move(0, 1)), x
+        return
     for x in range(0, width, 7):  # along the hallway's outside
         assert any(r.collidepoint(x, bottom - 1) for r in solid), x
 

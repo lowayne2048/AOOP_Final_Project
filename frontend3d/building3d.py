@@ -39,18 +39,19 @@ from frontend3d.restroom3d import build_restrooms
 from frontend3d.restroom3d import drawn_here as drawn_in_restroom
 from frontend3d import colors3d
 from frontend3d.scene3d import Box, box_color, fixture_heights, fixture_rises, group_of, scene_from_boxes
-from frontend3d.surroundings3d import town
-from frontend3d.world3d import floor_height, to_world
+from frontend3d.campus3d import build_campus
+from frontend3d.world3d import floor_height
 
 # Every floor but the ground floor has the landing halfway down (and the wall
 # across the well and the parapet on it): it is the floor below's landing halfway up, built
 # with that floor.
 SHARED = frozenset({"landing_down", "well_wall_landing_down", "stair_parapet_landing_down"})
 FLOOR_TOP = 2.0  # px: the slab's top, the floor's color; the rest the ceiling's
-# T1-2b: the ground round the building (seen from the windows and over the
-# parapets), just under the ground floor's floor; 40 m out every way.
+# T1-2b: the ground under the building, just under the ground floor's
+# floor; M1c-6b: only a little past it, the campus's ground round it
+# (campus3d).
 GROUND = (-40.0, -3.0)
-GROUND_REACH = 2000
+GROUND_REACH = 10
 # M1c-1: they have ground of their own, no slab.
 OUTSIDE = frozenset({"walkway", "planter"})
 STEPS = ("stair_up_", "stair_down_", "landing_")
@@ -256,9 +257,7 @@ def build_building(plans=None, merge: bool = True, **options):
             Hallway(plan).node.reparentTo(scene.root)
         if plan.garden:  # M1c-1
             scene.root.attachNewNode(garden_mesh(plan.garden).node())
-    (x, y, width, depth) = next(box.rect for box in boxes if box.kind == "ground")
-    (left, back, _), (right, front, _) = to_world(x, y + depth, 0), to_world(x + width, y, 0)
-    town((left, back, right, front)).reparentTo(scene.root)  # M1c-5
+    build_campus().reparentTo(scene.root)  # M1c-6b (M1c-5: the town round the building)
     return scene
 
 

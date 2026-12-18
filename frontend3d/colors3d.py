@@ -176,16 +176,67 @@ SKY: tuple[tuple[float, Color], ...] = (
 )
 HORIZON: Color = SKY[2][1]
 CLOUD, CLOUD_FOOT = (255, 255, 255), (226, 238, 248)
-TOWN_WALL: Color = (226, 218, 200)
 TOWN_LAWN: Color = (168, 204, 124)
 TOWN_WALLS: tuple[Color, ...] = ((244, 236, 218), (232, 222, 206), (222, 230, 232), (240, 224, 206), (236, 236, 230))
 TOWN_ROOFS: tuple[Color, ...] = ((204, 124, 98), (126, 152, 172), (176, 140, 112), (150, 160, 162), (122, 168, 156))
 TOWN_TREES: tuple[Color, ...] = ((124, 178, 98), (110, 164, 92), (140, 190, 108))
 TOWN_WINDOW: Color = (150, 180, 200)
 
+# --- M1c-6: the campus (campus3d; nothing there is lit: these are as seen
+# on a face in the sun, campus3d darkens the others) ---------------------------
+CAMPUS_PAVING: Color = (206, 202, 192)
+CAMPUS_LAWN: Color = (156, 192, 112)
+CAMPUS_WOODS: Color = (132, 174, 98)  # the ecology area's ground
+CAMPUS_ASPHALT: Color = (146, 146, 148)
+CAMPUS_LINE: Color = (244, 244, 240)
+CAMPUS_WALL: Color = (226, 218, 200)
+CAMPUS_WALL_PILLAR: Color = (216, 206, 186)
+CAMPUS_RAIL: Color = (92, 98, 104)
+
+# M1c-6c: the buildings. A palette: the walls, the bands at each floor and
+# round the foot, the glass, the open hallways' shade, their columns.
+# The courtyard group one palette, pale grey-white as the reference
+# (校門參考.jpg; the user); the others Claude's (the user left it to Claude):
+# cream with terracotta bands, brick with cream, the gymnasium's grey.
+CAMPUS_PALETTES: dict[str, dict[str, Color]] = {
+    "courtyard": {"wall": (238, 240, 240), "band": (214, 220, 224), "glass": (158, 188, 210),
+                  "shade": (168, 176, 186), "column": (232, 236, 238), "foot": (196, 202, 206)},
+    "cream": {"wall": (240, 230, 210), "band": (204, 148, 116), "glass": (150, 180, 200),
+              "shade": (176, 168, 158), "column": (236, 226, 206), "foot": (184, 138, 112)},
+    "brick": {"wall": (190, 118, 94), "band": (236, 226, 208), "glass": (150, 180, 200),
+              "shade": (150, 110, 96), "column": (232, 222, 204), "foot": (150, 96, 80)},
+    "hall": {"wall": (226, 226, 222), "band": (176, 186, 194), "glass": (150, 180, 200),
+             "shade": (176, 180, 184), "column": (220, 220, 216), "foot": (170, 174, 178)},
+}
+CAMPUS_ROOF: Color = (204, 204, 200)  # a flat roof's top
+CAMPUS_VAULT: Color = (118, 150, 172)  # a hall's arched metal roof
+CAMPUS_SHED_ROOF: Color = (118, 162, 150)
+CAMPUS_POST: Color = (150, 156, 164)
+CAMPUS_TANK: Color = (214, 218, 222)  # a stainless water tank on a roof
+CLOCK_FACE, CLOCK_RIM, CLOCK_HANDS = (248, 248, 242), (120, 126, 132), (54, 58, 66)
+# M1c-6d: the track, the pitch inside it, the courts (round the lines, in
+# them).
+TRACK: Color = (196, 104, 82)
+CAMPUS_FIELD: Color = (122, 178, 96)
+COURT_COLORS: dict[str, tuple[Color, Color]] = {
+    "tennis": ((96, 150, 112), (74, 124, 156)),
+    "basketball": ((96, 150, 112), (192, 112, 92)),
+    "volleyball": ((96, 150, 112), (214, 156, 96)),
+}
+COURT_NET: Color = (64, 68, 74)
+COURT_RIM: Color = (226, 110, 52)
+# M1c-6e: what grows on the campus (its leaves, bark and shrubs are the
+# planter's GARDEN_*), the tree pits, the benches, the pond.
+CAMPUS_PIT: Color = (204, 200, 190)
+CAMPUS_EARTH: Color = (124, 96, 72)
+CAMPUS_FLOWERS: tuple[Color, ...] = ((236, 92, 116), (246, 206, 72), (244, 240, 232), (214, 120, 196), (240, 150, 70))
+CAMPUS_BENCH: Color = (176, 132, 92)
+POND_WATER: Color = (112, 168, 196)
+POND_STONE: Color = (176, 172, 164)
+
 # --- the rest ------------------------------------------------------------------
 SUNLIGHT: Color = (255, 246, 208)  # its patches on a classroom's floor
-GROUND_COLOR: Color = (150, 186, 108)  # round the building
+GROUND_COLOR: Color = (196, 192, 182)  # under the building (M1c-6b: paved, as the campus round it)
 FLOOR_COLOR: Color = (188, 184, 171)  # a room's tiles
 CEILING_COLOR: Color = (255, 251, 242)
 

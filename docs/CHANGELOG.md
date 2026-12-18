@@ -1047,6 +1047,17 @@ Commit：cd36903
 - 使用者給規格與參考圖（`docs/school/`，只留本機）：前門行政、中段教學、後側運動；本棟自己一棟、窗外是操場；校門進去看到鐘樓，鐘樓下穿堂通到四面有建築的中庭。使用者畫了手繪圖，Claude 按實際尺寸重畫，來回三輪定稿（`C:\AOOP3D\shots\M1c6_campus_final.png`）。
 - 定案：全校 355×245 m；300 m 跑道隔樹列貼北牆，南側直道延伸成 135 m 的 100 m 直線跑道；口字型四棟 4F 對齊（110 m），鐘樓段 5F，統一淺灰白（照 `校門參考.jpg`）；本棟走廊到高中部 40 m；球場用真實尺寸、同種之間留空；不要升旗台；本棟前花圃只種花和矮灌木、不種樹，樹改種在口字型外側的樹穴；大部分是鋪面，少部分草地；圍牆外留淡的城鎮；除本棟外都不能走進去、不標用途；校門 20 m 寬，後門不被樹擋。
 
+### M1c-6b～f 校園（只有外觀）與本棟前花圃
+
+- b 地面與圍牆：新檔 `frontend3d/campus3d.py`（`build_campus`，由 `building3d` 掛上）：鋪面、草地、停車格，挖掉本棟自己的地面；矮牆加欄杆、每 4 m 柱、校門與後門的門柱。城鎮圍牆拿掉，城鎮移到 230 m 外並淡化；`camera3d.FAR_M` 500 m，本棟 `GROUND_REACH` 10 px
+- c 建築：新檔 `campus_buildings3d.py`：口字型四棟（走廊朝中庭）、鐘樓（1F 穿堂、南北兩面時鐘）、其他大樓、拱頂館、單車棚，3F 以上有樓梯頂與水塔；配色 `colors3d.CAMPUS_PALETTES`（Claude 決定，使用者看過）
+- d 運動場：新檔 `sports3d.py`：300 m 跑道與 135 m 直線跑道、足球場、網球／籃球／排球場
+- e 綠化：新檔 `campus_green3d.py`：行道樹與樹穴、生態區、花園、綠帶長椅、池塘
+- f 本棟前花圃：`floor_plan._Floor.outside` 分兩段（樓梯與廁所前約 11.8 m、3 與 4 班之間 4 m 開放），只有花草、矮灌木（`BUSH_EVERY`）與每段一面公告欄；`garden3d` 刪除樹與高灌木的造型
+- 效能：校園不受光、不用著色器，明暗與霧化烤進頂點色，不進陰影相機（否則 p95 從 15 ms 跳到 40 ms 以上）。`--report`（WSL）played 平均／p95 12.06／15.99 ms（校園前 11.42／15.06）
+- 1F 新舊 NPC 對照（8 個種子 200 秒）完全相同；replay digest 不變；完整 pytest 1204 passed、2 xfailed
+- 新測試 23 個（`test_campus3d`、`test_campus_buildings3d`、`test_sports3d`、`test_campus_green3d`）；修改 `test_floor_plan`（4 個）、`test_stairs`（1 個）、`test_garden3d`（樹與高灌木的 2 個合成 1 個）
+
 ### M1c-6a 校園配置資料
 
 - 新檔 `campus_plan.py`：配置的資料（公尺、校園座標），本棟尺寸從 `floor_plan(1)` 量，`to_map`／`from_map` 換算成 1F 地圖座標

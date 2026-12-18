@@ -1,6 +1,6 @@
 """M1c-1: what grows and stands in the planters outside the ground floor
-(floor_plan.FloorPlan.garden): flowers in grass, tall shrubs, bushes, trees
-and the notice boards. Only seen: the planters are what is in the way.
+(floor_plan.FloorPlan.garden): flowers in grass, low bushes and the notice
+boards (M1c-6f: no trees nor tall shrubs; the campus has its trees). Only seen: the planters are what is in the way.
 
 Every shape is made here from triangles, the same each time (its own random
 numbers, seeded by where it stands: the game's are not touched), and all of
@@ -13,16 +13,13 @@ from math import cos, pi, sin
 from random import Random
 
 from frontend3d.colors3d import (
-    GARDEN_BARK as BARK,
     GARDEN_BOARD as BOARD,
     GARDEN_BOARD_FOOT as BOARD_FOOT,
     GARDEN_BOARD_FRAME as BOARD_FRAME,
     GARDEN_BUSH as BUSH,
     GARDEN_FLOWERS as FLOWERS,
     GARDEN_GRASS as GRASS,
-    GARDEN_LEAVES as LEAVES,
     GARDEN_PAPERS as PAPERS,
-    GARDEN_SHRUB as SHRUB,
 )
 from frontend3d.geometry import Mesh, Rgb
 from frontend3d.world3d import to_world
@@ -31,10 +28,6 @@ from map_data import FP_FIXTURE_HEIGHTS, Fixture
 EARTH = FP_FIXTURE_HEIGHTS["planter_earth"][1]  # px up: what they stand on
 
 # Sizes in metres.
-TREE_HEIGHT = (9.4, 11.0)  # over the ground: past the top floor's parapet
-TRUNK = (0.17, 0.11)  # its radius at the foot, at the top
-SHRUB_HEIGHT = (2.0, 2.6)
-SHRUB_RADIUS = 0.38
 GRASS_PER_M2, FLOWERS_PER_M2 = 42, 13
 GRASS_HEIGHT = (0.16, 0.32)
 BLADE = 0.04  # half a blade's width at its foot
@@ -54,38 +47,10 @@ def _middle(thing: Fixture):
     return to_world(x + width / 2, y + depth / 2, EARTH)
 
 
-def _tree(mesh: Mesh, thing: Fixture, random: Random) -> None:
-    """Leaves from over the walkway's headroom to past the top floor's
-    parapet, in three tiers, on boughs from the trunk."""
-    x, y, ground = _middle(thing)
-    top = random.uniform(*TREE_HEIGHT)
-    foot, neck = TRUNK
-    fork = 3.0
-    mesh.lathe((x, y, ground), [(0, foot * 1.4), (0.3, foot), (fork, foot * 0.85), (top - 2.0, neck)], BARK, 8)
-    turn = random.uniform(0, 2 * pi)
-    for tier, (height, parts, out, size) in enumerate(
-        ((4.5, 5, 1.10, 0.95), ((4.5 + top - 1.4) / 2, 5, 0.95, 1.05), (top - 1.4, 3, 0.45, 0.95))
-    ):
-        for part in range(parts):
-            angle = turn + 0.6 * tier + 2 * pi * part / parts
-            reach = out * random.uniform(0.9, 1.1)
-            at = (x + reach * cos(angle), y + reach * sin(angle), height + random.uniform(-0.3, 0.3))
-            across = size * random.uniform(0.9, 1.0)
-            if tier == 0:  # a bough to it
-                mesh.limb((x, y, fork + 0.1), at, 0.07, BARK)
-            mesh.ball(at, (across, across * random.uniform(0.9, 1.1)), LEAVES[(part + tier) % 3], random)
-
-
-def _shrub(mesh: Mesh, thing: Fixture, random: Random) -> None:
-    height = random.uniform(*SHRUB_HEIGHT)
-    shape = ((0, 0.75), (0.12, 0.95), (0.3, 1.0), (0.5, 0.92), (0.7, 0.72), (0.86, 0.45), (1.0, 0.04))
-    rings = [(height * up, SHRUB_RADIUS * out) for up, out in shape]
-    mesh.lathe(_middle(thing), rings, SHRUB, 10, 0.07, random)
-
-
 def _bush(mesh: Mesh, thing: Fixture, random: Random) -> None:
     x, y, ground = _middle(thing)
-    for at, size in ((-0.36, 0.40), (0.34, 0.44), (0.0, 0.52)):
+    # M1c-6f: about 0.6 m over the earth (the user: low).
+    for at, size in ((-0.31, 0.34), (0.29, 0.37), (0.0, 0.44)):
         mesh.ball((x + at, y + random.uniform(-0.08, 0.08), ground + size * 0.55), (size, size * 0.85), BUSH, random)
 
 
@@ -140,8 +105,6 @@ def _notice_board(mesh: Mesh, thing: Fixture, random: Random) -> None:
 
 
 _SHAPES = {
-    "tree": _tree,
-    "shrub": _shrub,
     "bush": _bush,
     "flowers": _flowers,
     "notice_board": _notice_board,

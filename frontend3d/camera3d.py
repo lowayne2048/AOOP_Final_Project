@@ -7,7 +7,7 @@ from fp_camera import DEFAULT_FOV_DEG, DEFAULT_HORIZON
 from frontend3d.world3d import heading, pitch, to_world
 
 NEAR_M = 0.05
-FAR_M = 300.0
+FAR_M = 500.0  # M1c-6b: across the campus and the town past its wall
 
 
 def setup_lens(lens, aspect: float, fov_deg: float = DEFAULT_FOV_DEG, horizon: float = DEFAULT_HORIZON) -> None:

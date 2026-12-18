@@ -1,7 +1,8 @@
 """M1c-5: what is far away: the sky with its clouds (painted on a dome that
 goes with the camera) and, past the school's wall, the town: grass, low
 houses and trees, paler the farther off they are. No light falls on any of
-it (its shades are in its colors) and nobody gets there.
+it (its shades are in its colors) and nobody gets there. M1c-6b: round the
+campus (campus3d, which has the wall), pale (the user).
 """
 
 from __future__ import annotations
@@ -19,7 +20,6 @@ from frontend3d.colors3d import (
     TOWN_LAWN as LAWN,
     TOWN_ROOFS as ROOFS,
     TOWN_TREES as TREES,
-    TOWN_WALL as WALL,
     TOWN_WALLS as WALLS,
     TOWN_WINDOW as WINDOW,
 )
@@ -31,9 +31,10 @@ AROUND = 48  # how many faces round
 SIDE = 0.86  # how bright a wall away from the sun is
 # Metres past the school's wall.
 NEAR, FAR = 6.0, 95.0
-HOUSES = 150
-WOODS = 190
+HOUSES = 230
+WOODS = 260
 HAZE = 0.72  # the share of the horizon's color at the far end
+PALE = 0.28  # M1c-6b (the user): the share even at the wall
 FOOT = -0.08  # m: the ground
 
 
@@ -102,7 +103,7 @@ def hang_sky(base) -> NodePath:
 
 def town(bounds) -> NodePath:
     """Round ``bounds`` (the school's ground: left, back, right, front, in
-    the world's metres)."""
+    the world's metres; its wall is campus3d's)."""
     mesh = Mesh("town")
     left, back, right, front = bounds
     random = Random("town")
@@ -117,11 +118,6 @@ def town(bounds) -> NodePath:
                 for at, out in ((inner[a], near), (outer[a], far), (outer[b], far), (inner[b], near))
             ]
             mesh.triangles += [(corners[0], corners[1], corners[2]), (corners[0], corners[2], corners[3])]
-    # The school's wall, its top lighter.
-    for (x0, y0), (x1, y1) in zip(_ring(bounds, 0), _ring(bounds, 0)[1:] + _ring(bounds, 0)[:1]):
-        low = (min(x0, x1) - 0.15, min(y0, y1) - 0.15, FOOT)
-        high = (max(x0, x1) + 0.15, max(y0, y1) + 0.15, 1.9)
-        _shaded_box(mesh, low, high, WALL, 0.0)
     things = []
     for make, count in ((_house, HOUSES), (_tree, WOODS)):
         for _ in range(count):
@@ -153,7 +149,7 @@ def _somewhere(bounds, out: float, random: Random):
 
 
 def _hazy(color: Rgb, out: float, bright: float = 1.0) -> Rgb:
-    share = HAZE * min(1.0, max(0.0, out) / FAR) ** 0.7 + 0.08
+    share = HAZE * min(1.0, max(0.0, out) / FAR) ** 0.7 + PALE
     return tuple(round(c * bright + (h - c * bright) * share) for c, h in zip(color, HORIZON))
 
 

@@ -124,11 +124,15 @@ STORE_DOOR = round(0.8 * PX_PER_M)
 STORE_DOOR_JAMB = 4
 # M1c-1 (the user): the ground floor's hallway has no parapet: past its edge
 # a walkway as high, 3 m wide, then a brick planter 1.5 m deep. What grows
-# in it: garden3d.
+# in it: garden3d. M1c-6f (the user): only flowers and low bushes, no trees
+# (they are in the campus's tree pits); two beds, along the classrooms,
+# none in front of the stairs and the restrooms nor in the middle (between
+# classes 3 and 4) PLANTER_GAP wide.
 WALKWAY_WIDTH = 3 * PX_PER_M
 PLANTER = round(1.5 * PX_PER_M)
 PLANTER_EDGE = 5
-TREE_EVERY = 11 * PX_PER_M
+PLANTER_GAP = 4 * PX_PER_M
+BUSH_EVERY = 4 * PX_PER_M
 # M1c-4: the restrooms' windows, high in the outer wall, over the stalls'
 # partitions: one where V5 has each of its own (heights: map_data).
 VENT_WIDTH = 42  # 0.84 m
@@ -364,7 +368,7 @@ class _Floor:
         starts = _parapet_starts(self.bottom)
         garden: tuple[Fixture, ...] = ()
         if on_ground:
-            garden = self.outside(width)
+            garden = self.outside(width, classrooms)
         else:
             self.fixtures.append(
                 Fixture("parapet", (WALL, self.parapet_top, width - 2 * WALL, PARAPET[0]), "Parapet")
@@ -450,38 +454,35 @@ class _Floor:
         things += [Fixture("hallway_lamp", _round(middle, lamp_y, *HALLWAY_LAMP)) for middle in sorted(middles)]
         return tuple(things)
 
-    def outside(self, width: int) -> tuple[Fixture, ...]:
+    def outside(self, width: int, classrooms) -> tuple[Fixture, ...]:
         """M1c-1: past the ground floor's hallway: the walkway and the
-        planter along it (M1c-5, the user: none across the hallway's ends,
-        open to the grounds; the player stops at the map's edge, unseen).
-        Returns what grows and stands in it (FloorPlan.garden)."""
+        planters along it (M1c-5, the user: none across the hallway's ends,
+        open to the grounds; the player stops at the map's edge, unseen;
+        M1c-6f: two, along the classrooms, open in the middle).
+        Returns what grows and stands in them (FloorPlan.garden)."""
         front = self.parapet_top + WALKWAY_WIDTH
         self.scenery.append(Fixture("walkway", (0, self.parapet_top, width, WALKWAY_WIDTH)))
-        beds = ((0, front, width, PLANTER),)
+        start = min(room[0] for room in classrooms)
+        end = max(room[0] + room[2] for room in classrooms)
+        middle = (start + end) // 2
+        beds = (
+            (start, front, middle - PLANTER_GAP // 2 - start, PLANTER),
+            (middle + PLANTER_GAP // 2, front, end - middle - PLANTER_GAP // 2, PLANTER),
+        )
         for bed in beds:
             x, y, w, h = bed
             inside = (x + PLANTER_EDGE, y + PLANTER_EDGE, w - 2 * PLANTER_EDGE, h - 2 * PLANTER_EDGE)
             self.fixtures.append(Fixture("planter", bed))
             self.scenery += [Fixture("planter_edge", bed), Fixture("planter_earth", inside)]
         garden = [Fixture("flowers", bed) for bed in beds]
-        # Along the walkway: trees, four tall shrubs between every two and
-        # bushes behind them; a notice board in two of the gaps.
-        count = width // TREE_EVERY
-        every = width / count
+        # In each bed a notice board in the middle, low bushes along its back.
         back = front + PLANTER
-        for index in range(count):
-            tree_x = round(every * (index + 0.5))
-            garden.append(Fixture("tree", (tree_x - 10, back - 40, 20, 20)))
-            if index == count - 1:
-                break
-            between = round(every * (index + 1))
-            if index in (1, count - 3):
-                garden.append(Fixture("notice_board", (between - 60, front + 22, 120, 4)))
-                shrubs = ()
-            else:
-                shrubs = (-66, -22, 22, 66)
-            garden += [Fixture("shrub", (between + at - 20, back - 48, 40, 40)) for at in shrubs]
-            garden += [Fixture("bush", (between + at - 28, back - 40, 56, 34)) for at in (-150, 150)]
+        for x, _, w, _ in beds:
+            garden.append(Fixture("notice_board", (x + w // 2 - 60, front + 22, 120, 4)))
+            count = w // BUSH_EVERY
+            for index in range(count):
+                at = x + round(w * (index + 0.5) / count)
+                garden.append(Fixture("bush", (at - 28, back - 40, 56, 34)))
         return tuple(garden)
 
     # --- rooms -----------------------------------------------------------------
