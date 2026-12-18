@@ -51,7 +51,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 | `frontend3d/` | Panda3D 第一人稱（只有大地圖）。只讀遊戲狀態，不寫回；遊戲程式只有 `main.py` 匯入它。造型：`classroom3d`、`hallway3d`、`restroom3d`、`garden3d`、`surroundings3d`；校園（M1c-6，只看得到）：`campus3d`、`campus_buildings3d`、`sports3d`、`campus_green3d`；人物：`looks3d`、`figure3d`、`motion3d`、`people3d`、`desks3d`、`sight3d`；介面：`menu3d`、`hud3d`、`debug3d`；顏色：`colors3d` |
 | `scenes.py`、`floor_scene.py`、`school.py`、`bumps.py` | `SceneManager`、`StartScene`、`GameState`；`PlayScene`、`FloorScene`（大地圖）；全校的廁所與 NPC（`School`）；撞人冷卻（`Bumps`） |
 | `map_data.py`、`floor_plan.py`、`layout_prototypes.py`、`campus_plan.py` | 舊版地圖座標與樓層 ID；大地圖每層的 `MapData`；廁所布局 V5（V1～V4 已在 RF-2a 移除）；校園配置（M1c-6，俯視圖 `tools/campus_map.py`） |
-| `game_map.py`、`render_geometry.py`、`fp_camera.py` | 碰撞、牆段與射線、第一人稱鏡頭 |
+| `game_map.py`、`campus_ground.py`、`render_geometry.py`、`fp_camera.py` | 碰撞（M1c-7b：玩家可走出本棟到校園，撞牆加便意）、校園的碰撞、牆段與射線、第一人稱鏡頭 |
 | `restroom_layout.py` | NPC 在廁所走與排的幾何（`QueueLine`、`Lane`、`TailJoinLayout`） |
 | `player.py`、`body_shape.py`、`collision.py` | 玩家移動；身體方向；每幀的碰撞快照 `Bodies` |
 | `npc.py`、`gender.py`、`behavior.py`、`classmates.py`、`class_roster.py` | NPC 類別階層、隔間內行為、坐著的同學、每班名冊與學生編號（`2-1-66`） |

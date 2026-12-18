@@ -1,6 +1,7 @@
-"""M1c-6b: the campus round the home building (campus_plan), seen only:
-nobody walks out there. M1c-6b: the ground (paved but for the lawns), the
-parking's lines, the wall with its gates, the town past it
+"""M1c-6b: the campus round the home building (campus_plan), drawn only
+(M1c-7b: the player walks it, campus_ground; what blocks is campus_plan's).
+M1c-6b: the ground (paved but for the lawns), the parking's lines, the wall
+with its gates (M1c-6g: brick, the gates shut), the town past it
 (surroundings3d.town); M1c-6c: the buildings (campus_buildings3d); M1c-6d:
 the track and the courts (sports3d); M1c-6e: the trees, the gardens, the
 pond (campus_green3d).
@@ -26,6 +27,7 @@ from panda3d.core import NodePath
 import campus_plan as cp
 from frontend3d import colors3d
 from frontend3d.geometry import Mesh, Rgb
+from frontend3d.scene3d import lay_bricks
 from frontend3d.shapes3d import NO_SHADOW
 from frontend3d.surroundings3d import town
 
@@ -38,12 +40,17 @@ HAZE_REACH = 300.0
 # Layers on the ground, from the bottom.
 PAVING, LAWN, MARKS = 0, 1, 2
 
-WALL_LOW = 0.7  # the low wall under the railing
 WALL_THICK = 0.25
-PILLAR, PILLAR_EVERY = 0.4, 4.0
+COPING = 0.06  # the top of the wall
+PILLAR, PILLAR_EVERY = 0.45, 4.0
 RAIL = 0.06
-GATE_PILLAR = 1.0  # a gate's pillars: square, this wide
+GATE_PILLAR = cp.GATE_PILLAR  # a gate's pillars: square, this wide
 GATE_PILLAR_HIGH = 2.8
+GATE_LOW, GATE_HIGH = 0.12, 1.7  # a shut gate's bars: on wheels, this high
+# The bars' texture: (width, height, the bar's width) px, a bar every
+# BAR_EVERY m.
+BAR_PX = (16, 4, 4)
+BAR_EVERY = 0.13
 
 PARKING_BAY = (2.5, 5.0)
 PARKING_LINE = 0.12
@@ -70,10 +77,14 @@ def ground_layers() -> dict[int, Mesh]:
     return layers
 
 
-def wall_mesh() -> Mesh:
-    mesh = Mesh("campus_wall")
-    _wall(mesh)
-    return mesh
+def wall_meshes() -> dict[str, Mesh]:
+    """The wall's meshes: ``bricks`` (scene3d's texture laid on them, the
+    color their mortar's), ``caps`` (the coping and the pillars' caps),
+    ``iron`` (the shut gates' frames), ``bars`` (faces the bars' texture is
+    laid on: the gates')."""
+    parts = {name: Mesh(f"campus_wall_{name}") for name in ("bricks", "caps", "iron", "bars")}
+    _wall(parts)
+    return parts
 
 
 def build_campus() -> NodePath:
@@ -81,9 +92,13 @@ def build_campus() -> NodePath:
     for layer, mesh in ground_layers().items():
         finish(mesh, shade=False)
         root.attachNewNode(mesh.node()).setDepthOffset(layer)
-    for mesh in (wall_mesh(),):
+    for name, mesh in wall_meshes().items():
         finish(mesh)
-        root.attachNewNode(mesh.node())
+        node = root.attachNewNode(mesh.node())
+        if name == "bricks":
+            lay_bricks(node, colors3d.CAMPUS_BRICK)
+        elif name == "bars":
+            lay_bars(node)
     from frontend3d.campus_buildings3d import build_buildings  # (it builds on this module)
 
     build_buildings().reparentTo(root)  # M1c-6c
@@ -189,31 +204,94 @@ def wall_runs() -> list[tuple[cp.Spot, cp.Spot]]:
     return runs
 
 
-def _wall(mesh: Mesh) -> None:
-    """A low wall with a railing on it between pillars; at each gate two
-    tall pillars, the gate itself pushed open out of sight."""
-    color, rail, pillar = colors3d.CAMPUS_WALL, colors3d.CAMPUS_RAIL, colors3d.CAMPUS_WALL_PILLAR
+def _wall(parts: dict[str, Mesh]) -> None:
+    """M1c-6g (the user, as 校門參考.jpg): an orange-red brick wall (the
+    user: all brick, no railing on it: bars flicker from afar) between
+    brick pillars, a coping on top; at each gate two big brick pillars and
+    the gate shut (the user: nobody goes out)."""
+    bricks, caps, iron, bars = (parts[name] for name in ("bricks", "caps", "iron", "bars"))
+    mortar, cap = colors3d.CAMPUS_WALL, colors3d.CAMPUS_WALL_CAP
     half = WALL_THICK / 2
     high = cp.WALL_HEIGHT
     for (ax, ay), (bx, by) in wall_runs():
         if ax == bx:
-            campus_box(mesh, (ax - half, ay, 0), (ax + half, by, WALL_LOW), color)
-            for z in (high - RAIL, (WALL_LOW + high) / 2):
-                campus_box(mesh, (ax - RAIL, ay, z), (ax + RAIL, by, z + RAIL), rail)
+            campus_box(bricks, (ax - half, ay, 0), (ax + half, by, high - COPING), mortar)
+            campus_box(caps, (ax - half - 0.03, ay, high - COPING), (ax + half + 0.03, by, high), cap)
             spots = [(ax, y) for y in _every(ay, by)]
         else:
-            campus_box(mesh, (ax, ay - half, 0), (bx, ay + half, WALL_LOW), color)
-            for z in (high - RAIL, (WALL_LOW + high) / 2):
-                campus_box(mesh, (ax, ay - RAIL, z), (bx, ay + RAIL, z + RAIL), rail)
+            campus_box(bricks, (ax, ay - half, 0), (bx, ay + half, high - COPING), mortar)
+            campus_box(caps, (ax, ay - half - 0.03, high - COPING), (bx, ay + half + 0.03, high), cap)
             spots = [(x, ay) for x in _every(ax, bx)]
         p = PILLAR / 2
         for x, y in spots:
-            campus_box(mesh, (x - p, y - p, 0), (x + p, y + p, high + 0.1), pillar)
+            campus_box(bricks, (x - p, y - p, 0), (x + p, y + p, high + 0.1), mortar)
+            campus_box(caps, (x - p - 0.03, y - p - 0.03, high + 0.1), (x + p + 0.03, y + p + 0.03, high + 0.16), cap)
     p = GATE_PILLAR
     for gate in cp.GATES:
         for x in (gate.x0 - p, gate.x1):
-            campus_box(mesh, (x, gate.y - p / 2, 0), (x + p, gate.y + p / 2, GATE_PILLAR_HIGH), pillar)
-            campus_box(mesh, (x - 0.08, gate.y - p / 2 - 0.08, GATE_PILLAR_HIGH), (x + p + 0.08, gate.y + p / 2 + 0.08, GATE_PILLAR_HIGH + 0.2), rail)
+            campus_box(bricks, (x, gate.y - p / 2, 0), (x + p, gate.y + p / 2, GATE_PILLAR_HIGH), mortar)
+            campus_box(caps, (x - 0.08, gate.y - p / 2 - 0.08, GATE_PILLAR_HIGH), (x + p + 0.08, gate.y + p / 2 + 0.08, GATE_PILLAR_HIGH + 0.2), cap)
+        _shut(iron, bars, gate)
+
+
+def _shut(iron: Mesh, bars: Mesh, gate: cp.Gate) -> None:
+    """A gate shut: a sliding gate from pillar to pillar (its rails on
+    little wheels, its bars), the box that drives it at its west end."""
+    y, low, high = gate.y, GATE_LOW, GATE_HIGH
+    for z in (low, high - RAIL):
+        campus_box(iron, (gate.x0, y - RAIL, z), (gate.x1, y + RAIL, z + RAIL), colors3d.CAMPUS_IRON)
+    for x in _every(gate.x0, gate.x1)[1:-1]:
+        campus_box(iron, (x - 0.05, y - 0.05, 0), (x + 0.05, y + 0.05, low), colors3d.CAMPUS_IRON)
+    _bars(bars, (gate.x0, y), (gate.x1, y), low, high)
+    campus_box(iron, (gate.x0, y - 0.3, 0), (gate.x0 + 0.5, y + 0.3, high + 0.1), colors3d.CAMPUS_IRON)
+
+
+def _bars(mesh: Mesh, a: cp.Spot, b: cp.Spot, low: float, high: float) -> None:
+    """Where iron bars stand (a shut gate), a face each way: the bars are
+    its texture (``lay_bars``), see-through between them."""
+    (ax, ay), (bx, by) = a, b
+    corners = [world(ax, ay, FOOT + low), world(bx, by, FOOT + low), world(bx, by, FOOT + high), world(ax, ay, FOOT + high)]
+    mesh.flat(corners, colors3d.CAMPUS_IRON)
+    mesh.flat(corners[::-1], colors3d.CAMPUS_IRON)
+
+
+def lay_bars(node: NodePath) -> None:
+    """Upright bars every ``BAR_EVERY`` along the faces under ``node``, by
+    world position (along x or y, whichever way the wall runs), see-through
+    between them; mipmapped, so far off a faint band, not a flicker."""
+    from panda3d.core import LMatrix4, TexGenAttrib, TextureStage, TransformState, TransparencyAttrib
+
+    stage = TextureStage.getDefault()
+    node.setTexture(stage, bar_texture())
+    node.setTexGen(stage, TexGenAttrib.MWorldPosition)
+    along = 1 / BAR_EVERY
+    node.setTexTransform(stage, TransformState.makeMat(LMatrix4(along, 0, 0, 0, along, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)))
+    node.setTransparency(TransparencyAttrib.MAlpha)
+    node.setDepthWrite(False)
+    node.setBin("transparent", 0)
+
+
+_bar_texture = None
+
+
+def bar_texture():
+    global _bar_texture
+    if _bar_texture is None:
+        from panda3d.core import PNMImage, SamplerState, Texture
+
+        image = PNMImage(BAR_PX[0], BAR_PX[1], 4)
+        image.fill(1.0, 1.0, 1.0)
+        image.alphaFill(0.0)
+        for px in range(BAR_PX[2]):
+            for py in range(BAR_PX[1]):
+                image.setAlpha(px, py, 1.0)
+        _bar_texture = Texture("bars")
+        _bar_texture.load(image)
+        _bar_texture.setWrapU(SamplerState.WM_repeat)
+        _bar_texture.setWrapV(SamplerState.WM_repeat)
+        _bar_texture.setMinfilter(SamplerState.FT_linear_mipmap_linear)
+        _bar_texture.setAnisotropicDegree(4)
+    return _bar_texture
 
 
 def _every(a: float, b: float) -> list[float]:

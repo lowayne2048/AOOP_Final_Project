@@ -20,6 +20,7 @@ import pygame
 
 from floor_plan import FLIGHT, MAP_FLOORS, STAIR_WALL, TREAD, FloorPlan, floor_plan
 from fp_camera import FirstPersonCamera
+from campus_ground import campus_ground
 from game_map import GameMap, update_stall_doors
 from map_data import FP_EYE_HEIGHT, FP_FLOOR_HEIGHT, FP_RISER, MapData
 from npc import NPC
@@ -118,18 +119,19 @@ class PlayScene:
         if not self.manager.playing:
             return
         npcs = self.manager.school.npcs_at(self.stall_manager.restroom_id)
+        # R1c: the player can run in a restroom too.
+        running = held(pressed_keys, pygame.K_LSHIFT) or held(pressed_keys, pygame.K_RSHIFT)
         self.player.update(
             dt,
             pressed_keys,
             self.game_map,
-            # R1c: the player can run in a restroom too.
-            running=held(pressed_keys, pygame.K_LSHIFT)
-            or held(pressed_keys, pygame.K_RSHIFT),
+            running=running,
             obstacles=[npc.rect for npc in npcs],
             facing_deg=self.player.yaw_deg if self.manager.first_person else None,
         )
         for line in self.manager.player_bumped([npcs[i] for i in self.player.bumped]):
             self._show_message(line)
+        self.manager.player_hit_wall(self.player.hit_wall, running=running)  # M1c-7b
         self._report_door_contacts()
         for message in self.manager.school.take_player_notices(self.stall_manager.restroom_id):
             self._show_message(message)
@@ -271,6 +273,8 @@ class FloorScene(PlayScene):
             if floor != plan.floor:
                 manager_ = StallManager(other.location_id, other.map.stalls, any_restroom=True)
                 self.maps[floor] = GameMap(other.map, manager_)
+        # M1c-7b (the user): out of the ground floor, the whole campus.
+        self.maps[min(MAP_FLOORS)].grounds = campus_ground()
         self.plan = plan
         self.elevation = 0.0
         self.eye_elevation = 0.0

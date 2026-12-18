@@ -1047,6 +1047,16 @@ Commit：cd36903
 - 使用者給規格與參考圖（`docs/school/`，只留本機）：前門行政、中段教學、後側運動；本棟自己一棟、窗外是操場；校門進去看到鐘樓，鐘樓下穿堂通到四面有建築的中庭。使用者畫了手繪圖，Claude 按實際尺寸重畫，來回三輪定稿（`C:\AOOP3D\shots\M1c6_campus_final.png`）。
 - 定案：全校 355×245 m；300 m 跑道隔樹列貼北牆，南側直道延伸成 135 m 的 100 m 直線跑道；口字型四棟 4F 對齊（110 m），鐘樓段 5F，統一淺灰白（照 `校門參考.jpg`）；本棟走廊到高中部 40 m；球場用真實尺寸、同種之間留空；不要升旗台；本棟前花圃只種花和矮灌木、不種樹，樹改種在口字型外側的樹穴；大部分是鋪面，少部分草地；圍牆外留淡的城鎮；除本棟外都不能走進去、不標用途；校門 20 m 寬，後門不被樹擋。
 
+### M1c-6g～7c 紅磚圍牆、走遍校園、撞牆便意、小地圖
+
+- 6g 圍牆：照 `校門參考.jpg` 的橘紅磚牆，整面磚到頂（使用者：欄杆遠看眼花），磚柱每 4 m、壓頂；校門與後門關著（伸縮門）；警衛室改紅磚。`scene3d.brick_texture` 可指定磚色
+- 7a 擋路資料：`campus_plan.obstacles()`、`walk_area()`、`to_map_rect`；小東西的位置（灌木、長椅、棚柱、球網、籃球架、球門、圍網）移到 `campus_plan`，3D 照著畫（除了網球場圍網南側新開的 2 m 門，畫面完全不變）；大樓旁的磚花圃 7 段（`PLANTERS`，使用者：不然太空）
+- 7b 走出本棟：新檔 `campus_ground.py`（`CampusGround`，5 m 方格索引）；`GameMap.blocks_player`（1F 地圖外查校園）、`wall_hit`；NPC 與 A* 仍只用本棟地圖。撞牆加便意（使用者）：`Player.hit_wall`（正面，`HEAD_ON`）、`Bumps.hit_wall`（新的一次、離牆 1 秒冷卻）、`SceneManager.player_hit_wall`、`UrgencySettings.wall_walking_penalty` 1.5／`wall_running_penalty` 4
+- 7c 小地圖：1F 底下畫校園俯視圖，玩家在本棟外時縮小到約 80 m 寬
+- `garden3d` 的矮灌木沿 rect 較長的一邊排（本棟的不變）
+- 檢查：replay digest 不變；NPC 新舊對照（4 個種子 100 秒）完全相同；完整 pytest 1222 passed、2 xfailed（7c 時）；每幀時間在校園裡約 13 ms
+- 新測試：`tests/test_campus_ground.py` 9 個、`test_campus_plan.py` 7 個、`test_campus3d.py`、`test_sports3d.py`、`test_campus_green3d.py`、`test_hud3d.py` 各 1 個；修改 `test_campus3d.py` 的圍牆測試（校門關著、整面磚）
+
 ### M1c-6b～f 校園（只有外觀）與本棟前花圃
 
 - b 地面與圍牆：新檔 `frontend3d/campus3d.py`（`build_campus`，由 `building3d` 掛上）：鋪面、草地、停車格，挖掉本棟自己的地面；矮牆加欄杆、每 4 m 柱、校門與後門的門柱。城鎮圍牆拿掉，城鎮移到 230 m 外並淡化；`camera3d.FAR_M` 500 m，本棟 `GROUND_REACH` 10 px

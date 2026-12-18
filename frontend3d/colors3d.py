@@ -189,9 +189,14 @@ CAMPUS_LAWN: Color = (156, 192, 112)
 CAMPUS_WOODS: Color = (132, 174, 98)  # the ecology area's ground
 CAMPUS_ASPHALT: Color = (146, 146, 148)
 CAMPUS_LINE: Color = (244, 244, 240)
-CAMPUS_WALL: Color = (226, 218, 200)
-CAMPUS_WALL_PILLAR: Color = (216, 206, 186)
-CAMPUS_RAIL: Color = (92, 98, 104)
+CAMPUS_RAIL: Color = (92, 98, 104)  # the courts' fences
+# M1c-6g (the user, as 校門參考.jpg): the wall orange-red brick: its mortar
+# (the bricks scene3d's texture of CAMPUS_BRICK times it), the pillars'
+# caps, the bars and the gates.
+CAMPUS_WALL: Color = (232, 222, 208)
+CAMPUS_BRICK = (0.86, 0.46, 0.30)
+CAMPUS_WALL_CAP: Color = (214, 208, 196)
+CAMPUS_IRON: Color = (66, 70, 74)
 
 # M1c-6c: the buildings. A palette: the walls, the bands at each floor and
 # round the foot, the glass, the open hallways' shade, their columns.

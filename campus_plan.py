@@ -2,8 +2,8 @@
 (2026-12-18, NOTES.md; the drawing C:\\AOOP3D\\shots\\M1c6_campus_final.png).
 
 Only data: where each building, court, the track, the trees, the lawns and
-the pond are. Nothing here is drawn or walked yet (M1c-6b..e build it in
-frontend3d; tools/campus_map.py draws it from above to check it).
+the pond are (M1c-6b..e build them in frontend3d; tools/campus_map.py draws
+it from above to check it; M1c-7b: campus_ground walks it).
 
 The campus's own frame: metres, x east, y north, (0, 0) the south-west
 corner inside the wall. The home building (the game's, floor_plan) stands
@@ -12,8 +12,9 @@ with its hallway's outer edge on HOME_SOUTH, its middle on HOME_MIDDLE_X;
 down: north is the map's top, where the classrooms' windows are).
 
 The names are for the drawing from above only: the buildings carry no signs
-(the user: nothing says what a building is for). Everything but the home
-building is only seen: none is walked into.
+(the user: nothing says what a building is for). None but the home building
+is walked into; M1c-7a: what blocks the player out there (``obstacles``,
+``walk_area``; campus_ground puts them on the ground floor's map).
 """
 
 from __future__ import annotations
@@ -240,6 +241,40 @@ def pond_path() -> tuple[Spot, ...]:
     return tuple(out)
 
 
+# Brick planters as the home building's (the user: some by the buildings,
+# or it is too bare), 1.5 m off a side with windows: the rect, and which
+# way the building is (its low bushes along that side of the bed).
+PLANTER_DEEP = 1.5
+PLANTERS: tuple[tuple[Rect, str], ...] = (
+    ((33.5, 89.0, 53.5, 90.5), "north"),  # 科學大樓, south of it
+    ((48.5, 125.0, 68.5, 126.5), "north"),  # 藝能大樓
+    ((76.5, 55.0, 78.0, 73.0), "west"),  # 活動中心, east of it
+    ((279.0, 104.0, 280.5, 124.0), "east"),  # 圖書館, west of it
+    ((308.0, 145.0, 328.0, 146.5), "north"),  # 社團大樓
+    ((279.0, 11.0, 280.5, 25.0), "east"),  # 專科教室大樓
+    ((295.0, 202.0, 296.5, 222.0), "east"),  # 體育館
+)
+PLANTER_BUSH_EVERY = 4.0
+
+
+def planter_bushes(rect: Rect, side: str) -> list[Spot]:
+    """Low bushes along a planter's side by the building, every
+    PLANTER_BUSH_EVERY m."""
+    x0, y0, x1, y1 = rect
+    along_x = side in ("north", "south")
+    length = (x1 - x0) if along_x else (y1 - y0)
+    count = max(1, round(length / PLANTER_BUSH_EVERY))
+    inset = 0.55  # (a bush about 0.45 round: inside the bed)
+    out = []
+    for i in range(count):
+        at = (i + 0.5) / count
+        if along_x:
+            out.append((x0 + (x1 - x0) * at, y1 - inset if side == "north" else y0 + inset))
+        else:
+            out.append((x1 - inset if side == "east" else x0 + inset, y0 + (y1 - y0) * at))
+    return out
+
+
 TREE_PIT = 2.0  # a pit's side
 ROW_EVERY = 9.0
 
@@ -281,6 +316,241 @@ TREES: tuple[Spot, ...] = (
     (132, 128), (163, 129), (133, 156), (163, 156),  # green belt
     (276, 82), (313, 82),  # by the pond
 )
+
+
+# --- what stands in the way (M1c-7a) -------------------------------------------
+# Where the small things stand, here (not in frontend3d) so that what is
+# drawn and what blocks the player are the same places.
+
+SHRUBS_IN_WOODS = 26
+BENCH = (1.8, 0.45, 0.45)  # long, deep, high
+SHED_POST, SHED_POSTS_EVERY = 0.16, 4.0
+NET_POST = 0.1
+NET_OUT = {"tennis": 0.9, "volleyball": 1.0}  # the posts past the sidelines
+HOOP_BEHIND = 1.2  # a basketball pole behind the end line
+HOOP_POLE = 0.2
+GOAL = (5.0, 2.0, 0.12)  # wide, high, the posts' thickness
+GOAL_DEEP = 1.5  # its frame back on the ground
+FENCE_GATE = 2.0  # the way into a tennis court: in the middle of its south side
+FENCE = 0.1  # a fence's thickness, as it blocks
+TRUNK = 0.4  # a tree's trunk, as it blocks (a square)
+SHRUB_BLOCK = 1.6  # a shrub blocks this times its size, a square
+WALK_INSET = 0.25  # the wall's pillars stand this far in
+GATE_PILLAR = 1.0  # a gate's pillars: square, on the wall's line
+
+
+def _lawn(name: str) -> Rect:
+    return next(rect for kind, rect in LAWNS if kind == name)
+
+
+@lru_cache(maxsize=1)
+def woods_shrubs() -> tuple[tuple[float, float, float, int], ...]:
+    """The ecology area's shrubs between its trees: (x, y, size, which of
+    two greens)."""
+    from random import Random
+
+    x0, y0, x1, y1 = _lawn("生態區")
+    random = Random("campus woods")
+    trees = [t for t in TREES if x0 <= t[0] <= x1 and y0 <= t[1] <= y1]
+    out = []
+    while len(out) < SHRUBS_IN_WOODS:
+        x, y = random.uniform(x0 + 1.5, x1 - 1.5), random.uniform(y0 + 1.5, y1 - 1.5)
+        if any((x - tx) ** 2 + (y - ty) ** 2 < 4.0 for tx, ty in trees):
+            continue
+        out.append((x, y, random.uniform(0.7, 1.3), random.choice((0, 1))))
+    return tuple(out)
+
+
+@lru_cache(maxsize=1)
+def belt_shrubs() -> tuple[tuple[float, float, float], ...]:
+    """The green belt's shrubs, three at each corner and in its middle:
+    (x, y, size)."""
+    from random import Random
+
+    x0, y0, x1, y1 = _lawn("綠帶")
+    random = Random("campus green belt")
+    out = []
+    for x, y in ((x0 + 3, y0 + 8), (x1 - 3, y0 + 8), (x0 + 3, y1 - 8), (x1 - 3, y1 - 8), ((x0 + x1) / 2, (y0 + y1) / 2)):
+        for _ in range(3):
+            out.append((x + random.uniform(-1.5, 1.5), y + random.uniform(-1.5, 1.5), random.uniform(0.6, 1.0)))
+    return tuple(out)
+
+
+def benches() -> tuple[tuple[float, float, int], ...]:
+    """The green belt's benches along its long sides, facing in: (x, y,
+    which way they face: 1 north)."""
+    x0, y0, x1, y1 = _lawn("綠帶")
+    return tuple((x0 + (x1 - x0) * share, y, way) for y, way in ((y0 + 3, 1), (y1 - 3, -1)) for share in (0.3, 0.5, 0.7))
+
+
+def shed_posts(building: Building) -> list[Spot]:
+    """Posts along a shed's long sides; nothing else stands under it."""
+    x0, y0, x1, y1 = building.parts[0]
+    p = SHED_POST / 2
+    if x1 - x0 >= y1 - y0:
+        count = max(1, round((x1 - x0) / SHED_POSTS_EVERY))
+        return [(x0 + (x1 - x0) * i / count, y) for i in range(count + 1) for y in (y0 + p, y1 - p)]
+    count = max(1, round((y1 - y0) / SHED_POSTS_EVERY))
+    return [(x, y0 + (y1 - y0) * i / count) for i in range(count + 1) for x in (x0 + p, x1 - p)]
+
+
+def play_rect(court: Court) -> Rect:
+    """Inside a court's lines (its rect has the run-off round them)."""
+    x0, y0, x1, y1 = court.rect
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    w, h = court.play
+    return (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+
+
+def net_line(court: Court) -> tuple[float, float, float]:
+    """A tennis or volleyball court's net: from post to post (x0, x1), at y."""
+    px0, py0, px1, py1 = play_rect(court)
+    out = NET_OUT[court.kind]
+    return (px0 - out, px1 + out, (py0 + py1) / 2)
+
+
+def hoop_poles(court: Court) -> list[tuple[float, float, float, int]]:
+    """A basketball court's two poles behind its end lines: (x, y, the end
+    line's y, which way the court lies from it: 1 north)."""
+    px0, py0, px1, py1 = play_rect(court)
+    cx = (px0 + px1) / 2
+    return [(cx, end - way * HOOP_BEHIND, end, way) for end, way in ((py0, 1), (py1, -1))]
+
+
+def goals() -> list[tuple[float, float, int]]:
+    """The football pitch's goals on its goal lines: (x, y, which way open:
+    1 east)."""
+    x0, y0, x1, y1 = TRACK.field
+    my = (y0 + y1) / 2
+    return [(x0, my, 1), (x1, my, -1)]
+
+
+def fence_runs(court: Court) -> list[tuple[Spot, Spot]]:
+    """A tennis court's fence round its run-off, open FENCE_GATE in the
+    middle of its south side."""
+    x0, y0, x1, y1 = court.rect
+    middle = (x0 + x1) / 2
+    return [
+        ((x0, y0), (middle - FENCE_GATE / 2, y0)),
+        ((middle + FENCE_GATE / 2, y0), (x1, y0)),
+        ((x1, y0), (x1, y1)),
+        ((x1, y1), (x0, y1)),
+        ((x0, y1), (x0, y0)),
+    ]
+
+
+@dataclass(frozen=True)
+class Obstacle:
+    """Something the player cannot walk through (campus metres). ``wall``:
+    a building's or the campus wall's face (walking into one costs
+    urgency, M1c-7b)."""
+
+    kind: str
+    rect: Rect
+    wall: bool = False
+
+
+def _minus(rect: Rect, hole: Rect) -> list[Rect]:
+    """``rect`` but ``hole``, in up to four rects."""
+    if not overlap(rect, hole):
+        return [rect]
+    x0, y0, x1, y1 = rect
+    hx0, hy0, hx1, hy1 = max(x0, hole[0]), max(y0, hole[1]), min(x1, hole[2]), min(y1, hole[3])
+    out = [(x0, y0, x1, hy0), (x0, hy1, x1, y1), (x0, hy0, hx0, hy1), (hx1, hy0, x1, hy1)]
+    return [r for r in out if r[2] - r[0] > 1e-9 and r[3] - r[1] > 1e-9]
+
+
+def _square(x: float, y: float, side: float) -> Rect:
+    return (x - side / 2, y - side / 2, x + side / 2, y + side / 2)
+
+
+def _bar(a: Spot, b: Spot, thick: float) -> Rect:
+    (ax, ay), (bx, by) = a, b
+    return (min(ax, bx) - thick / 2, min(ay, by) - thick / 2, max(ax, bx) + thick / 2, max(ay, by) + thick / 2)
+
+
+def _water(rows: float = 0.5) -> list[Rect]:
+    """The pond's water as strips ``rows`` m deep, each as wide as the
+    water is anywhere within it (so no water is left out)."""
+    outline = pond_outline()
+    edges = list(zip(outline, outline[1:] + outline[:1]))
+    low, high = min(y for _, y in outline), max(y for _, y in outline)
+    out, y = [], low
+    while y < high:
+        top = min(y + rows, high)
+        xs = []
+        for (ax, ay), (bx, by) in edges:
+            for t in (0.0, 1.0):  # each edge's ends within the strip
+                px, py = (ax, ay) if t == 0 else (bx, by)
+                if y <= py <= top:
+                    xs.append(px)
+            for line in (y, top):  # where it crosses the strip's sides
+                if min(ay, by) < line < max(ay, by):
+                    xs.append(ax + (bx - ax) * (line - ay) / (by - ay))
+        if xs:
+            out.append((min(xs), y, max(xs), top))
+        y = top
+    return out
+
+
+@lru_cache(maxsize=1)
+def obstacles() -> tuple[Obstacle, ...]:
+    """Everything outside the home building that blocks the player; the
+    wall all round is the edge of where one can walk (``walk_area``)."""
+    passages = [b.passage for b in BUILDINGS if b.passage]
+    out: list[Obstacle] = []
+    for building in BUILDINGS:
+        if building.kind == "shed":
+            out += [Obstacle("post", _square(x, y, SHED_POST)) for x, y in shed_posts(building)]
+            continue
+        for part in building.parts:
+            pieces = [part]
+            for hole in passages:
+                pieces = [piece for p in pieces for piece in _minus(p, hole)]
+            out += [Obstacle("building", piece, wall=True) for piece in pieces]
+    for gate in GATES:
+        for x in (gate.x0 - GATE_PILLAR / 2, gate.x1 + GATE_PILLAR / 2):
+            out.append(Obstacle("gate_pillar", _square(x, gate.y, GATE_PILLAR), wall=True))
+    out += [Obstacle("pit", _square(x, y, TREE_PIT)) for x, y in TREE_PITS]
+    out += [Obstacle("tree", _square(x, y, TRUNK)) for x, y in (*TREE_ROWS, *TREES)]
+    out += [Obstacle("shrub", _square(x, y, SHRUB_BLOCK * size)) for x, y, size, _ in woods_shrubs()]
+    out += [Obstacle("shrub", _square(x, y, SHRUB_BLOCK * size)) for x, y, size in belt_shrubs()]
+    out += [Obstacle("garden", rect) for kind, rect in LAWNS if kind == "花園"]
+    out += [Obstacle("planter", rect) for rect, _ in PLANTERS]
+    long, deep, _ = BENCH
+    out += [Obstacle("bench", (x - long / 2, y - deep / 2, x + long / 2, y + deep / 2)) for x, y, _ in benches()]
+    out += [Obstacle("water", rect) for rect in _water()]
+    for court in COURTS:
+        if court.kind in NET_OUT:
+            x0, x1, y = net_line(court)
+            out.append(Obstacle("net", _bar((x0, y), (x1, y), NET_POST)))
+        if court.kind == "tennis":
+            out += [Obstacle("fence", _bar(a, b, FENCE)) for a, b in fence_runs(court)]
+        if court.kind == "basketball":
+            out += [Obstacle("pole", _square(x, y, HOOP_POLE)) for x, y, _, _ in hoop_poles(court)]
+    wide, _, post = GOAL
+    for x, y, way in goals():
+        for side in (-1, 1):
+            py = y + side * wide / 2
+            out.append(Obstacle("goal", _square(x, py, post)))
+            out.append(Obstacle("goal", _bar((x, py), (x - way * GOAL_DEEP, py), post / 2)))
+    return tuple(out)
+
+
+def walk_area() -> Rect:
+    """Where one can walk: inside the wall, clear of its pillars."""
+    x0, y0, x1, y1 = CAMPUS
+    return (x0 + WALK_INSET, y0 + WALK_INSET, x1 - WALK_INSET, y1 - WALK_INSET)
+
+
+def to_map_rect(rect: Rect) -> tuple[int, int, int, int]:
+    """A campus rect in the ground floor's map px (x, y, width, height),
+    rounded outwards (it blocks at least all of it)."""
+    from math import ceil, floor
+
+    (left, top), (right, bottom) = to_map(rect[0], rect[3]), to_map(rect[2], rect[1])
+    x, y = floor(left), floor(top)
+    return (x, y, ceil(right) - x, ceil(bottom) - y)
 
 
 # --- the home building --------------------------------------------------------
@@ -332,6 +602,7 @@ def footprints() -> list[tuple[str, Rect]]:
     out = [(b.name, part) for b in BUILDINGS if b.kind != "tower" for part in b.parts]
     out += [(f"{c.kind}{i}", c.rect) for i, c in enumerate(COURTS)]
     out += [("跑道", TRACK.rect), ("直線跑道", TRACK.sprint_rect), ("停車場", PARKING)]
+    out += [(f"花圃{i}", rect) for i, (rect, _) in enumerate(PLANTERS)]
     out += [("本棟", home_rect()), ("本棟前", home_front())]
     return out
 

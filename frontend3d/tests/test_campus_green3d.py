@@ -90,3 +90,24 @@ def test_benches_in_the_green_belt_and_flowers_in_the_gardens() -> None:
         flowers = [p for color in colors3d.CAMPUS_FLOWERS for p in _rows(PARTS.solid, color)
                    if rect[0] < p[0] < rect[2] and rect[1] < p[1] < rect[3]]
         assert len(flowers) > 100
+
+
+def test_planters_by_some_buildings_as_the_home_buildings() -> None:
+    # The user (M1c-7): brick planters with flowers and low bushes, as in
+    # front of the home building.
+    parts = PARTS
+    west, _, _, north = cp.home_rect()
+    beds = [rect for rect, _ in cp.PLANTERS]
+
+    def in_a_bed(at):
+        x, y = at[0] + west, at[1] + north
+        return any(x0 - 0.01 <= x <= x1 + 0.01 and y0 - 0.01 <= y <= y1 + 0.01 for x0, y0, x1, y1 in beds)
+
+    assert parts.bricks.rows and all(in_a_bed(at) for at, _, _ in parts.bricks.rows)
+    grown = [at for at, _, _ in parts.garden.rows]
+    assert grown and all(in_a_bed(at) for at in grown)
+    # On the earth (0.49 m up), the bushes about 0.6 m over it.
+    assert min(z for _, _, z in grown) >= FOOT + 0.3
+    assert max(z for _, _, z in grown) < FOOT + 0.49 + 0.75
+    root = cg.build_green()
+    assert root.find("**/campus_planter_bricks").getTexture().getName() == "bricks"

@@ -180,12 +180,13 @@ def lay_wall_tiles(group: NodePath) -> None:
     group.setTexTransform(stage, TransformState.makeMat(LMatrix4(each, 0, 0, 0, each, 0, 0, 0, 0, each, 0, 0, 0, 0, 0, 1)))
 
 
-_bricks = None
+_bricks: dict = {}
 
 
-def brick_texture():
-    global _bricks
-    if _bricks is None:
+def brick_texture(brick=BRICK):
+    """Bricks of the color ``brick`` (times the mortar's), one texture each.
+    M1c-6g: the campus wall's are orange-red."""
+    if brick not in _bricks:
         from panda3d.core import PNMImage, SamplerState, Texture
 
         width, height = BRICKS_PX
@@ -196,23 +197,24 @@ def brick_texture():
             for px in range(width):
                 along = (px + (width // 2 if py >= course else 0)) % width
                 if along >= MORTAR_PX and py % course >= MORTAR_PX:
-                    image.setXel(px, py, *BRICK)
-        _bricks = Texture("bricks")
-        _bricks.load(image)
-        _bricks.setWrapU(SamplerState.WM_repeat)
-        _bricks.setWrapV(SamplerState.WM_repeat)
-        _bricks.setMinfilter(SamplerState.FT_linear_mipmap_linear)
-        _bricks.setAnisotropicDegree(4)
-    return _bricks
+                    image.setXel(px, py, *brick)
+        texture = Texture("bricks")
+        texture.load(image)
+        texture.setWrapU(SamplerState.WM_repeat)
+        texture.setWrapV(SamplerState.WM_repeat)
+        texture.setMinfilter(SamplerState.FT_linear_mipmap_linear)
+        texture.setAnisotropicDegree(4)
+        _bricks[brick] = texture
+    return _bricks[brick]
 
 
-def lay_bricks(group: NodePath) -> None:
+def lay_bricks(group: NodePath, brick=BRICK) -> None:
     """The bricks over everything under ``group``, by world position: along
     the wall (x or y, whichever way it runs) and up."""
     from panda3d.core import LMatrix4, TexGenAttrib, TextureStage, TransformState
 
     stage = TextureStage.getDefault()
-    group.setTexture(stage, brick_texture())
+    group.setTexture(stage, brick_texture(brick))
     group.setTexGen(stage, TexGenAttrib.MWorldPosition)
     along, up = 1 / BRICK_M[0], 1 / (2 * BRICK_M[1])
     # (u, v) of (x, y, z, 1): a row for each.

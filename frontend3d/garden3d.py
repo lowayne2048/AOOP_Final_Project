@@ -49,9 +49,14 @@ def _middle(thing: Fixture):
 
 def _bush(mesh: Mesh, thing: Fixture, random: Random) -> None:
     x, y, ground = _middle(thing)
+    # Along its rect's long side (M1c-7: the campus's planters running
+    # north and south have them lying that way).
+    along_y = thing.rect[3] > thing.rect[2]
     # M1c-6f: about 0.6 m over the earth (the user: low).
     for at, size in ((-0.31, 0.34), (0.29, 0.37), (0.0, 0.44)):
-        mesh.ball((x + at, y + random.uniform(-0.08, 0.08), ground + size * 0.55), (size, size * 0.85), BUSH, random)
+        off = random.uniform(-0.08, 0.08)
+        bx, by = (x + off, y - at) if along_y else (x + at, y + off)
+        mesh.ball((bx, by, ground + size * 0.55), (size, size * 0.85), BUSH, random)
 
 
 def _flowers(mesh: Mesh, thing: Fixture, random: Random) -> None:

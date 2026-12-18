@@ -53,6 +53,14 @@ OUTSIDE, FLOOR, WALL = (30, 34, 41), (206, 212, 218), (62, 68, 79)
 PARTITION, FIXTURE, DOOR = (118, 126, 138), (164, 172, 182), (150, 98, 58)
 STEPS = ((150, 160, 172), (176, 185, 196))
 PLAYER = (230, 60, 60)
+# M1c-7c: on the ground floor the campus round the building too (from
+# campus_plan), and out of the building the map zoomed out to about
+# CAMPUS_VIEW_M across. No names on it (the user: none on the buildings).
+CAMPUS_VIEW_M = 80
+CAMPUS_SCALE = MAP[2] / (CAMPUS_VIEW_M * 50)
+PAVED, LAWN, TRACK, COURT = (150, 154, 160), (112, 150, 96), (170, 98, 82), (96, 128, 160)
+WATER, BUILDING, TREE = (84, 132, 184), (88, 94, 106), (70, 112, 70)
+STRIP_M = 1.0  # round things (the track, the pond) in strips this deep
 
 
 @dataclass(frozen=True)
@@ -147,6 +155,7 @@ class MapView(Layer):
         self._back = None
         self._place = self.root.attachNewNode("place", 1)  # moved under the player
         self._drawn: dict[int, object] = {}  # a place's picture, by its map
+        self._campus = None  # M1c-7c: the campus's, under the ground floor's
         self._size: tuple[int, int] | None = None
         self.arrow = None
 
@@ -182,12 +191,21 @@ class MapView(Layer):
             self._drawn[id(data)] = self._draw(data)
         for key, node in self._drawn.items():
             node.show() if key == id(data) else node.hide()
+        # M1c-7c: the campus on the ground floor; zoomed out out there.
+        grounds = getattr(scene.game_map, "grounds", None)
+        if grounds is not None and self._campus is None:
+            self._campus = self._draw_campus()
+        if self._campus is not None:
+            self._campus.show() if grounds is not None else self._campus.hide()
+        out = grounds is not None and not scene.game_map.walkable_bounds.contains(player.rect)
+        scale = CAMPUS_SCALE if out else self.scale
+        self._place.setScale(scale)
         x, y = player.rect.center
         left, top, width, height = self.box
-        middle = self._middle(data) or (x, y)
-        left, top = left + width / 2 - middle[0] * self.scale, top + height / 2 - middle[1] * self.scale
+        middle = (None if out else self._middle(data)) or (x, y)
+        left, top = left + width / 2 - middle[0] * scale, top + height / 2 - middle[1] * scale
         self._place.setPos(left, 0, -top)
-        self.arrow.setPos(left + x * self.scale, 0, -(top + y * self.scale))
+        self.arrow.setPos(left + x * scale, 0, -(top + y * scale))
         self.arrow.setR(player.yaw_deg + 90)
 
     def _frame(self) -> None:
@@ -235,6 +253,39 @@ class MapView(Layer):
         arrow.setTwoSided(True)
         return arrow
 
+    def _draw_campus(self):
+        """M1c-7c: the campus from above in the ground floor's map px, once,
+        under the floors' pictures: the paving inside the wall, the lawns,
+        the track and the courts, the pond, the buildings, the trees."""
+        import campus_plan as cp
+
+        node = self._place.attachNewNode("campus", -1)
+
+        def card(rect, color):
+            self.card(cp.to_map_rect(rect), color, node)
+
+        card(cp.CAMPUS, PAVED)
+        for _, rect in cp.LAWNS:
+            card(rect, LAWN)
+        track = cp.TRACK
+        for rect in _stadium(track, track.outer_radius):
+            card(rect, TRACK)
+        card(track.sprint_rect, TRACK)
+        for rect in _stadium(track, track.inner_radius):
+            card(rect, LAWN)
+        for court in cp.COURTS:
+            card(court.rect, COURT)
+        for obstacle in cp.obstacles():
+            if obstacle.kind == "water":
+                card(obstacle.rect, WATER)
+        for building in cp.BUILDINGS:
+            for part in building.parts:
+                card(part, BUILDING)
+        for x, y in (*cp.TREE_ROWS, *cp.TREE_PITS, *cp.TREES):
+            card((x - 1.2, y - 1.2, x + 1.2, y + 1.2), TREE)
+        node.flattenStrong()
+        return node
+
     def _draw(self, data):
         """The whole place in its own px, once (one node)."""
         node = self._place.attachNewNode("drawn")
@@ -251,3 +302,20 @@ class MapView(Layer):
             self.card(stall.door_rect, DOOR, node)
         node.flattenStrong()
         return node
+
+
+def _stadium(track, radius: float) -> list[tuple[float, float, float, float]]:
+    """The track's oval out to ``radius`` from its curves' middles, in
+    strips STRIP_M deep (campus metres)."""
+    from math import sqrt
+
+    mx, my = track.middle
+    half = track.straight / 2
+    out, y = [], my - radius
+    while y < my + radius - 1e-9:
+        top = min(y + STRIP_M, my + radius)
+        nearest = min(abs(y - my), abs(top - my)) if not (y <= my <= top) else 0.0
+        reach = sqrt(max(0.0, radius * radius - nearest * nearest))
+        out.append((mx - half - reach, y, mx + half + reach, top))
+        y = top
+    return out

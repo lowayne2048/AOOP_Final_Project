@@ -29,6 +29,10 @@ class UrgencySettings:
     # 07C-3: temporary urgency added by walking (or running) into someone.
     bump_walking_penalty: float = 3.0
     bump_running_penalty: float = 6.0
+    # M1c-7b (the user): temporary urgency added by walking (or running)
+    # into a wall; less than into someone.
+    wall_walking_penalty: float = 1.5
+    wall_running_penalty: float = 4.0
 
 
 class UrgencySystem:

@@ -24,14 +24,13 @@ LINES = MARKS + 1  # over a court's inner color
 from frontend3d.geometry import Mesh, Rgb
 
 LINE = 0.08  # m: a painted line's width
+GOAL = cp.GOAL  # (M1c-7a: campus_plan's)
 CURVE_STEPS = 28  # each half circle of the oval
 SPRINT_START = 5.0  # m from the straight's west end: its start line
-GOAL = (5.0, 2.0, 0.12)  # wide, high, the posts' thickness
-NET_POST = 0.1
 TENNIS_NET = 1.07
 VOLLEYBALL_NET = (1.43, 2.43)  # the net's foot and top
 FENCE_HIGH, FENCE_EVERY = 3.0, 3.0
-HOOP = (3.05, 1.8, 1.05, 1.2)  # the rim's height, the board's width and height, the pole behind the end line
+HOOP = (3.05, 1.8, 1.05)  # the rim's height, the board's width and height (the pole: campus_plan)
 
 
 class Sports:
@@ -152,17 +151,18 @@ def _pitch(parts: Sports) -> None:
     for end, way in ((x0, 1), (x1, -1)):
         a, b = sorted((end, end + way * deep))
         outline(parts.marks, (a, my - wide / 2, b, my + wide / 2))
-        _goal(parts.solid, end, my, way)
+    for x, y, way in cp.goals():  # (M1c-7a: where, campus_plan)
+        _goal(parts.solid, x, y, way)
 
 
 def _goal(mesh: Mesh, x: float, y: float, way: int) -> None:
     """On the goal line at ``x``, open towards ``way`` (1: east)."""
-    wide, high, post = GOAL
+    wide, high, post = cp.GOAL
     color = colors3d.CAMPUS_LINE
     for side in (-1, 1):
         py = y + side * wide / 2
         campus_box(mesh, (x - post / 2, py - post / 2, 0), (x + post / 2, py + post / 2, high), color)
-        back = x - way * 1.5
+        back = x - way * cp.GOAL_DEEP
         a, b = sorted((x, back))
         campus_box(mesh, (a, py - post / 4, 0), (b, py + post / 4, post / 2), color)
     campus_box(mesh, (x - post / 2, y - wide / 2 - post / 2, high - post), (x + post / 2, y + wide / 2 + post / 2, high), color)
@@ -171,11 +171,7 @@ def _goal(mesh: Mesh, x: float, y: float, way: int) -> None:
 # --- the courts ---------------------------------------------------------------
 
 
-def play_rect(court: cp.Court) -> cp.Rect:
-    x0, y0, x1, y1 = court.rect
-    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-    w, h = court.play
-    return (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+play_rect = cp.play_rect  # (M1c-7a: campus_plan's)
 
 
 def _court(parts: Sports, court: cp.Court) -> None:
@@ -214,17 +210,17 @@ def _tennis(parts: Sports, court: cp.Court, play: cp.Rect, inside: Rgb) -> None:
     for y in (cy - 6.4, cy + 6.4):
         strip(parts.marks, [(px0 + single, y), (px1 - single, y)], LINE, colors3d.CAMPUS_LINE)
     strip(parts.marks, [(cx, cy - 6.4), (cx, cy + 6.4)], LINE, colors3d.CAMPUS_LINE)
-    p = NET_POST / 2
-    for x in (px0 - 0.9, px1 + 0.9):
-        campus_box(parts.solid, (x - p, cy - p, 0), (x + p, cy + p, TENNIS_NET), colors3d.CAMPUS_POST)
-    _net(parts.solid, px0 - 0.9, px1 + 0.9, cy, 0.0, TENNIS_NET - 0.1, colors3d.COURT_NET)
-    _net(parts.solid, px0 - 0.9, px1 + 0.9, cy, TENNIS_NET - 0.1, TENNIS_NET, colors3d.CAMPUS_LINE)
-    # The fence round it: posts and two rails (the wire is not drawn).
-    x0, y0, x1, y1 = court.rect
-    corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
-    for (ax, ay), (bx, by) in zip(corners, corners[1:] + corners[:1]):
+    nx0, nx1, ny = cp.net_line(court)
+    p = cp.NET_POST / 2
+    for x in (nx0, nx1):
+        campus_box(parts.solid, (x - p, ny - p, 0), (x + p, ny + p, TENNIS_NET), colors3d.CAMPUS_POST)
+    _net(parts.solid, nx0, nx1, ny, 0.0, TENNIS_NET - 0.1, colors3d.COURT_NET)
+    _net(parts.solid, nx0, nx1, ny, TENNIS_NET - 0.1, TENNIS_NET, colors3d.CAMPUS_LINE)
+    # The fence round it: posts and two rails (the wire is not drawn);
+    # M1c-7a: open in the middle of its south side (campus_plan.fence_runs).
+    for (ax, ay), (bx, by) in cp.fence_runs(court):
         count = max(1, round(max(abs(bx - ax), abs(by - ay)) / FENCE_EVERY))
-        for i in range(count):
+        for i in range(count + 1):
             x, y = ax + (bx - ax) * i / count, ay + (by - ay) * i / count
             campus_box(parts.solid, (x - 0.04, y - 0.04, 0), (x + 0.04, y + 0.04, FENCE_HIGH), colors3d.CAMPUS_RAIL)
         for z in (FENCE_HIGH - 0.05, 1.0):
@@ -239,16 +235,16 @@ def _basketball(parts: Sports, court: cp.Court, play: cp.Rect, inside: Rgb) -> N
     cx, cy = (px0 + px1) / 2, (py0 + py1) / 2
     _middle_line(parts, play)
     strip(parts.marks, ring((cx, cy), 1.8), LINE, colors3d.CAMPUS_LINE)
-    rim, board_w, board_h, behind = HOOP
-    for end, way in ((py0, 1), (py1, -1)):
+    rim, board_w, board_h = HOOP
+    for _, pole, end, way in cp.hoop_poles(court):  # (M1c-7a: where, campus_plan)
         hoop_y = end + way * 1.575
         outline(parts.marks, (cx - 2.45, min(end, end + way * 5.8), cx + 2.45, max(end, end + way * 5.8)))
         start = 0 if way > 0 else pi
         strip(parts.marks, ring((cx, hoop_y), 6.75, 20, start, pi), LINE, colors3d.CAMPUS_LINE)
         # The pole behind the end line, the arm over to the board.
-        pole = end - way * behind
         a, b = sorted((pole, end + way * 1.2))
-        campus_box(parts.solid, (cx - 0.1, pole - 0.1, 0), (cx + 0.1, pole + 0.1, rim + 0.55), colors3d.CAMPUS_POST)
+        q = cp.HOOP_POLE / 2
+        campus_box(parts.solid, (cx - q, pole - q, 0), (cx + q, pole + q, rim + 0.55), colors3d.CAMPUS_POST)
         campus_box(parts.solid, (cx - 0.06, a, rim + 0.4), (cx + 0.06, b, rim + 0.55), colors3d.CAMPUS_POST)
         by = end + way * 1.2
         campus_box(parts.solid, (cx - board_w / 2, by - 0.03, rim - 0.15), (cx + board_w / 2, by + 0.03, rim - 0.15 + board_h),
@@ -267,8 +263,9 @@ def _volleyball(parts: Sports, court: cp.Court, play: cp.Rect, inside: Rgb) -> N
     for y in (cy - 3.0, cy + 3.0):
         strip(parts.marks, [(px0, y), (px1, y)], LINE, colors3d.CAMPUS_LINE)
     low, high = VOLLEYBALL_NET
-    p = NET_POST / 2
-    for x in (px0 - 1.0, px1 + 1.0):
-        campus_box(parts.solid, (x - p, cy - p, 0), (x + p, cy + p, high + 0.1), colors3d.CAMPUS_POST)
-    _net(parts.solid, px0 - 1.0, px1 + 1.0, cy, low, high - 0.07, colors3d.COURT_NET)
-    _net(parts.solid, px0 - 1.0, px1 + 1.0, cy, high - 0.07, high, colors3d.CAMPUS_LINE)
+    nx0, nx1, ny = cp.net_line(court)
+    p = cp.NET_POST / 2
+    for x in (nx0, nx1):
+        campus_box(parts.solid, (x - p, ny - p, 0), (x + p, ny + p, high + 0.1), colors3d.CAMPUS_POST)
+    _net(parts.solid, nx0, nx1, ny, low, high - 0.07, colors3d.COURT_NET)
+    _net(parts.solid, nx0, nx1, ny, high - 0.07, high, colors3d.CAMPUS_LINE)

@@ -38,7 +38,6 @@ EDGE = 1.5  # no window nearer a corner
 CLOCK = (1.6, 2.0)  # its radius, its middle under the tower's top
 STAIRS_HEAD = (6.0, 5.0, 3.0)  # along, across, high
 TANK = (0.9, 1.6)  # radius, high
-POSTS_EVERY, POST = 4.0, 0.16
 SHED_ROOF = (0.12, 0.3)  # thick, overhang
 
 SOUTH, NORTH, WEST, EAST = "south", "north", "west", "east"
@@ -61,7 +60,7 @@ STYLES: dict[str, tuple[str, dict[str, str]]] = {
     "圖書館": ("brick", {SOUTH: "windows", NORTH: "windows", EAST: "windows", WEST: "windows"}),
     "專科教室大樓": ("cream", {SOUTH: "hallway", NORTH: "windows", EAST: "windows"}),
     "單車棚": ("hall", {}),
-    "警衛室": ("cream", {SOUTH: "windows", EAST: "windows", WEST: "windows", NORTH: "windows"}),
+    "警衛室": ("brick", {SOUTH: "windows", EAST: "windows", WEST: "windows", NORTH: "windows"}),
 }
 
 
@@ -334,14 +333,7 @@ def _shed(parts: Parts, building: cp.Building) -> None:
     x0, y0, x1, y1 = building.parts[0]
     high = building.height
     thick, over = SHED_ROOF
-    along_x = x1 - x0 >= y1 - y0
-    p = POST / 2
-    if along_x:
-        count = max(1, round((x1 - x0) / POSTS_EVERY))
-        spots = [(x0 + (x1 - x0) * i / count, y) for i in range(count + 1) for y in (y0 + p, y1 - p)]
-    else:
-        count = max(1, round((y1 - y0) / POSTS_EVERY))
-        spots = [(x, y0 + (y1 - y0) * i / count) for i in range(count + 1) for x in (x0 + p, x1 - p)]
-    for x, y in spots:
+    p = cp.SHED_POST / 2
+    for x, y in cp.shed_posts(building):  # (M1c-7a: where, campus_plan)
         campus_box(parts.body, (x - p, y - p, 0), (x + p, y + p, high), colors3d.CAMPUS_POST)
     campus_box(parts.body, (x0 - over, y0 - over, high), (x1 + over, y1 + over, high + thick), colors3d.CAMPUS_SHED_ROOF)

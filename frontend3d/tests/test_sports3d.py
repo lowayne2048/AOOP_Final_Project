@@ -106,3 +106,17 @@ def test_each_court_has_its_colors_lines_and_what_stands_on_it() -> None:
             rims = [y for x, y, z in standing if abs(z - rim) < 1e-6]
             assert min(rims) < middle < max(rims)  # one at each end
             assert top == pytest.approx(rim - 0.15 + sports3d.HOOP[2])
+
+
+def test_a_tennis_court_is_walked_into_by_a_gate_in_its_fence() -> None:
+    # M1c-7a: where campus_plan leaves its fence open (what the player walks
+    # through), nothing is drawn; posts on both sides.
+    fence = [p for tri, _ in _triangles(PARTS.solid, colors3d.CAMPUS_RAIL) for p in tri]
+    for court in cp.COURTS:
+        if court.kind != "tennis":
+            continue
+        x0, y0, x1, _ = court.rect
+        middle = (x0 + x1) / 2
+        on_side = [x for x, y, _ in fence if abs(y - y0) < 0.1 and x0 - 0.1 <= x <= x1 + 0.1]
+        assert not [x for x in on_side if middle - 0.9 < x < middle + 0.9]
+        assert any(middle - 1.1 < x <= middle - 0.9 for x in on_side) and any(middle + 0.9 <= x < middle + 1.1 for x in on_side)

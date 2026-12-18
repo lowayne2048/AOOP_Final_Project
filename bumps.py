@@ -18,6 +18,9 @@ from npc import NPC
 BUMP_COOLDOWN_S = 1.5
 # How long the player reels after walking into an NPC.
 BUMP_STAGGER_S = 0.3
+# M1c-7b: after walking into a wall, the next one counts only this long
+# after the player was last against one (pushing on never counts again).
+WALL_COOLDOWN_S = 1.0
 
 
 class Bumps:
@@ -26,11 +29,26 @@ class Bumps:
     def __init__(self) -> None:
         self._bumping: set[NPC] = set()
         self._cooldowns: dict[NPC, float] = {}
+        self._against_wall = False
+        self._wall_cooldown = 0.0
 
     def clear(self) -> None:
         """Nobody bumped (a new attempt)."""
         self._bumping = set()
         self._cooldowns = {}
+        self._against_wall = False
+        self._wall_cooldown = 0.0
+
+    def hit_wall(self, hitting: bool) -> bool:
+        """M1c-7b: the player is (``hitting``) or is not walking into a wall
+        this frame: whether that counts: a new hit (pushing on against it
+        never counts again, however long a frame), not within
+        WALL_COOLDOWN_S of last being against one."""
+        counts = hitting and not self._against_wall and self._wall_cooldown <= 0
+        if hitting:
+            self._wall_cooldown = WALL_COOLDOWN_S
+        self._against_wall = hitting
+        return counts
 
     def react(self, npcs: Sequence[NPC]) -> list[NPC]:
         """The player is walking into ``npcs`` this frame: those who react
@@ -45,6 +63,7 @@ class Bumps:
         return reacting
 
     def cool_down(self, dt: float) -> None:
+        self._wall_cooldown = max(0.0, self._wall_cooldown - max(0.0, dt))
         for npc in list(self._cooldowns):
             self._cooldowns[npc] -= max(0.0, dt)
             if self._cooldowns[npc] <= 0:

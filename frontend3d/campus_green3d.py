@@ -22,17 +22,18 @@ from panda3d.core import NodePath
 import campus_plan as cp
 from frontend3d import colors3d
 from frontend3d.campus3d import FOOT, LAWN, MARKS, campus_box, finish, world
+from floor_plan import PLANTER_EDGE
 from frontend3d.geometry import Mesh, Rgb
+from frontend3d.scene3d import lay_bricks
+from layout_prototypes import PX_PER_M
 from frontend3d.sports3d import lay, strip
 
 TREE_HIGH = (7.5, 10.0)
 TRUNK = (0.2, 0.13)  # its radius at the foot, under the leaves
 PIT_EDGE = (0.3, 0.45)  # a pit's edge: wide, high (a seat)
 HEDGE = (0.5, 0.6)  # wide, high
-BENCH = (1.8, 0.45, 0.45)  # long, deep, high
 STONE = 0.5  # the pond's stone edge, wide
 WATER_LAYER = MARKS + 1  # over the path's layer (the water and the stones)
-SHRUBS_IN_WOODS = 26
 
 
 class Green:
@@ -41,6 +42,8 @@ class Green:
         self.path = Mesh("campus_green_path")  # the path round the pond
         self.water = Mesh("campus_green_water")  # the water and its stones
         self.solid = Mesh("campus_green")  # trees, shrubs, hedges, pits, benches
+        self.bricks = Mesh("campus_planter_bricks")  # the planters' (scene3d's bricks laid on them)
+        self.garden = Mesh("campus_planter_garden")  # what grows in them (garden3d's)
 
 
 def green_parts() -> Green:
@@ -53,6 +56,7 @@ def green_parts() -> Green:
     _gardens(parts.solid)
     _green_belt(parts.solid)
     _pond(parts)
+    _planters(parts)
     return parts
 
 
@@ -64,11 +68,45 @@ def build_green() -> NodePath:
         root.attachNewNode(mesh.node()).setDepthOffset(layer)
     finish(parts.solid)
     root.attachNewNode(parts.solid.node())
+    for mesh in (parts.bricks, parts.garden):
+        finish(mesh)
+        node = root.attachNewNode(mesh.node())
+        if mesh is parts.bricks:
+            lay_bricks(node)
     return root
 
 
-def _named(name: str) -> cp.Rect:
-    return next(rect for kind, rect in cp.LAWNS if kind == name)
+# --- the planters -------------------------------------------------------------
+
+
+def _planters(parts: Green) -> None:
+    """As the home building's (floor_plan, garden3d): brick sides, a
+    coping, earth with grass and flowers in it, low bushes along the side
+    by the building."""
+    from frontend3d.colors3d import FIXTURE_COLORS
+    from frontend3d.garden3d import garden_mesh
+    from map_data import FP_FIXTURE_HEIGHTS, Fixture
+
+    (_, brick), (_, edge), (_, earth) = (
+        (k, FP_FIXTURE_HEIGHTS[k][1] / PX_PER_M) for k in ("planter", "planter_edge", "planter_earth")
+    )
+    rim = PLANTER_EDGE / PX_PER_M
+    things = []
+    for rect, side in cp.PLANTERS:
+        x0, y0, x1, y1 = rect
+        campus_box(parts.bricks, (x0, y0, 0), (x1, y1, brick), FIXTURE_COLORS["planter"])
+        campus_box(parts.solid, (x0, y0, brick), (x1, y1, edge), FIXTURE_COLORS["planter_edge"])
+        campus_box(parts.solid, (x0 + rim, y0 + rim, edge), (x1 - rim, y1 - rim, earth), FIXTURE_COLORS["planter_earth"])
+        things.append(Fixture("flowers", cp.to_map_rect((x0 + rim, y0 + rim, x1 - rim, y1 - rim))))
+        for bx, by in cp.planter_bushes(rect, side):
+            mx, my = cp.to_map(bx, by)
+            w, h = (56, 34) if side in ("north", "south") else (34, 56)  # along the bed
+            things.append(Fixture("bush", (round(mx) - w // 2, round(my) - h // 2, w, h)))
+    grown = garden_mesh(things)
+    # (Its earth is the walkway's planters', on the ground at 0; here the
+    # ground is FOOT.)
+    parts.garden.rows = [((x, y, z + FOOT), normal, color) for (x, y, z), normal, color in grown.rows]
+    parts.garden.triangles = grown.triangles
 
 
 # --- trees and shrubs ---------------------------------------------------------
@@ -113,17 +151,9 @@ def _pit(mesh: Mesh, x: float, y: float) -> None:
 
 
 def _woods(mesh: Mesh) -> None:
-    """Shrubs between the ecology area's trees."""
-    x0, y0, x1, y1 = _named("生態區")
-    random = Random("campus woods")
-    trees = [t for t in cp.TREES if x0 <= t[0] <= x1 and y0 <= t[1] <= y1]
-    placed = 0
-    while placed < SHRUBS_IN_WOODS:
-        x, y = random.uniform(x0 + 1.5, x1 - 1.5), random.uniform(y0 + 1.5, y1 - 1.5)
-        if any((x - tx) ** 2 + (y - ty) ** 2 < 4.0 for tx, ty in trees):
-            continue
-        shrub(mesh, x, y, random.uniform(0.7, 1.3), random.choice((colors3d.GARDEN_SHRUB, colors3d.GARDEN_BUSH)))
-        placed += 1
+    """Shrubs between the ecology area's trees (M1c-7a: where, campus_plan)."""
+    for x, y, size, green in cp.woods_shrubs():
+        shrub(mesh, x, y, size, (colors3d.GARDEN_SHRUB, colors3d.GARDEN_BUSH)[green])
 
 
 def _gardens(mesh: Mesh) -> None:
@@ -147,21 +177,16 @@ def _gardens(mesh: Mesh) -> None:
 
 
 def _green_belt(mesh: Mesh) -> None:
-    """Benches facing in along its long sides, shrubs at its corners."""
-    x0, y0, x1, y1 = _named("綠帶")
-    long, deep, high = BENCH
-    for y, way in ((y0 + 3, 1), (y1 - 3, -1)):
-        for share in (0.3, 0.5, 0.7):
-            x = x0 + (x1 - x0) * share
-            _bench(mesh, x, y, way)
-    random = Random("campus green belt")
-    for x, y in ((x0 + 3, y0 + 8), (x1 - 3, y0 + 8), (x0 + 3, y1 - 8), (x1 - 3, y1 - 8), ((x0 + x1) / 2, (y0 + y1) / 2)):
-        for _ in range(3):
-            shrub(mesh, x + random.uniform(-1.5, 1.5), y + random.uniform(-1.5, 1.5), random.uniform(0.6, 1.0), colors3d.GARDEN_SHRUB)
+    """Benches facing in along its long sides, shrubs at its corners
+    (M1c-7a: where, campus_plan)."""
+    for x, y, way in cp.benches():
+        _bench(mesh, x, y, way)
+    for x, y, size in cp.belt_shrubs():
+        shrub(mesh, x, y, size, colors3d.GARDEN_SHRUB)
 
 
 def _bench(mesh: Mesh, x: float, y: float, way: int) -> None:
-    long, deep, high = BENCH
+    long, deep, high = cp.BENCH
     color, legs = colors3d.CAMPUS_BENCH, colors3d.CAMPUS_POST
     campus_box(mesh, (x - long / 2, y - deep / 2, high - 0.06), (x + long / 2, y + deep / 2, high), color)
     back = y - way * deep / 2

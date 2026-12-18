@@ -153,3 +153,34 @@ def test_the_small_map_gives_no_one_and_no_open_door_away() -> None:
     for stall in manager.current_scene.stall_manager.stalls.values():
         stall.door.snap_open()
     assert drawn() == before
+
+
+def test_out_on_the_campus_the_small_map_shows_it_zoomed_out() -> None:
+    # M1c-7c: the campus under the ground floor's map; out of the building
+    # about 80 m across, back to the building's scale inside.
+    import campus_plan as cp
+    from frontend3d.game3d import new_game
+    from frontend3d.hud3d import CAMPUS_SCALE
+
+    manager = new_game(7, "male")
+    scene, player = manager.current_scene, manager.player
+    view = MapView(NodePath("render2d"))
+    view.show(manager, SIZE)
+    assert view._campus is None  # (2F: none drawn)
+    scene._change_floor(-1)
+    view.show(manager, SIZE)
+    assert view._campus is not None and not view._campus.isHidden()
+    assert view._place.getSx() == pytest.approx(MAP_SCALE)
+    x, y = cp.to_map(170, 75)  # the courtyard
+    player.position.update(x - player.width / 2, y - player.height / 2)
+    view.show(manager, SIZE)
+    assert view._place.getSx() == pytest.approx(CAMPUS_SCALE)
+    assert CAMPUS_SCALE * 80 * 50 == pytest.approx(MAP[2])
+    # The player in the middle of it.
+    middle = (view._place.getX() + x * CAMPUS_SCALE, -view._place.getZ() + y * CAMPUS_SCALE)
+    assert middle == pytest.approx((MAP[0] + MAP[2] / 2, MAP[1] + MAP[3] / 2), abs=1e-3)
+    # Up a floor again: no campus.
+    player.position.update(900, 553)
+    scene._change_floor(1)
+    view.show(manager, SIZE)
+    assert view._campus.isHidden() and view._place.getSx() == pytest.approx(MAP_SCALE)

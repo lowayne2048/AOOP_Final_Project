@@ -2,10 +2,24 @@ from collections.abc import Iterable, Sequence
 
 import pygame
 
+from campus_ground import CampusGround
 from map_data import EXTERIOR_MAP, MapData
 from render_geometry import Segment, door_segments, static_segments
 from stall import InteractionResult, Stall
 from stall_manager import StallManager
+
+
+# M1c-7b (the user: walking into a wall costs urgency): what in a building
+# is a wall's face besides its walls: the walls under and over windows, the
+# parapets, the low walls by the stairs, a restroom's screen wall, the store
+# room under the stairs. Not the furniture, the doors, the stall partitions
+# (only walls in the restrooms' own sense), the planters, the rails.
+WALL_LIKE = ("window_sill", "window_lintel", "vent_sill", "vent_lintel", "parapet", "roof_parapet",
+             "roof_guard", "stair_parapet", "well_wall", "screen_wall", "store")
+
+
+def _wall_like(kind: str) -> bool:
+    return any(kind == name or kind.startswith(name + "_") for name in WALL_LIKE)
 
 
 class GameMap:
@@ -19,6 +33,7 @@ class GameMap:
         self,
         data: MapData = EXTERIOR_MAP,
         stall_manager: StallManager | None = None,
+        grounds: CampusGround | None = None,
     ) -> None:
         self.data = data
         self.stall_manager = stall_manager
@@ -28,6 +43,13 @@ class GameMap:
         self.walls = [pygame.Rect(wall) for wall in (*data.walls, *data.partitions)]
         self.fixtures = [pygame.Rect(fixture.rect) for fixture in data.fixtures]
         self._static_segments = static_segments(data)
+        # M1c-7b: walls the player can walk into (the partitions not).
+        self._wall_faces = [pygame.Rect(wall) for wall in data.walls] + [
+            pygame.Rect(f.rect) for f in data.fixtures if _wall_like(f.kind)
+        ]
+        # M1c-7b: on the ground floor, the campus round the building (the
+        # player only: ``blocks_player``).
+        self.grounds = grounds
 
     def render_segments(self) -> tuple[Segment, ...]:
         """Every face there is to see (R1a; the tests look along them): walls, fixtures
@@ -69,6 +91,28 @@ class GameMap:
             ):
                 return True
         return False
+
+    def blocks_player(self, rect: pygame.Rect, *, previous: pygame.Rect | None = None) -> bool:
+        """``blocks`` for the player, who (M1c-7b) may walk out past the
+        map's edge onto the campus (``grounds``) where there is one. The
+        NPCs keep to the map (``blocks``)."""
+        if self.grounds is None or self.walkable_bounds.contains(rect):
+            return self.blocks(rect, previous=previous)
+        inside = rect.clip(self.walkable_bounds)
+        if inside.width and inside.height and self.blocks(inside, previous=previous):
+            return True
+        return self.grounds.blocks(rect)
+
+    def wall_hit(self, rect: pygame.Rect) -> bool:
+        """M1c-7b: whether ``rect`` is in a wall's face (not furniture, a
+        door, a tree): the map's walls, WALL_LIKE, its edge; out on the
+        campus, a building, the campus wall."""
+        if self.grounds is not None and not self.walkable_bounds.contains(rect):
+            inside = rect.clip(self.walkable_bounds)
+            if inside.width and inside.height and inside.collidelist(self._wall_faces) != -1:
+                return True
+            return self.grounds.wall_hit(rect)
+        return not self.walkable_bounds.contains(rect) or rect.collidelist(self._wall_faces) != -1
 
     def push_doors(
         self,

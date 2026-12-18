@@ -71,20 +71,57 @@ def test_the_lawns_and_the_parking_lie_on_the_paving() -> None:
         assert _inside(middle, cp.PARKING)
 
 
-def test_the_wall_goes_round_the_campus_open_at_its_gates() -> None:
-    wall = campus3d.wall_mesh()
-    spots = [_campus(at) for at, _, _ in wall.rows]
+def test_the_wall_goes_round_the_campus_its_gates_shut() -> None:
+    parts = campus3d.wall_meshes()
+    spots = {name: [_campus(at) for at, _, _ in mesh.rows] for name, mesh in parts.items()}
     x0, y0, x1, y1 = cp.CAMPUS
     # Round the edge only.
-    for x, y in spots:
+    for x, y in (spot for each in spots.values() for spot in each):
         assert min(abs(x - x0), abs(x - x1), abs(y - y0), abs(y - y1)) <= campus3d.GATE_PILLAR + 0.1
     for gate in cp.GATES:
         way = (gate.x0, gate.y - 2, gate.x1, gate.y + 2)
-        assert not any(_inside(spot, way, 0.1) for spot in spots), gate.name  # (the caps overhang 8 cm)
-        # Its pillars stand on both sides.
-        assert any(gate.x0 - campus3d.GATE_PILLAR - 0.1 <= x <= gate.x0 for x, _ in spots)
-        assert any(gate.x1 <= x <= gate.x1 + campus3d.GATE_PILLAR + 0.1 for x, _ in spots)
-    assert max(at[2] for at, _, _ in wall.rows) == pytest.approx(campus3d.FOOT + campus3d.GATE_PILLAR_HIGH + 0.2)
+        # No bricks in the way: its pillars on both sides.
+        assert not any(_inside(spot, way, 0.1) for spot in spots["bricks"]), gate.name  # (the caps overhang 8 cm)
+        assert any(gate.x0 - campus3d.GATE_PILLAR - 0.1 <= x <= gate.x0 for x, _ in spots["bricks"])
+        assert any(gate.x1 <= x <= gate.x1 + campus3d.GATE_PILLAR + 0.1 for x, _ in spots["bricks"])
+        # M1c-6g (the user): shut, bars from pillar to pillar.
+        across = [x for x, y in spots["bars"] if abs(y - gate.y) < 0.01 and gate.x0 - 0.01 <= x <= gate.x1 + 0.01]
+        assert min(across) == pytest.approx(gate.x0) and max(across) == pytest.approx(gate.x1), gate.name
+    top = max(at[2] for mesh in parts.values() for at, _, _ in mesh.rows)
+    assert top == pytest.approx(campus3d.FOOT + campus3d.GATE_PILLAR_HIGH + 0.2)
+
+
+def test_the_wall_is_orange_red_brick_all_the_way_up() -> None:
+    # M1c-6g (the user, as 校門參考.jpg; then: no railing on it, bars
+    # flicker from afar): brick up to its coping, iron only at the gates.
+    from panda3d.core import TransparencyAttrib
+
+    root = campus3d.build_campus()
+    texture = root.find("**/campus_wall_bricks").getTexture()
+    assert texture.getName() == "bricks"
+    red, green, blue = campus3d.colors3d.CAMPUS_BRICK
+    assert red > 0.8 and red > 1.6 * green and green > blue
+    parts = campus3d.wall_meshes()
+    high = campus3d.FOOT + cp.WALL_HEIGHT
+    bricks = [(_campus(at), at[2]) for at, _, _ in parts["bricks"].rows]
+    # The wall itself (not its pillars, wider): along the south one, as
+    # high as the coping on it.
+    body = [z for (_, by), z in bricks if abs(by - cp.CAMPUS[1]) <= campus3d.WALL_THICK / 2 + 1e-6]
+    assert max(body) == pytest.approx(high - campus3d.COPING)
+    assert min(body) == pytest.approx(campus3d.FOOT)
+    for mesh in (parts["iron"], parts["bars"]):
+        for at, _, _ in mesh.rows:
+            x, y = _campus(at)
+            assert any(g.x0 - 0.5 <= x <= g.x1 + 0.6 and abs(y - g.y) < 0.4 for g in cp.GATES), (x, y)
+    bars = root.find("**/campus_wall_bars")  # the gates' bars, see-through between them
+    assert bars.getTexture().getName() == "bars"
+    assert bars.getTransparency() == TransparencyAttrib.MAlpha
+    from panda3d.core import PNMImage
+
+    pixels = PNMImage()
+    campus3d.bar_texture().store(pixels)
+    alpha = [round(pixels.getAlpha(x, 0)) for x in range(pixels.getXSize())]
+    assert 0 < sum(alpha) < len(alpha) / 2
 
 
 def test_the_town_is_past_the_wall_and_the_campus_within_the_view() -> None:

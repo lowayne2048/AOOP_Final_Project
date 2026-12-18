@@ -7,6 +7,12 @@ from body_shape import body_size, faces_across as _faces_across
 from game_map import GameMap
 
 
+# M1c-7b: walking into a wall counts (costs urgency) when the way the
+# player goes is this much across it: more than 45 degrees off along it
+# (sliding along a wall, or exactly 45 degrees, does not).
+HEAD_ON = 0.72
+
+
 def facing_vector(yaw_deg: float) -> tuple[float, float]:
     """The unit vector a yaw points along, exact at every right angle (so
     facing up the map moves exactly as the map keys do)."""
@@ -51,6 +57,9 @@ class Player:
         self.bumped: list[int] = []
         # 07C-3: seconds left reeling from walking into someone (no moving).
         self.stagger_s = 0.0
+        # M1c-7b: whether the last move went head on into a wall
+        # (GameMap.wall_hit, HEAD_ON).
+        self.hit_wall = False
         # R1c: which way the player faces in the first-person view, in
         # degrees on the map (x right, y down): -90 is up the map.
         self.yaw_deg = -90.0
@@ -105,7 +114,7 @@ class Player:
         self._facing_across = across
         self._resize(*self._body_size())
         rect = self.rect
-        if game_map.blocks(rect) or rect.collidelist(list(obstacles)) >= 0:
+        if game_map.blocks_player(rect) or rect.collidelist(list(obstacles)) >= 0:
             self.position, self.width, self.height, self._facing_across = before
 
     def update(
@@ -137,6 +146,7 @@ class Player:
             self.stagger_s = max(0.0, self.stagger_s - max(0.0, dt))
             self.door_contacts = []
             self.bumped = []
+            self.hit_wall = False
             return
         speed = self.run_speed if running else self.speed
         self.move(direction, dt, game_map, speed=speed, obstacles=obstacles)
@@ -159,6 +169,7 @@ class Player:
         can always step away from them."""
         self.door_contacts = []
         self.bumped = []
+        self.hit_wall = False
         if dt <= 0 or direction.length_squared() == 0:
             return
 
@@ -170,19 +181,27 @@ class Player:
         for _ in range(steps):
             previous = self.rect
             self.position.x += step.x
-            if game_map.blocks(self.rect, previous=previous):
+            if game_map.blocks_player(self.rect, previous=previous):
                 self._push(game_map, previous, pygame.Vector2(step.x, 0))
+                self._into_wall(game_map, direction.x)
                 self.position.x -= step.x
             elif self._bumps(obstacles, previous):
                 self.position.x -= step.x
 
             previous = self.rect
             self.position.y += step.y
-            if game_map.blocks(self.rect, previous=previous):
+            if game_map.blocks_player(self.rect, previous=previous):
                 self._push(game_map, previous, pygame.Vector2(0, step.y))
+                self._into_wall(game_map, direction.y)
                 self.position.y -= step.y
             elif self._bumps(obstacles, previous):
                 self.position.y -= step.y
+
+    def _into_wall(self, game_map: GameMap, across: float) -> None:
+        """M1c-7b: stopped going ``across`` (the share of the way the player
+        goes, on that axis) where they are now: into a wall, head on?"""
+        if abs(across) > HEAD_ON and game_map.wall_hit(self.rect):
+            self.hit_wall = True
 
     def _bumps(self, obstacles: Sequence[pygame.Rect], previous: pygame.Rect) -> bool:
         rect = self.rect

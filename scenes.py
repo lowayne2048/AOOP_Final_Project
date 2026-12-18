@@ -462,6 +462,16 @@ class SceneManager:
                 self.player.stagger(BUMP_STAGGER_S)
         return lines
 
+    def player_hit_wall(self, hitting: bool, *, running: bool = False) -> bool:
+        """M1c-7b (the user): the player walking into a wall (``hitting``,
+        Player.hit_wall) adds temporary urgency, more when running; only a
+        new hit counts (Bumps.hit_wall). Returns whether it did."""
+        counts = self.bumps.hit_wall(hitting)
+        if counts and self.urgency is not None:
+            settings = self.urgency.settings
+            self.urgency.add_temporary(settings.wall_running_penalty if running else settings.wall_walking_penalty)
+        return counts
+
     def player_location(self) -> str | None:
         if self.player is None:
             return None
