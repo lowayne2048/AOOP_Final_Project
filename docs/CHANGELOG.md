@@ -1356,7 +1356,7 @@ Commit：d54ae73
 
 ### M5-3 出教學大樓（M5-3a～g）
 
-Commit：（見下一個 docs commit）
+Commit：7959b29
 
 使用者 2026-12-18 定案（設計見 `docs/DESIGN_DECISIONS.md`「出教學大樓」），要求一路做到 M5-3 結束再一起提交；f、g 是使用者看過後的修正。2026-12-19 使用者同意提交。
 
