@@ -178,3 +178,22 @@ def test_the_next_break_keeps_the_building_and_whoever_sits() -> None:
     assert view.scene.doors.keys() == doors.keys()
     assert all(view.scene.doors[key].stall is not stall for key, stall in doors.items())
     assert len(building.root.findAllMatches("doors")) == 1
+
+
+def test_a_pupil_is_made_once_a_game_and_a_step_at_a_time_while_walking() -> None:
+    # M5-4e: back at the desk after being let go, the same figure, not made
+    # again; one never made before is made a little a frame, not whole.
+    frontend = _frontend()
+    manager, view = frontend.manager, frontend.view
+    ways, desks = manager.school.floor_ways[HOME_FLOOR], frontend.view.desks
+    pupil = next(iter(ways.seated.values()))
+    figure = desks.sitters[pupil].figure
+    desks.sync({}, DT, lambda point, floor: True, {}.get, set())  # up and gone, not on its way
+    assert pupil not in desks.sitters and figure.node.getParent().isEmpty()
+    assert desks.sitter(pupil).figure is figure
+    number = next(number for number in ways.classrooms if number != ways.home)
+    stranger = manager.school.traffic["mens"].new_trip().npc
+    manager.school.traffic["mens"]._trips.pop()
+    stranger.looks_like = ways.rosters[number].go(ways.classrooms[number].seats[0])
+    made = view._figure(stranger)
+    assert made.node is None and made is desks.figure(stranger.looks_like)

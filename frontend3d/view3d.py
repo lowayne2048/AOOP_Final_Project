@@ -273,7 +273,7 @@ class View3D:
     def _figure(self, npc) -> Figure:
         """What this NPC looks like: being made, or finished."""
         if npc.looks_like is not None:
-            figure = self.figures[npc.npc_id] = self.desks.sitter(npc.looks_like).figure
+            figure = self.figures[npc.npc_id] = self.desks.figure(npc.looks_like)
             self._whose[npc.npc_id] = npc
             return figure
         figure = self.figures.get(npc.npc_id)

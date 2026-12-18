@@ -171,6 +171,7 @@ class Desks:
     def __init__(self, root: NodePath) -> None:
         self.root = root
         self.sitters: dict[object, _Sitter] = {}
+        self.made: dict[object, Figure] = {}  # M5-4e: each pupil's, kept for the game
         self.fresh = True  # (a new game: they all sit already)
 
     def clear(self) -> None:
@@ -178,14 +179,25 @@ class Desks:
             sitter.drop()
             sitter.node.removeNode()
         self.sitters.clear()
+        self.made.clear()
         self.fresh = True
+
+    def figure(self, npc) -> Figure:
+        """What ``npc`` (a pupil) looks like: made once a game, a step at a
+        time unless it is wanted whole at once (M5-4e)."""
+        found = self.made.get(npc)
+        if found is None:
+            shoulders, depth = npc.body if npc.body is not None else npc.rect.size
+            found = self.made[npc] = Figure(look_of(npc), shoulders / PX_PER_M, depth / PX_PER_M, at_once=False)
+        return found
 
     def sitter(self, npc, figure: Figure | None = None) -> _Sitter:
         found = self.sitters.get(npc)
         if found is None:
             if figure is None:
-                shoulders, depth = npc.body if npc.body is not None else npc.rect.size
-                figure = Figure(look_of(npc), shoulders / PX_PER_M, depth / PX_PER_M, at_once=False)
+                figure = self.figure(npc)
+            else:
+                self.made[npc] = figure
             figure.finish()
             found = self.sitters[npc] = _Sitter(self.root, npc, figure)
         return found
@@ -209,6 +221,8 @@ class Desks:
             sitter.node.hide()
             if npc not in out:
                 sitter.drop()
+                if sitter.figure.node.getParent() == sitter.node:
+                    sitter.figure.node.detachNode()  # (kept, for when it is back)
                 sitter.node.removeNode()
                 del self.sitters[npc]
         for npc, (seat, floor, ways) in here.items():
