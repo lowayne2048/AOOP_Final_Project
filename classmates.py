@@ -12,8 +12,10 @@ does.
 from __future__ import annotations
 
 # How many of the 35 seats (the player's own not among them) are sat in when
-# the bell rings (the user): the others are out already.
-CLASSMATES = 28
+# the bell rings: M5-3c (the user), all of them (it was 28, the others out
+# already: cutting class, as it were). Those in a restroom at the bell asked
+# to go during class (floor_journey takes them from their desks).
+CLASSMATES = 35
 # Out of the chair: round towards the aisle, then up (the view shows it:
 # frontend3d.desks3d). The NPC stands beside its chair, and waits that long.
 TURN_OUT_S, STAND_UP_S = 0.5, 0.8

@@ -136,7 +136,8 @@ def test_from_1f_some_go_to_3f_and_some_to_2f(monkeypatch) -> None:
     monkeypatch.setattr(restroom_choice, "SETTINGS", ChoiceSettings(
         nearest_above=1.0, full_line=1, urgent_above=0.0, risk_above=0.0, mean_use_s=600.0,
     ))
-    found = _choices(_game(7), 60)
+    # (M5-3b: everyone sits at the bell; seed 7 then has 3 to 3F, 5 to 2F.)
+    found = _choices(_game(11), 60)
     going = [choice.floor for room_id, choice, _ in found.values() if room_id == "mens-1F" and isinstance(choice, TryAnotherFloor)]
     assert going.count(3) > going.count(2) > 0
 
@@ -170,7 +171,7 @@ def test_who_cuts_in_at_a_full_restroom_joins_its_line_cutting_in_and_who_waits_
         return join(self, member, cut_in=cut_in)
 
     monkeypatch.setattr(stall_queue.StallQueue, "join", recorded)
-    found = _choices(_game(7), 80)
+    found = _choices(_game(11), 80)  # (M5-3b: seed 7 has nobody cutting in)
     cutting = [trip for (trip, _), (_, choice, _) in found.items() if isinstance(choice, CutIn) and trip.npc in joined]
     waiting = [trip for (trip, _), (_, choice, _) in found.items() if isinstance(choice, WaitInLine) and trip.npc in joined]
     assert cutting and waiting

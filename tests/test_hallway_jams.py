@@ -20,6 +20,7 @@ def _stuck_and_passes(seed: float, seconds: float) -> tuple[int, int, int]:
     pygame.init()
     manager = SceneManager(npc_traffic=True, rng_seed=seed)
     manager.urgency_frozen = True
+    manager.going_out = False  # (M5-3c: the restrooms' traffic, as it was)
     manager.start_game("male")
     held: dict = defaultdict(float)
     stuck = walls = 0
@@ -46,10 +47,12 @@ def test_two_each_in_the_others_way_do_not_wait_for_each_other_as_in_a_line(monk
     point of the map as 1F women's) and one to 1F women's step out of class
     1-6, each into the other's way; each took the other for the last of a
     line to that door, and neither went on (with 11 more behind them).
-    (M5-2c-2: as in M5-2c-1, one moving on once at most.)"""
+    (M5-2c-2: as in M5-2c-1, one moving on once at most.) M5-3b: with
+    everyone at their desks at the bell the two no longer meet (nobody has
+    to pass through); nobody is stuck all the same."""
     monkeypatch.setattr(restroom_choice, "SETTINGS", ChoiceSettings(max_moves=1))
     stuck, passes, _ = _stuck_and_passes(14, 140)
-    assert stuck == 0 and 0 < passes <= 2
+    assert stuck == 0 and passes <= 2
 
 
 def test_one_stepped_aside_at_the_foot_of_the_stairs_gets_back_onto_its_way() -> None:

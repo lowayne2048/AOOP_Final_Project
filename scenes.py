@@ -33,6 +33,7 @@ from npc_walker import STILL_SPEED
 from school import School
 from player import Player, held
 from player_sight import sees
+from traffic_settings import BREAK_LENGTH_S
 from urgency import Activity, UrgencySystem
 
 class GameState(Enum):
@@ -42,6 +43,7 @@ class GameState(Enum):
     RESTART_CONFIRM = auto()
     GAME_OVER = auto()
     SUCCESS = auto()
+    IN_CLASS = auto()  # M5-3b: between two breaks (the screen goes dark)
 
 
 # R1b, R1c: how fast the arrow keys turn the first-person view.
@@ -57,6 +59,10 @@ FP_PITCH_DEG_S = 90.0
 # M1b: at the start, facing the blackboard (M1b.1: on a classroom's right
 # wall: the windows on the left, the doors on the right).
 FLOOR_START_YAW_DEG = 0.0
+# M5-3b (the user): the break over, class is passed over (the screen dark
+# this long) to the next break: nobody still on their way back is waited
+# for.
+CLASS_TIME_S = 3.0
 
 
 
@@ -93,6 +99,14 @@ class SceneManager:
         self.pitch_touched = False
         self.player: Player | None = None
         self.floor = HOME_FLOOR
+        # M5-3b: which break of the attempt it is, how long since its bell,
+        # and (IN_CLASS) how long until the next.
+        self.break_number = 1
+        self.break_s = 0.0
+        self.class_left_s = 0.0
+        self.break_length_s = BREAK_LENGTH_S
+        # M5-3c: some of every class go out of the building (False: nobody).
+        self.going_out = True
         # 07C-3: NPCs the player is walking into, and who spoke lately.
         self.bumps = Bumps()
         # 07T-2a, debug only: the player's urgency stands still.
@@ -122,6 +136,9 @@ class SceneManager:
             if event.buttons[0] and max(abs(event.rel[0]), abs(event.rel[1])) <= FP_DRAG_MAX_REL_PX:
                 self._turn(event.rel[0] * FP_DRAG_DEG_PER_PX)
                 self._tilt(-event.rel[1] * FP_DRAG_DEG_PER_PX)
+            return
+
+        if self.state is GameState.IN_CLASS:  # M5-3b: nothing to do in class
             return
 
         if event.type == pygame.KEYDOWN:
@@ -203,6 +220,12 @@ class SceneManager:
                 self.retry_current_character()
             return
 
+        if self.state is GameState.IN_CLASS:
+            self.class_left_s = max(0.0, self.class_left_s - max(0.0, dt))
+            if self.class_left_s <= 1e-9:
+                self._next_break()
+            return
+
         if (
             self.state is not GameState.PLAYING
             or self.player is None
@@ -212,6 +235,8 @@ class SceneManager:
 
         if self.attempt is not None and dt > 0:
             self.attempt.elapsed_s += dt
+        if dt > 0:
+            self.break_s += dt
         self.bumps.cool_down(dt)
         previous_position = self.player.position.copy()
         self.current_scene.update(dt, pressed_keys)
@@ -223,11 +248,49 @@ class SceneManager:
             self.player_still_s = 0.0
         activity = self._activity_for_speed(actual_speed)
         self._update_restrooms(dt)
+        self._end_of_break()
         if self.urgency_frozen:
             return
         self.urgency.update_values(dt, activity, actual_speed)
         if self.urgency.check_failure():
             self.finish_attempt(FailureReason.URGENCY)
+
+    @property
+    def break_left_s(self) -> float:
+        """M5-3b: how long until the bell for class."""
+        return max(0.0, self.break_length_s - self.break_s)
+
+    def _end_of_break(self) -> None:
+        """M5-3b: at the bell for class, class (the screen dark) and then
+        the next break."""
+        if self.state is GameState.PLAYING and self.break_s >= self.break_length_s:
+            self.state = GameState.IN_CLASS
+            self.class_left_s = CLASS_TIME_S
+
+    def _next_break(self) -> None:
+        """M5-3b (the user): the next break, as the first began but for the
+        player's urgency, which stays as it was (M3 will say what a class
+        adds), and the people: the same, at their desks again."""
+        player = self.player
+        assert player is not None and player.class_number is not None
+        rosters = self.school.rosters()
+        self.school.clear()
+        self.break_number += 1
+        self.break_s = 0.0
+        self.class_left_s = 0.0
+        if self.attempt is not None:
+            self.attempt.breaks = self.break_number
+        self.bumps.clear()
+        self.player_still_s = 0.0
+        self.state = GameState.PLAYING
+        self._start_at_desk(self.floor_plan)
+        if self.npc_traffic:
+            scene = self.current_scene
+            assert isinstance(scene, FloorScene)
+            self.school.start(
+                scene.plans, scene.maps, self.rng, player.class_number, rosters or None,
+                break_length_s=self.break_length_s, going_out=self.going_out,
+            )
 
     @property
     def playing(self) -> bool:
@@ -305,6 +368,7 @@ class SceneManager:
         player.color = (55, 105, 190) if gender == "male" else (190, 75, 125)
         self.player = player
         self.floor = HOME_FLOOR
+        self.break_number, self.break_s, self.class_left_s = 1, 0.0, 0.0
         self.bumps.clear()
         self.player_still_s = 0.0
         self.failure_reason = None
@@ -315,7 +379,10 @@ class SceneManager:
         if self.npc_traffic:
             scene = self.current_scene
             assert isinstance(scene, FloorScene)
-            self.school.start(scene.plans, scene.maps, self.rng, player.class_number)
+            self.school.start(
+                scene.plans, scene.maps, self.rng, player.class_number,
+                break_length_s=self.break_length_s, going_out=self.going_out,
+            )
 
     def _start_at_desk(self, plan: FloorPlan) -> None:
         """M1b: at the player's desk on a floor of the big map, facing the

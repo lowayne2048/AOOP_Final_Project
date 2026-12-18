@@ -303,10 +303,10 @@ def test_what_blocks_is_where_it_is_drawn():
         assert not at(x, y, "goal")  # its mouth open
 
 
-def test_only_the_buildings_and_the_gates_are_walls():
-    # M1c-7b: walking into these costs urgency.
+def test_only_the_buildings_the_gates_and_the_trees_are_walls():
+    # M1c-7b: walking into these costs urgency; M5-3a: the trees too.
     for o in cp.obstacles():
-        assert o.wall == (o.kind in ("building", "gate_pillar")), o
+        assert o.wall == (o.kind in ("building", "gate_pillar", "tree")), o
 
 
 def test_nothing_out_there_blocks_inside_the_home_buildings_own_map():

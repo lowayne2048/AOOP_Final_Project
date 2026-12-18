@@ -16,6 +16,9 @@ from stall_manager import StallManager
 # (only walls in the restrooms' own sense), the planters, the rails.
 WALL_LIKE = ("window_sill", "window_lintel", "vent_sill", "vent_lintel", "parapet", "roof_parapet",
              "roof_guard", "stair_parapet", "well_wall", "screen_wall", "store")
+# M5-3a (the user): walking into the classroom's furniture costs urgency as
+# a wall does (its door not: it swings open).
+CLASSROOM_FURNITURE = ("desk", "chair", "teacher_desk", "cabinet", "blackboard")
 
 
 def _wall_like(kind: str) -> bool:
@@ -45,7 +48,7 @@ class GameMap:
         self._static_segments = static_segments(data)
         # M1c-7b: walls the player can walk into (the partitions not).
         self._wall_faces = [pygame.Rect(wall) for wall in data.walls] + [
-            pygame.Rect(f.rect) for f in data.fixtures if _wall_like(f.kind)
+            pygame.Rect(f.rect) for f in data.fixtures if _wall_like(f.kind) or f.kind in CLASSROOM_FURNITURE
         ]
         # M1c-7b: on the ground floor, the campus round the building (the
         # player only: ``blocks_player``).
@@ -104,9 +107,10 @@ class GameMap:
         return self.grounds.blocks(rect)
 
     def wall_hit(self, rect: pygame.Rect) -> bool:
-        """M1c-7b: whether ``rect`` is in a wall's face (not furniture, a
-        door, a tree): the map's walls, WALL_LIKE, its edge; out on the
-        campus, a building, the campus wall."""
+        """M1c-7b: whether ``rect`` is in something walking into which
+        costs urgency: the map's walls, WALL_LIKE, its edge, the classroom's
+        furniture (M5-3a; not a door); out on the campus, a building, the
+        campus wall, a tree."""
         if self.grounds is not None and not self.walkable_bounds.contains(rect):
             inside = rect.clip(self.walkable_bounds)
             if inside.width and inside.height and inside.collidelist(self._wall_faces) != -1:

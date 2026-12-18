@@ -53,6 +53,11 @@ def _hold(manager: SceneManager, yaw: float, seconds: float, running: bool = Fal
     return hits
 
 
+def _rest(manager: SceneManager, seconds: float) -> None:
+    for _ in range(round(seconds / FRAME_S) + 1):
+        manager.update(FRAME_S, KEYS)
+
+
 def _walk(manager: SceneManager, targets) -> None:
     player = manager.player
     for target in targets:
@@ -120,15 +125,23 @@ def test_what_stands_out_there_blocks_the_player() -> None:
     assert not ground.blocks(body)
 
 
-def test_walking_into_a_building_out_there_costs_urgency_a_tree_not() -> None:
+def test_walking_into_a_building_or_a_tree_out_there_costs_urgency_a_shrub_not() -> None:
     manager = _game()
     _put(manager, _at(170, 111))  # north of the high school's building
     before = _extra(manager)
     hits = _hold(manager, SOUTH, 1.5)  # into its north face
     assert any(hits)
     assert _extra(manager) == pytest.approx(before + manager.urgency.settings.wall_walking_penalty)
+    # M5-3a (the user): a tree's trunk too.
     x, y = cp.TREES[10]  # the green belt's
     _put(manager, _at(x, y + 1.5))
+    _rest(manager, WALL_COOLDOWN_S)  # (the building's cool-down over)
+    before = _extra(manager)
+    hits = _hold(manager, SOUTH, 1.5)
+    assert any(hits) and _extra(manager) == pytest.approx(before + manager.urgency.settings.wall_walking_penalty)
+    # A shrub not.
+    x, y, size = cp.belt_shrubs()[0]
+    _put(manager, _at(x, y + cp.SHRUB_BLOCK * size / 2 + 1.0))
     before = _extra(manager)
     hits = _hold(manager, SOUTH, 1.5)
     assert not any(hits) and _extra(manager) == before
@@ -167,12 +180,16 @@ def test_sliding_along_a_wall_costs_nothing() -> None:
     assert not any(hits) and _extra(manager) == before
 
 
-def test_a_desk_is_not_a_wall() -> None:
+def test_the_classrooms_furniture_counts_as_a_wall_its_door_not() -> None:
+    # M5-3a (the user): the desks, chairs, teacher's desk, cabinet too.
     manager = _game(2)
     plan = manager.current_scene.plan
-    desk = next(pygame.Rect(f.rect) for f in plan.map.fixtures if f.kind == "desk")
     game_map = manager.current_scene.game_map
-    assert not game_map.wall_hit(desk)
+    for kind in ("desk", "chair", "teacher_desk", "cabinet"):
+        thing = next(pygame.Rect(f.rect) for f in plan.map.fixtures if f.kind == kind)
+        assert game_map.wall_hit(thing), kind
+    doors = [pygame.Rect(f.rect) for f in plan.map.fixtures if f.kind == "classroom_door"]
+    assert doors and not any(game_map.wall_hit(door) for door in doors)
     walls = [w for w in plan.map.walls]
     assert game_map.wall_hit(pygame.Rect(walls[0]))
     sill = next(pygame.Rect(f.rect) for f in plan.map.fixtures if f.kind == "window_sill")

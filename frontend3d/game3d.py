@@ -48,17 +48,19 @@ def frame_stats(times_ms: list[float]) -> dict[str, float]:
     }
 
 
-def new_game(seed: int | None = None, big_map: str | None = None):
+def new_game(seed: int | None = None, big_map: str | None = None, *, going_out: bool = True):
     """The game as main.py starts it: the big map with NPCs, in first
     person, urgency frozen (--debug and key 6 let it run), from the start
     screen; with ``big_map`` ("male" or "female"), as main.py --map: at the
-    desk on 2F."""
+    desk on 2F. M5-3c, ``going_out`` False (tests): nobody goes out of the
+    building."""
     load_pygame()
     from scenes import SceneManager
 
     manager = SceneManager(npc_traffic=True, rng_seed=seed)
     manager.urgency_frozen = True
     manager.first_person = True
+    manager.going_out = going_out
     if big_map is not None:
         manager.start_game(big_map)
     return manager

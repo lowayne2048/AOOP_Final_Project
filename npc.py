@@ -23,6 +23,12 @@ if TYPE_CHECKING:
     from stall import EventCode, Stall
 
 
+# M5-3c: how many times anyone has gone somewhere else or been put somewhere
+# (collision.Bodies looks people up by place and square, and looks again
+# once this has changed).
+LOCATION_CHANGES = 0
+
+
 class NPC:
     """Base of every NPC. Not created directly: an NPC always has a gender,
     so build a MaleNPC / FemaleNPC or one of their personality subclasses."""
@@ -85,7 +91,7 @@ class NPC:
         self._walk_speed = float(walk_speed)
         # Where the NPC is: "hallway", a restroom id, or None when it is not
         # in the world. ``position`` is the centre of its body there.
-        self.location: str | None = None
+        self._location: str | None = None
         self.position = pygame.Vector2()
         # R1d-3a: a body the shape of a person (across the shoulders, front
         # to back, px) lying along the axis the NPC last walked, or None for
@@ -139,6 +145,17 @@ class NPC:
         return (low * px_s_per_m_s, high * px_s_per_m_s)
 
     @property
+    def location(self) -> str | None:
+        return self._location
+
+    @location.setter
+    def location(self, location: str | None) -> None:
+        global LOCATION_CHANGES
+        if location != self._location:
+            self._location = location
+            LOCATION_CHANGES += 1
+
+    @property
     def rect(self) -> pygame.Rect:
         if self.body is None:
             rect = pygame.Rect(0, 0, self.SIZE, self.SIZE)
@@ -190,6 +207,9 @@ class NPC:
             self._facing_across = not across
 
     def place(self, location: str, position: tuple[float, float]) -> None:
+        global LOCATION_CHANGES
+        if location == self._location:
+            LOCATION_CHANGES += 1  # (put elsewhere at once, in the same place)
         self.location = location
         self.position.update(position)
 

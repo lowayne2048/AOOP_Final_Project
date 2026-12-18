@@ -46,6 +46,32 @@ WALKER_COST = 4.0
 # Room kept from other people's bodies (px each side): steps round
 # differently from the grid.
 PEOPLE_MARGIN = 1
+# M5-3c (the user): ways round found with A* in the whole game in a frame
+# at most (School's SearchBudget); whoever finds none left waits and asks
+# again the next frame.
+SEARCHES_PER_FRAME = 2
+
+
+class SearchBudget:
+    """How many A* searches are left this frame (shared by every Router of
+    a school; a Router without one searches as often as it likes)."""
+
+    def __init__(self, per_frame: int = SEARCHES_PER_FRAME) -> None:
+        self.per_frame = per_frame
+        self.left = per_frame
+        self.refused = 0
+
+    def new_frame(self) -> None:
+        self.left = self.per_frame
+
+    def take(self) -> bool:
+        if self.left <= 0:
+            self.refused += 1
+            return False
+        self.left -= 1
+        return True
+
+
 # The body of an NPC without a person's body (the plain square).
 _SQUARE: tuple[int, int] = (NPC.SIZE, NPC.SIZE)
 
@@ -56,6 +82,7 @@ class Router:
     def __init__(self, restroom_id: str, queue_space: QueueSpace) -> None:
         self.restroom_id = restroom_id
         self.queue_space = queue_space
+        self.budget: SearchBudget | None = None  # M5-3c
         self._grids: dict[tuple[int, int], WalkGrid] = {}
         # R1d-3c-1.1: walls, fixtures and the bounds of the room (no doors),
         # once its map is known.
@@ -427,6 +454,9 @@ class RoutingWalker(NPCWalker):
         shut = blocker is not PLAYER and bodies.still_s_of(blocker) >= STANDING_S
         if self.blocked_s < REROUTE_AFTER_S and not shut:
             return False
+        budget = self.router.budget
+        if budget is not None and not budget.take():
+            return False  # (none left this frame: wait, ask again)
         route = list(self.waypoints)
         after = self.heading_on()
         if after is not None and after != route[-1]:
@@ -451,6 +481,8 @@ class RoutingWalker(NPCWalker):
 
 __all__ = [
     "REROUTE_AFTER_S",
+    "SEARCHES_PER_FRAME",
+    "SearchBudget",
     "RETRY_AFTER_S",
     "Router",
     "RoutingWalker",

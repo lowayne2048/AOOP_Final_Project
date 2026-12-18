@@ -75,6 +75,9 @@ STAIRS_SCRIPT: list[tuple[int, tuple[str, ...], tuple[int, int]]] = [
     (152, ("w",), (0, 0)),  # down 3F's flight to the landing
     (47, ("a",), (0, 0)),  # across: back on 2F
     (152, ("s",), (0, 0)),  # backwards down 2F's flight to its hallway
+    # M5-3: wait for those going down ahead (the break's crowd going out) to
+    # get off the flight (M5-3f: 4 s, now that both staircases are used).
+    (240, (), (0, 0)),
     (47, ("d",), (0, 0)),  # over to its flight down
     (71, ("w", "shift"), (0, 0)),  # run down it to the landing over 1F
     (47, ("a",), (0, 0)),  # across: on 1F

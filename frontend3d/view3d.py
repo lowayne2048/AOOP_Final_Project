@@ -22,6 +22,7 @@ from panda3d.core import OmniBoundingVolume
 
 from frontend3d.building3d import build_building, stairwell_openings
 from frontend3d.camera3d import place_camera
+from frontend3d.campus3d import FOOT
 from frontend3d.desks3d import Desks
 from floor_stairs import stair_height
 from frontend3d.figure3d import Figure
@@ -32,6 +33,7 @@ from frontend3d.people3d import Facing, person_heading, stall_seat
 from frontend3d.restroom3d import StallDoorView, kind_of
 from frontend3d.sight3d import Sight, in_view
 from frontend3d.world3d import PX_PER_M, floor_height, to_world
+from map_data import campus_id
 
 SPOT_COLOR = (1.0, 1.0, 1.0, 0.55)  # glowing white (as the top-down view drew it)
 SPOT_GLOW = (1.0, 1.0, 1.0, 0.2)
@@ -39,6 +41,8 @@ SPOT_GLOW_PX = 5
 SPOT_LIFT_PX = 0.4  # over the floor's top
 SHOW_ALL_FRAMES = 3
 MAKING_S = 0.002  # a frame's time for making the NPCs on their way here
+# M5-3c (the user): those out on the campus are drawn only this near.
+CAMPUS_SIGHT_PX = 100 * PX_PER_M
 
 
 class View3D:
@@ -48,6 +52,7 @@ class View3D:
         self.manager = manager
         self.scene = None  # scene3d.Scene3D of the restroom on screen
         self.built_for = None  # the game scene it was built for
+        self._building: tuple = ()  # M5-3b: which building self.scene is
         self._all_shown = 0  # frames more that everything is drawn (_rebuild)
         self.npcs: dict[str, object] = {}  # npc_id -> NodePath (a person)
         self.facings: dict[str, Facing] = {}
@@ -101,28 +106,42 @@ class View3D:
     def _rebuild(self, scene) -> None:
         from floor_scene import FloorScene
 
-        if self.scene is not None:
+        # M5-3b: the same building again (the next break, another attempt):
+        # only its stall doors are new (building it takes seconds).
+        same = scene is not None and self.scene is not None and _building_of(scene) == self._building
+        if self.scene is not None and not same:
             self.scene.root.removeNode()
             self.scene = None
         self.built_for = scene
-        self._all_shown = 0
-        self.desks.clear()
+        if same:  # (the same people sit down at once; Desks.sync drops the rest)
+            self.desks.fresh = True
+        else:
+            self.desks.clear()
         self._walls, self._openings = {}, []
         if scene is None:
+            self._all_shown = 0
             return
         assert isinstance(scene, FloorScene)  # RF-2b: the only kind there is
         for floor, plan in scene.plans.items():
             self._walls[floor] = [pygame.Rect(wall) for wall in plan.map.walls]
-        # T1-2b: the whole building once (a change of floor changes
-        # nothing here), every floor's stall doors at its height.
-        self.scene = build_building(scene.plans)
         self._openings = stairwell_openings(scene.plan)
+        if same:
+            self.scene.root.find("doors").removeNode()
+            self.scene.doors.clear()
+        else:
+            self._all_shown = 0
+            # T1-2b: the whole building once (a change of floor changes
+            # nothing here), every floor's stall doors at its height.
+            self.scene = build_building(scene.plans)
+            self._building = _building_of(scene)
         doors = self.scene.root.attachNewNode("doors")
         for floor, game_map in sorted(scene.maps.items()):
             for stall_id, stall in game_map.stall_manager.stalls.items():
                 self.scene.doors[f"{floor}:{stall_id}"] = StallDoorView(
                     doors, stall, floor_height(floor), kind_of(stall_id)
                 )
+        if same:
+            return
         self.scene.root.reparentTo(self.render)
         # M1c-2: all of it drawn at once for a few frames, whichever way the
         # player looks: what a card does for a thing the first time it is
@@ -148,14 +167,20 @@ class View3D:
     def shown_npcs(self, scene) -> dict:
         """M4-3: those of them the player can see, as the camera is now."""
         seen = self.sight(scene)
+        x, y = scene.fp_camera().position[:2]
+        campus = campus_id()
         return {
             npc: floor
             for npc, floor in self.npcs_about(scene).items()
-            if seen(tuple(npc.position), floor, self.on_stairs(scene, npc, floor))
+            if (npc.location != campus or math.hypot(npc.position.x - x, npc.position.y - y) <= CAMPUS_SIGHT_PX)
+            and seen(tuple(npc.position), floor, self.on_stairs(scene, npc, floor))
         }
 
     def on_stairs(self, scene, npc, floor: int) -> float:
-        """M5-1: how far over its floor's floor ``npc`` stands (px)."""
+        """M5-1: how far over its floor's floor ``npc`` stands (px); M5-3c:
+        out on the campus, on its ground (campus3d.FOOT)."""
+        if npc.location == campus_id():
+            return FOOT * PX_PER_M
         plans = getattr(scene, "plans", None)
         return 0.0 if plans is None else stair_height(plans[floor], *npc.position)
 
@@ -169,8 +194,9 @@ class View3D:
         return lambda point, floor, up=0.0: seen(*point, floor_height(floor) + up) and sight.sees(point, floor)
 
     def walkers(self) -> dict:
-        """Each NPC's walker (how it moves: NPCWalker.velocity, .faces)."""
-        return {trip.npc: trip.walker for traffic in self.manager.school.traffic.values() for trip in traffic.trips}
+        """Each NPC's walker (how it moves: NPCWalker.velocity, .faces);
+        M5-3c: those going out too."""
+        return self.manager.school.walkers()
 
     def seats(self) -> dict:
         """Whoever sits, or is to sit down: on what, facing which way."""
@@ -188,7 +214,7 @@ class View3D:
         if floor_ways:
             made = {npc: self.figures.get(npc_id) for npc_id, npc in self._whose.items()}
             self.desks.sync(floor_ways, 0.0 if still else dt, self.sight(scene), made.get, {npc.looks_like for npc in walkers})
-        rising = {npc: at for traffic in self.manager.school.traffic.values() for npc, at in traffic.outside.getting_up().items()}
+        rising = self.manager.school.getting_up()
         self._forget_the_gone({npc.npc_id: npc for npc in (*walkers, *shown)})
         for npc, walker in walkers.items():
             if npc in shown:
@@ -256,12 +282,17 @@ class View3D:
     def _make_ahead(self, scene) -> None:
         """A little each frame, whoever is on the way to a restroom (this
         floor's first), so that nobody has to be made whole in the frame
-        they walk in."""
+        they walk in; M5-3e, and the other buildings' pupils out."""
         until = perf_counter() + MAKING_S
         traffics = scene.traffics()
         traffics += [traffic for traffic in self.manager.school.traffic.values() if traffic not in traffics]
-        for trip in [trip for traffic in traffics for trip in traffic.trips]:
-            figure = self._figure(trip.npc)
+        npcs = [trip.npc for traffic in traffics for trip in traffic.trips]
+        outings = self.manager.school.outings
+        if outings is not None:  # M5-3e: the other buildings' out in the open, the nearest first
+            x, y = scene.fp_camera().position[:2]
+            npcs += sorted(outings.others_out(), key=lambda npc: math.hypot(npc.position.x - x, npc.position.y - y))
+        for npc in npcs:
+            figure = self._figure(npc)
             while figure.node is None:
                 figure.step()
                 if perf_counter() >= until:
@@ -302,3 +333,8 @@ class View3D:
                 node.show()
             else:
                 node.hide()
+
+
+def _building_of(scene) -> tuple:
+    """M5-3b: which building a scene is of (its floors' plans)."""
+    return tuple((floor, plan.location_id) for floor, plan in sorted(scene.plans.items()))

@@ -153,7 +153,8 @@ def test_each_npc_in_sight_is_a_person_on_its_body() -> None:
             assert not node.isHidden()
             x, y, width, height = npc.rect
             facing = frontend.view.facings[npc.npc_id]
-            base = floor_height(floor)  # RF-2b: on the big map, each on its floor
+            # RF-2b: on the big map, each on its floor (M5-1: or on its stairs)
+            base = floor_height(floor) + frontend.view.on_stairs(scene, npc, floor)
             middle, back = to_world(x + width / 2, y + height / 2, base), frontend.view.motions[npc.npc_id].back
             if back > 0:  # NPC-3: on a toilet, or on the way down or up: right behind where it stands
                 turned = math.radians(facing.shown)

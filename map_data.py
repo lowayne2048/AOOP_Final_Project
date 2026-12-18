@@ -584,6 +584,14 @@ def hallway_id(floor: int) -> str:
     return "hallway" if floor == HOME_FLOOR else f"hallway-{floor_label(floor)}"
 
 
+# M5-3c: out of the home building, on the campus (the ground floor's map px).
+CAMPUS_ID = "campus"
+
+
+def campus_id() -> str:
+    return CAMPUS_ID
+
+
 def restroom_id(kind: str, floor: int) -> str:
     if kind not in RESTROOM_KINDS:
         raise ValueError(f"Unknown restroom kind: {kind!r}")

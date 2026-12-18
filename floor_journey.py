@@ -53,7 +53,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from itertools import pairwise
 from random import Random
 
@@ -173,6 +173,10 @@ class FloorJourney(Outside):
         self.came_in = 0
         self.sent_again = 0  # M5-2c-2: of sent_on, here from another floor
         self._floor_number = floor_of(restroom.room_id)
+        # M5-3c: out of the restroom, whether its pupil goes out of the
+        # building now (outings takes the trip, given its seat and the way
+        # out of the restroom door) instead of back to class.
+        self.going_out: Callable[[NPCTrip, Seat, list[Point]], bool] | None = None
 
     def walker_for(self, npc: NPC) -> NPCWalker:
         return FloorWalker(npc, self._host.router, self._floor.ground)
@@ -212,23 +216,44 @@ class FloorJourney(Outside):
         if not seats:
             self._host.release(trip)
             return False
-        for seat in seats:
-            mate = self._floor.seated.get(seat)
-            if mate is None and self._floor.sees(seat.spot):
-                continue
-            self._pick_restroom(trip, seat)
-            route = self._route_out(trip, seat.spot, self._standing(trip))
-            if route is None or not self.place(trip, self._host.hallway, seat.spot):
-                self._heading.pop(trip, None)
-                continue
-            trip.npc.face((0, -1))
-            trip.waypoints = route
-            self._claim(trip, seat)
-            if mate is not None:
-                del self._floor.seated[seat]
-                self._rising[trip] = 0.0
-            return True
-        return False
+        return any(self.send(trip, seat) for seat in seats)
+
+    def send(self, trip: NPCTrip, seat: Seat) -> bool:
+        """``trip`` walks as the pupil of ``seat`` (at their desk), up from
+        it now, unless the player would see someone appear there (False).
+        M5-3c: outings sends one this way too."""
+        mate = self._floor.seated.get(seat)
+        if mate is None and self._floor.sees(seat.spot):
+            return False
+        self._pick_restroom(trip, seat)
+        route = self._route_out(trip, seat.spot, self._standing(trip))
+        if route is None or not self.place(trip, self._host.hallway, seat.spot):
+            self._heading.pop(trip, None)
+            return False
+        trip.npc.face((0, -1))
+        trip.waypoints = route
+        self._claim(trip, seat)
+        if mate is not None:
+            del self._floor.seated[seat]
+            self._rising[trip] = 0.0
+        return True
+
+    def dismiss(self, trip: NPCTrip) -> None:
+        """M5-3c: ``trip`` (``trip_for``, not sent after all) is nobody's."""
+        self._host.release(trip)
+        self._lanes.pop(trip, None)
+
+    def take_in(self, trip: NPCTrip, seat: Seat) -> None:
+        """M5-3c: ``trip`` (this traffic's already, ``took_on``), the pupil of
+        ``seat`` back from outside where it stands in the hallway, makes for
+        this restroom; its seat is theirs still (Whereabouts.AWAY)."""
+        self._sit(trip, seat)
+        trip.npc.location = self._host.hallway
+        here = (trip.npc.position.x, trip.npc.position.y)
+        trip.waypoints = [
+            *self._floor.along_the_hallway(here, self._restroom.outside_in, self._lanes[trip])[1:],
+            self._host.ways.entry,
+        ]
 
     def getting_up(self) -> dict[NPC, tuple[Seat, float]]:
         """Who is getting up, from where, for how long already."""
@@ -526,6 +551,7 @@ class FloorJourney(Outside):
         trip.npc.location = self._host.hallway
         trip.enter(TripPhase.TO_CLASSROOM)
         self._hand_over(trip, home)
+        trip.walker.homeward = True  # M5-3c: gives way to those going out
         home._climbing[trip] = landings
         trip.waypoints = [*self._back_to_the_exit(trip), here, *way, *rest]
         home._stair_ways[trip] = [self._host.ways.exit, *trip.waypoints]
@@ -566,6 +592,8 @@ class FloorJourney(Outside):
         if trip in self._moving_to:
             self._go_to_another_floor(trip)
             return
+        if self._goes_out(trip):
+            return
         if trip in self._visitors:
             self._go_home(trip)
             return
@@ -581,6 +609,32 @@ class FloorJourney(Outside):
         trip.waypoints = [*self._back_to_the_exit(trip), outside, *route]
         self._exits[trip] = self._host.ways.exit
         trip.enter(TripPhase.TO_CLASSROOM)
+        trip.walker.homeward = True  # M5-3c: gives way to those going out
+
+    def _goes_out(self, trip: NPCTrip) -> bool:
+        """M5-3c: ``trip``'s pupil, done here, goes out of the building
+        (outings'); nothing of it is kept here, nor at its own floor's."""
+        home = self._visitors.get(trip, self)
+        seat = home._seats.get(trip)
+        if self.going_out is None or seat is None:
+            return False
+        trip.npc.location = self._host.hallway
+        if not self.going_out(trip, seat, [*self._back_to_the_exit(trip), self._restroom.outside_out]):
+            return False
+        self._host.release(trip)
+        if home is not self:
+            del self._visitors[trip]
+            self._forget(trip)
+        del home._seats[trip]
+        home._lanes.pop(trip, None)
+        for journey in {self, home}:
+            journey._judged.discard(trip)
+            journey.full_choices.pop(trip, None)
+            journey.full_memory.pop(trip, None)
+            journey._exits.pop(trip, None)
+            journey._stair_ways.pop(trip, None)
+            journey._climbing.pop(trip, None)
+        return True
 
     def _in_the_doorway(self, trip: NPCTrip) -> Point | None:
         """The exit of the restroom ``trip`` has just walked out of, while

@@ -61,6 +61,11 @@ CAMPUS_SCALE = MAP[2] / (CAMPUS_VIEW_M * 50)
 PAVED, LAWN, TRACK, COURT = (150, 154, 160), (112, 150, 96), (170, 98, 82), (96, 128, 160)
 WATER, BUILDING, TREE = (84, 132, 184), (88, 94, 106), (70, 112, 70)
 STRIP_M = 1.0  # round things (the track, the pond) in strips this deep
+# M5-3b: the bell for class: the screen darkens this fast, says it is class
+# time, and lightens again as fast on the next break.
+FADE_S = 0.8
+SHADE_STEPS = 16  # (drawn again only this often in a fade)
+IN_CLASS_TEXT = "上課中……"
 
 
 @dataclass(frozen=True)
@@ -71,6 +76,9 @@ class Hud:
     alarm: bool
     floor: str
     lines: tuple[tuple[str, str], ...]  # (what it is, text), the lowest last
+    clock: str = ""  # M5-3b: which break, how long it has left
+    shade: int = 0  # M5-3b: how dark the screen is, of SHADE_STEPS
+    in_class: bool = False
 
 
 def chinese(hint: str) -> str:
@@ -82,6 +90,28 @@ def floor_name(floor: int) -> str:
     from floor_plan import ROOF
 
     return "頂樓" if floor == ROOF else f"{floor} 樓"
+
+
+def break_clock(number: int, left_s: float) -> str:
+    """M5-3b: ``第 2 節下課　2:35`` (seconds rounded up)."""
+    from math import ceil
+
+    seconds = ceil(max(0.0, left_s) - 1e-9)
+    return f"第 {number} 節下課　{seconds // 60}:{seconds % 60:02d}"
+
+
+def shade_of(manager) -> int:
+    """M5-3b: how dark the screen is: going dark at the bell for class,
+    light again as the next break starts."""
+    from scenes import CLASS_TIME_S, GameState
+
+    if manager.state is GameState.IN_CLASS:
+        level = min(1.0, (CLASS_TIME_S - manager.class_left_s) / FADE_S)
+    elif manager.break_number > 1:
+        level = max(0.0, 1.0 - manager.break_s / FADE_S)
+    else:
+        level = 0.0
+    return round(level * SHADE_STEPS)
 
 
 def hud_of(manager) -> Hud | None:
@@ -106,9 +136,13 @@ def hud_of(manager) -> Hud | None:
         lines.append(("said", NO_VIEW))
     base = round(BAR[2] * min(urgency.base_urgency, 100.0) / 100)
     temporary = round(BAR[2] * min(urgency.temporary_urgency, max(0.0, 100.0 - urgency.base_urgency)) / 100)
+    from scenes import GameState
+
     return Hud(
         base, temporary, round(urgency.total_urgency), urgency.total_urgency >= WARNING_AT,
         floor_name(manager.floor), tuple(lines),
+        break_clock(manager.break_number, manager.break_left_s), shade_of(manager),
+        manager.state is GameState.IN_CLASS,
     )
 
 
@@ -140,9 +174,17 @@ class HudView(Layer):
         if hud.alarm:
             self.text("快忍不住了！", x + 10, y + height + 28, 26, (255, 120, 110), "left", DARK)
         self.text(hud.floor, SCREEN_SIZE[0] - 40, y + height / 2, 24, WHITE, "right", DARK)
+        if hud.clock:
+            self.text(hud.clock, SCREEN_SIZE[0] - 40, y + height / 2 + 40, 22, PALE, "right", DARK)
         for kind, text in hud.lines:
             middle, high = self.LINES[kind]
             self.text(text, SCREEN_SIZE[0] / 2, middle, high, WHITE if kind == "said" else PALE, behind=DARK)
+        if hud.shade:
+            # (well past the game's screen: the window's bars too)
+            reach = 4 * max(SCREEN_SIZE)
+            self.card((-reach, -reach, 3 * reach, 3 * reach), (0, 0, 0, round(255 * hud.shade / SHADE_STEPS)))
+        if hud.in_class:
+            self.text(IN_CLASS_TEXT, SCREEN_SIZE[0] / 2, SCREEN_SIZE[1] / 2, 44, WHITE)
 
 
 class MapView(Layer):
@@ -177,8 +219,8 @@ class MapView(Layer):
         from floor_scene import PlayScene
 
         scene, player = manager.current_scene, manager.player
-        if not self.on or player is None or not isinstance(scene, PlayScene) or min(size) <= 0:
-            self.root.hide()
+        if not self.on or player is None or not isinstance(scene, PlayScene) or min(size) <= 0 or shade_of(manager):
+            self.root.hide()  # (M5-3b: not over the dark screen)
             return
         self.root.show()
         if self.arrow is None:

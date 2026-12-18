@@ -26,7 +26,7 @@ COURT, TRACK, FIELD, POND = (150, 185, 210), (196, 110, 80), (140, 190, 110), (1
 TREE, WALL, INK, LINE = (80, 140, 70), (120, 80, 60), (30, 30, 30), (255, 255, 255)
 
 
-def draw(scale: float = 3.0) -> pygame.Surface:
+def draw(scale: float = 3.0, outings: bool = False) -> pygame.Surface:
     pygame.init()
     x0, y0, x1, y1 = cp.CAMPUS
     width, height = round((x1 - x0) * scale) + 2 * MARGIN, round((y1 - y0) * scale) + 2 * MARGIN + 20
@@ -110,6 +110,11 @@ def draw(scale: float = 3.0) -> pygame.Surface:
         shown = small.render(gate.name, True, INK)
         x, y = at((gate.x0 + gate.x1) / 2, gate.y)
         image.blit(shown, shown.get_rect(center=(x, y + (14 if gate.y == y0 else -14))))
+    if outings:  # M5-3c: where the home building's pupils go, and by what way
+        for outing in cp.OUTINGS:
+            pygame.draw.rect(image, (230, 60, 60), rect(outing.area).inflate(4, 4), 2)
+            for door in outing.doors:
+                pygame.draw.lines(image, (230, 60, 60), False, [at(*spot) for spot in cp.outing_route(door, outing)], 2)
     pygame.draw.line(image, INK, (MARGIN, height - 18), (MARGIN + round(50 * scale), height - 18), 2)
     image.blit(small.render("50 m", True, INK), (MARGIN + round(50 * scale) + 6, height - 28))
     return image
@@ -119,8 +124,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("out")
     parser.add_argument("--scale", type=float, default=3.0, help="px per metre")
+    parser.add_argument("--outings", action="store_true", help="M5-3c: the pupils' routes out")
     args = parser.parse_args()
-    pygame.image.save(draw(args.scale), args.out)
+    pygame.image.save(draw(args.scale, args.outings), args.out)
 
 
 if __name__ == "__main__":

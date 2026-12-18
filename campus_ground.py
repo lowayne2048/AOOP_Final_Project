@@ -59,7 +59,7 @@ class CampusGround:
 
     def wall_hit(self, rect: pygame.Rect) -> bool:
         """Whether ``rect`` is in a wall out here: a building's, the
-        campus wall (its edge) or a gate's pillar."""
+        campus wall (its edge), a gate's pillar or (M5-3a) a tree."""
         return not self.bounds.contains(rect) or any(self.walls[i] for i in self.hits(rect))
 
 

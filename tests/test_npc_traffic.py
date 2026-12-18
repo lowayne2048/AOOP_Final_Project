@@ -375,7 +375,9 @@ def test_long_run_keeps_npcs_and_stalls_consistent() -> None:
 
 
 def _manager(**kwargs) -> SceneManager:
-    return SceneManager(npc_traffic=True, rng_seed=21, **kwargs)
+    manager = SceneManager(npc_traffic=True, rng_seed=21, **kwargs)
+    manager.going_out = False  # (M5-3c: the restrooms' traffic, as it was)
+    return manager
 
 
 def _occupants(manager: SceneManager) -> dict:

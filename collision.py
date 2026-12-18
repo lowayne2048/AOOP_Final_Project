@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Union
 
 import pygame
 
+import npc as npc_module
 from stall_queue import PLAYER, _PlayerMarker
 
 if TYPE_CHECKING:
@@ -37,6 +38,10 @@ _PATH_STEP = 6
 _LATERAL_SLACK = 0.01
 # Further to the side than any two bodies standing side by side (px).
 _WIDEST_APART = 48
+# M5-3c: everyone looked up by squares this big (px), as they stood when
+# first asked this frame: none walks further than _DRIFT in a frame.
+_CELL = 128
+_DRIFT = 24
 
 
 def _side_by_side(rect: pygame.Rect, other: pygame.Rect, right: pygame.Vector2) -> float:
@@ -61,12 +66,19 @@ class Bodies:
         maps: Mapping[str, GameMap | FloorGround] | None = None,
         player_still_s: float = math.inf,
         spaces: Mapping[str, str] | None = None,
+        mates_of: Mapping[NPC, frozenset[NPC]] | None = None,
+        indexed: bool = False,
     ) -> None:
         """M4-1, ``spaces``: locations that are parts of one and the same
         place (a floor of the big map: its hallway and restrooms), each
         with that place's name; people at any of them are in each other's
-        way. Any other location is a place of its own."""
+        way. Any other location is a place of its own. M5-3d,
+        ``mates_of``: those walking together (outings' groups), never in
+        each other's way. M5-3c, ``indexed``: everyone looked up by
+        squares, for bodies made anew each frame (the school's): nobody
+        walks far before it is made again; else everyone is looked at."""
         self._spaces = dict(spaces or {})
+        self._mates = mates_of or {}
         self._npcs = list(npcs)
         self._player_location = player_location
         self._player_rect = player_rect
@@ -75,6 +87,11 @@ class Bodies:
         # 07B-3a.2: how long the player has stood where they are (as long as
         # anyone can tell when nobody says).
         self._player_still_s = player_still_s
+        # M5-3c: who is in which square (built when first needed).
+        self._indexed = indexed
+        self._cells: dict[tuple[int, int], list[int]] | None = None
+        self._nowhere: list[int] = []
+        self._changes = -1
 
     def _place(self, location: str | None) -> str | None:
         return self._spaces.get(location, location)  # type: ignore[arg-type]
@@ -82,6 +99,45 @@ class Bodies:
     def include(self, npc: NPC) -> None:
         if npc not in self._npcs:
             self._npcs.append(npc)
+            if self._cells is not None:
+                self._nowhere.append(len(self._npcs) - 1)
+
+    def _near(self, x: float, y: float, reach: float, place: str | None) -> list[NPC]:
+        """M5-3c: everyone at ``place`` who may be within ``reach`` of (x, y)
+        along each axis (and some more), in the order they were given (as
+        all of them were looked through before: the same one is found
+        first). Squares are by place (each floor's hallway is on the same
+        coordinates), looked up again once anyone has gone somewhere else
+        (npc.LOCATION_CHANGES)."""
+        if not self._indexed:
+            return self._npcs
+        cells = self._cells
+        if cells is None or self._changes != npc_module.LOCATION_CHANGES:
+            self._changes = npc_module.LOCATION_CHANGES
+            cells = self._cells = {}
+            self._nowhere = []  # (may be put anywhere this frame)
+            for index, npc in enumerate(self._npcs):
+                if npc.location is None:
+                    self._nowhere.append(index)
+                else:
+                    cells.setdefault(self._key(npc), []).append(index)
+        far = reach + _DRIFT
+        if not math.isfinite(far):
+            return list(self._npcs)  # (no reach: everyone)
+        found: list[int] = list(self._nowhere)
+        for column in range(int((x - far) // _CELL), int((x + far) // _CELL) + 1):
+            for row in range(int((y - far) // _CELL), int((y + far) // _CELL) + 1):
+                found += cells.get((place, column, row), ())
+        if self._nowhere:
+            found = sorted(set(found))
+        else:
+            found.sort()
+        npcs = self._npcs
+        return [npcs[index] for index in found]
+
+    def _key(self, npc: NPC) -> tuple[str | None, int, int]:
+        column, row = _cell_of(npc.position)
+        return self._place(npc.location), column, row
 
     def walker_of(self, npc: NPC) -> NPCWalker | None:
         """How an NPC is walking, if known (where it is heading, whether it
@@ -134,11 +190,12 @@ class Bodies:
         reach = max(rect.width, rect.height) + 2
         x, y = rect.center
         place = self._place(mover.location)
-        for other in self._npcs:
+        mates = self._mates.get(mover, ())
+        for other in self._near(x, y, reach, place):
             # Cheap distance check first: most NPCs are nowhere near.
             if abs(other.position.x - x) > reach or abs(other.position.y - y) > reach:
                 continue
-            if other is mover or self._place(other.location) != place:
+            if other is mover or self._place(other.location) != place or other in mates:
                 continue
             other_rect = other.rect
             if rect.colliderect(other_rect) and not previous.colliderect(other_rect):
@@ -162,32 +219,42 @@ class Bodies:
         the heading and (R1d-3a) by the two bodies' shapes."""
         right = pygame.Vector2(-heading.y, heading.x)
         here = pygame.Vector2(mover.position)
+        x, y = here
+        hx, hy = heading
         rect = mover.rect
         nearest = None
-        candidates: list[tuple[Blocker, pygame.Vector2, pygame.Rect]] = []
+        candidates: list[tuple[Blocker, pygame.Vector2, pygame.Rect | None]] = []
         player = self.player_rect_at(mover.location)
         if player is not None:
             candidates.append((PLAYER, pygame.Vector2(player.center), player))
         place = self._place(mover.location)
         # Cheap distance check first (M4-2): no two bodies are in each
         # other's way from further off than this.
-        x, y = here
         far = reach + _WIDEST_APART
-        for other in self._npcs:
+        mates = self._mates.get(mover, ())
+        for other in self._near(x, y, far, place):
             position = other.position
+            px, py = position
             if (
-                abs(position.x - x) > far
-                or abs(position.y - y) > far
+                abs(px - x) > far
+                or abs(py - y) > far
                 or other is mover
-                or self._place(other.location) != place
+                or other in mates
             ):
                 continue
-            candidates.append((other, pygame.Vector2(other.position), other.rect))
+            # M5-3c: behind or beyond ``reach`` is never in the way (a body
+            # is looked at only when it may be).
+            along = (px - x) * hx + (py - y) * hy
+            if along <= 0 or along > reach or self._place(other.location) != place:
+                continue
+            candidates.append((other, pygame.Vector2(position), None))
         for who, centre, other_rect in candidates:
             offset = centre - here
             along = offset.dot(heading)
             if along <= 0 or along > reach:
                 continue
+            if other_rect is None:
+                other_rect = who.rect  # type: ignore[union-attr]
             lateral = offset.dot(right)
             # Far enough to the side is out of the way, give or take the
             # rounding in ``heading`` (07B-3a.1).
@@ -197,6 +264,23 @@ class Bodies:
             if nearest is None or along < nearest[1]:
                 nearest = (who, along, lateral)
         return nearest
+
+    def count_ahead(self, mover: NPC, heading: pygame.Vector2, reach: float, half_width: float) -> int:
+        """M5-3c: how many NPCs stand within ``reach`` ahead of ``mover``
+        along ``heading``, at most ``half_width`` to either side."""
+        right = pygame.Vector2(-heading.y, heading.x)
+        here = pygame.Vector2(mover.position)
+        place = self._place(mover.location)
+        count = 0
+        mates = self._mates.get(mover, ())
+        for other in self._near(here.x, here.y, reach + half_width, place):
+            if other is mover or self._place(other.location) != place or other in mates:
+                continue
+            offset = pygame.Vector2(other.position) - here
+            along = offset.dot(heading)
+            if 0 < along <= reach and abs(offset.dot(right)) <= half_width:
+                count += 1
+        return count
 
     def map_at(self, location: str | None) -> GameMap | FloorGround | None:
         """The walls, fixtures and doors of ``location`` (R1d-3c)."""
@@ -225,10 +309,24 @@ class Bodies:
         if ignore is PLAYER:
             player = None
         place = self._place(location)
+        # M5-3c: only those near enough the way to be in it (as many as
+        # before: the rest never were).
+        xs, ys = [point[0] for point in points], [point[1] for point in points]
+        x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+        reach = max(x1 - x0, y1 - y0) / 2 + 2 * _WIDEST_APART
+        # (Nobody further off the way's box than _WIDEST_APART touches a
+        # step along it: their bodies are looked at only otherwise.)
+        left, right, top, bottom = x0 - _WIDEST_APART, x1 + _WIDEST_APART, y0 - _WIDEST_APART, y1 + _WIDEST_APART
+        mates = self._mates.get(mover, ())
         others = [
             other.rect
-            for other in self._npcs
-            if other is not mover and other is not ignore and self._place(other.location) == place
+            for other in self._near((x0 + x1) / 2, (y0 + y1) / 2, reach, place)
+            if left <= other.position.x <= right
+            and top <= other.position.y <= bottom
+            and other is not mover
+            and other is not ignore
+            and other not in mates
+            and self._place(other.location) == place
         ]
         if player is not None:
             others.append(player)
@@ -294,6 +392,10 @@ class Bodies:
             and self.velocity_of(other).length_squared() < 1
             for other in self._npcs
         )
+
+
+def _cell_of(point) -> tuple[int, int]:
+    return int(point[0] // _CELL), int(point[1] // _CELL)
 
 
 __all__ = ["Bodies", "Blocker", "PLAYER"]

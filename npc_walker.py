@@ -12,6 +12,7 @@ nothing of restrooms or stalls; the trip decides where to go.
 from __future__ import annotations
 
 import math
+from random import Random
 
 import pygame
 
@@ -64,6 +65,35 @@ STILL_SPEED = 1.0
 # Less room than this (px) to walk before holding back counts as none (or
 # it would creep up by rounding errors without ever counting as held up).
 HOLD_MIN_STEP = 0.5
+# M5-3c (the user: as people do): in a crowd in the hallway, a classroom or
+# on the stairs an NPC with someone right in front of it waits where it is,
+# looking for no way round and not passing through anyone: "a crowd" is
+# CROWD_COUNT or more within CROWD_REACH ahead (CROWD_HALF_WIDTH to either
+# side), or someone in front held up themselves. Once the way in front is
+# clear it sets off after a moment of its own (CROWD_REACTION_S, by its id),
+# so not everyone at once. Two face to face are not a crowd (they give way).
+# Waited CROWD_GIVE_UP_S without getting free, it goes on as before (round,
+# or at last through).
+CROWD_WAITING = True
+CROWD_REACH = 100
+CROWD_HALF_WIDTH = 40
+CROWD_COUNT = 3
+CROWD_FRONT = 6  # "right in front": this close past touching (px)
+CROWD_REACTION_S = (0.2, 0.6)
+CROWD_GIVE_UP_S = 5.0
+CROWD_AGAIN_S = 2.0  # (after giving up: not a waiter again so soon)
+# Someone in front walking this fast (px/s, any way) is followed or walked
+# round as before, not waited for: only a crowd that stands makes anyone
+# wait.
+CROWD_FLOWING = 20.0
+# Walking at least this part of its speed, not held up: nobody can be
+# standing just in front (no need to look; it is held up first).
+CROWD_FREE = 0.5
+CROWD_LOOK_S = 0.1  # (waiting: how often it looks whether the way is clear)
+# M5-3g: only behind one going its way (their headings this close, a cosine):
+# one across its way, or coming at it, or with nowhere to go, it goes round
+# as before (two streams crossing, each waiting on the other, jammed whole).
+CROWD_SAME_WAY = 0.5
 
 
 def _standing_on_the_way_to(bodies: Bodies, blocker: object, end: Point) -> bool:
@@ -77,6 +107,17 @@ def _standing_on_the_way_to(bodies: Bodies, blocker: object, end: Point) -> bool
     if walker.waypoints:
         return walker.blocked_s > 0 and walker.waypoints[-1] == end
     return blocker.position == pygame.Vector2(end)
+
+
+def _going_my_way(bodies: Bodies, who: object, heading: pygame.Vector2) -> bool:
+    """M5-3g: whether ``who`` is heading where ``heading`` goes (to its
+    next point; anyone with none, the player too, is not)."""
+    walker = None if who is PLAYER else bodies.walker_of(who)
+    points = None if walker is None else (getattr(walker, "detour", None) or walker.waypoints)
+    if not points:
+        return False
+    theirs = pygame.Vector2(points[0]) - who.position  # type: ignore[attr-defined]
+    return theirs.length_squared() >= 1 and theirs.normalize().dot(heading) >= CROWD_SAME_WAY
 
 
 def _held_up_by(bodies: Bodies, blocker: object, npc: NPC) -> bool:
@@ -147,6 +188,19 @@ class NPCWalker:
         # R1d-3c-2e.3: the way its body keeps facing whichever way it walks
         # (sideways, like a crab), or None to face the way it walks.
         self.faces: tuple[float, float] | None = None
+        # M5-3c: waiting in a crowd (how long, this time), till it sets off
+        # (after its own moment), and how often and how long at most it has.
+        self.crowd_wait_s = 0.0
+        self._setting_off_s = 0.0
+        self._crowd_again_s = 0.0
+        self._reaction_s = Random(f"react {npc.npc_id}").uniform(*CROWD_REACTION_S)
+        self._look_s = 0.0
+        self._front: tuple[object, float, float] | None = None
+        self.crowd_waits = 0
+        self.longest_crowd_wait_s = 0.0
+        # M5-3c: on its way back to class (gives way, face to face, to one
+        # on its way out).
+        self.homeward = False
 
     def record_motion(self, velocity: pygame.Vector2, dt: float) -> None:
         """How fast it moved this frame (for others to see)."""
@@ -222,6 +276,8 @@ class NPCWalker:
         if self.rejoining:
             self._drop_passed(targets)
             self.rejoining = False
+        if bodies is not None and self._waits_in_a_crowd(targets, bodies, dt):
+            return
         if bodies is not None and may_detour:
             self._plan_detour(targets, bodies)
         elif not may_detour:
@@ -287,6 +343,87 @@ class NPCWalker:
             blocker, saved, dt, bodies,
             may_detour=may_detour, may_pass_through=may_pass_through,
         )
+
+    def _waits_in_a_crowd(self, targets: list[Point], bodies: Bodies, dt: float) -> bool:
+        """M5-3c: whether it stands this frame, waiting in a crowd (see
+        CROWD_WAITING)."""
+        self._crowd_again_s = max(0.0, self._crowd_again_s - dt)
+        npc = self.npc
+        points = self.detour if self.detour else targets
+        if (
+            not CROWD_WAITING
+            or self.passing_through
+            or not points
+            or not is_hallway(npc.location)
+            or (self._crowd_again_s > 0 and self.crowd_wait_s == 0)
+        ):
+            return self._done_waiting()
+        if (
+            self.crowd_wait_s == 0
+            and self.blocked_s == 0
+            and self.velocity.length_squared() >= (CROWD_FREE * self.npc.walk_speed) ** 2
+        ):
+            return False  # (walking freely: nobody stands in front)
+        here = pygame.Vector2(npc.position)
+        to_point = pygame.Vector2(points[0]) - here
+        if to_point.length_squared() < 1:
+            return self._done_waiting()
+        heading = to_point.normalize()
+        if self.crowd_wait_s > 0 and self._look_s > dt:
+            # Waiting: it looks again every CROWD_LOOK_S (as seen last).
+            self._look_s -= dt
+            front = self._front
+        else:
+            self._look_s = CROWD_LOOK_S
+            front = bodies.ahead(npc, heading, NPC.SIZE + CROWD_FRONT)
+            if front is not None and bodies.velocity_of(front[0]).length() >= CROWD_FLOWING:
+                front = None  # (walking: followed, or walked round)
+            if front is not None and not _going_my_way(bodies, front[0], heading):
+                front = None  # (M5-3g: across its way: round them, as before)
+            self._front = front
+        if self.crowd_wait_s > 0:
+            if front is None:  # clear in front: off after a moment
+                self._setting_off_s += dt
+                if self._setting_off_s >= self._reaction_s:
+                    return self._done_waiting()
+            else:
+                self._setting_off_s = 0.0
+            self.crowd_wait_s += dt
+            self.longest_crowd_wait_s = max(self.longest_crowd_wait_s, self.crowd_wait_s)
+            if front is not None and self.crowd_wait_s >= CROWD_GIVE_UP_S:
+                self._crowd_again_s = CROWD_AGAIN_S
+                self.stuck_s = max(self.stuck_s, PASS_THROUGH_AFTER_S)
+                return self._done_waiting()
+            self._stand(front[0] if front is not None else self.blocked_by, dt)
+            return True
+        if front is None:
+            return False
+        who = front[0]
+        if who is PLAYER or _held_up_by(bodies, who, npc):
+            return False  # (the player: as before; face to face: they give way)
+        theirs = bodies.walker_of(who)
+        held = theirs is not None and (theirs.blocked_s > 0 or getattr(theirs, "crowd_wait_s", 0) > 0)
+        if not held and bodies.count_ahead(npc, heading, CROWD_REACH, CROWD_HALF_WIDTH) < CROWD_COUNT:
+            return False
+        self.crowd_waits += 1
+        self.crowd_wait_s = dt
+        self._setting_off_s = 0.0
+        self.detour.clear()
+        self._stand(who, dt)
+        return True
+
+    def _stand(self, blocker: object | None, dt: float) -> None:
+        """Waiting in a crowd: held up (others see it so), not stuck."""
+        if blocker is not None and blocker is not self.blocked_by:
+            self.blocked_s = 0.0
+        self.blocked_by = blocker
+        self.blocked_s += dt
+        self.restart_progress()
+
+    def _done_waiting(self) -> bool:
+        self.crowd_wait_s = 0.0
+        self._setting_off_s = 0.0
+        return False
 
     def _room_ahead(
         self, targets: list[Point], bodies: Bodies, budget: float
@@ -528,11 +665,14 @@ class NPCWalker:
         if blocker is PLAYER:
             return False
         other = bodies.walker_of(blocker)
-        return (
-            other is not None
-            and other.blocked_by is self.npc
-            and self.npc.npc_id < blocker.npc_id
-        )
+        if other is None or other.blocked_by is not self.npc:
+            return False
+        # M5-3c (the user): one on its way back gives way to one on its way
+        # out; else the smaller id.
+        theirs = getattr(other, "homeward", False)
+        if self.homeward != theirs:
+            return self.homeward
+        return self.npc.npc_id < blocker.npc_id
 
     def _step_aside(
         self, blocker: object, target: Point | None, bodies: Bodies

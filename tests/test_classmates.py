@@ -31,7 +31,7 @@ def test_only_the_players_class_is_sat_in_and_the_same_again_with_the_seed() -> 
     seated = manager.school.floor_ways[HOME_FLOOR].seated
     assert len(seated) == CLASSMATES == len(set(map(id, seated.values())))
     assert {seat.class_number for seat in seated} == {manager.player.class_number}
-    assert sum(npc.gender is Gender.FEMALE for npc in seated.values()) == CLASSMATES // 2
+    assert sum(npc.gender is Gender.FEMALE for npc in seated.values()) in (CLASSMATES // 2, CLASSMATES // 2 + 1)
     for floor, ways in manager.school.floor_ways.items():
         assert floor == HOME_FLOOR or (ways.home is None and not ways.seated)
     chairs = {tuple(f.rect) for f in manager.current_scene.plan.map.fixtures if f.kind == "chair"}

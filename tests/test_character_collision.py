@@ -494,6 +494,7 @@ def test_hallway_excuse_is_not_saved_for_later() -> None:
 
 def test_busy_hallway_has_nobody_on_top_of_anyone() -> None:
     manager = SceneManager(npc_traffic=True, rng_seed=5)
+    manager.going_out = False  # (M5-3c: the restrooms' traffic, as it was)
     manager.start_game("female")
     # The player stands in the lane NPCs take to the restrooms.
     manager.player.position.update(1700, HALLWAY_NPC_WESTBOUND_Y - 12)

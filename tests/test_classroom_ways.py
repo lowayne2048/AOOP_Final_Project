@@ -27,13 +27,16 @@ class _NoKeys:
         return False
 
 
-def _game(seed: int = 7) -> SceneManager:
+def _game(seed: int = 7, going_out: bool = False) -> SceneManager:
+    """M5-3c: nobody goes out of the building unless asked (the restrooms'
+    traffic and the classes as they were; tests/test_outings.py has them)."""
     pygame.init()
     manager = SceneManager(
         npc_traffic=True, rng_seed=seed, floor_plan=floor_plan(HOME_FLOOR)
     )
     manager.urgency_frozen = True
     manager.first_person = True
+    manager.going_out = going_out
     manager.start_game("male")
     return manager
 

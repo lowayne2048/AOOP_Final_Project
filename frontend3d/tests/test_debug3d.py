@@ -274,7 +274,8 @@ def test_the_panel_counts_each_class_of_the_floor_in_and_out() -> None:
     title = lines.index(f"{manager.floor}F 在教室／在外（出去、回來）")
     cells = "　".join(lines[title + 1:title + 3])
     for number, roster in ways.rosters.items():
-        away = sum(trip.npc.looks_like in roster.members.values() for traffic in manager.school.traffic.values() for trip in traffic.trips)
+        # (M5-3c: those going out of the building too.)
+        away = sum(npc.looks_like in roster.members.values() for npc in manager.school.all_npcs())
         assert f"{number}班 {roster.in_the_room}／{away}（出{roster.left} 回{roster.returned}）" in cells
     assert sum(roster.left for roster in ways.rosters.values()) > 0
 

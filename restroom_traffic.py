@@ -855,6 +855,11 @@ class RestroomTraffic:
     def new_trip(self) -> NPCTrip:
         """A new NPC's trip, nowhere yet."""
         npc, class_number = self.arrivals.new_person()
+        return self.trip_for(npc, class_number)
+
+    def trip_for(self, npc: NPC, class_number: int) -> NPCTrip:
+        """``npc``'s trip to this restroom (M5-3c: one from outside, none of
+        Arrivals' random numbers drawn), nowhere yet."""
         trip = NPCTrip(npc, class_number, self.outside.walker_for(npc))
         self._trips.append(trip)
         if self._bodies is not None:

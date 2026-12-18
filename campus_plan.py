@@ -442,8 +442,8 @@ def fence_runs(court: Court) -> list[tuple[Spot, Spot]]:
 @dataclass(frozen=True)
 class Obstacle:
     """Something the player cannot walk through (campus metres). ``wall``:
-    a building's or the campus wall's face (walking into one costs
-    urgency, M1c-7b)."""
+    walking into it costs urgency (M1c-7b): a building's or the campus
+    wall's face, a tree's trunk (M5-3a, the user)."""
 
     kind: str
     rect: Rect
@@ -512,7 +512,7 @@ def obstacles() -> tuple[Obstacle, ...]:
         for x in (gate.x0 - GATE_PILLAR / 2, gate.x1 + GATE_PILLAR / 2):
             out.append(Obstacle("gate_pillar", _square(x, gate.y, GATE_PILLAR), wall=True))
     out += [Obstacle("pit", _square(x, y, TREE_PIT)) for x, y in TREE_PITS]
-    out += [Obstacle("tree", _square(x, y, TRUNK)) for x, y in (*TREE_ROWS, *TREES)]
+    out += [Obstacle("tree", _square(x, y, TRUNK), wall=True) for x, y in (*TREE_ROWS, *TREES)]
     out += [Obstacle("shrub", _square(x, y, SHRUB_BLOCK * size)) for x, y, size, _ in woods_shrubs()]
     out += [Obstacle("shrub", _square(x, y, SHRUB_BLOCK * size)) for x, y, size in belt_shrubs()]
     out += [Obstacle("garden", rect) for kind, rect in LAWNS if kind == "花園"]
@@ -589,6 +589,91 @@ def to_map(x: float, y: float) -> tuple[float, float]:
 def from_map(x: float, y: float) -> Spot:
     west, _, _, north = home_rect()
     return (west + x / PX_PER_M, north - y / PX_PER_M)
+
+
+# --- M5-3c: where the home building's pupils go at a break ---------------------
+#
+# The user: only to the track, the courts and the tuck shop, by a few fixed
+# routes (no network of ways), out at either end of the ground floor's
+# walkway. A route is campus points from a ``DOOR`` (still on the ground
+# floor's map: there an NPC is in the building or out) to where it goes;
+# the way back is the same backwards.
+
+OUT_WEST, OUT_EAST, OUT_SOUTH = "west", "east", "south"
+# Ground floor's map px: on the walkway at its ends, and (south) in the gap
+# between its two planters (one way out for everyone would be one queue).
+DOORS = {OUT_WEST: (16, 700), OUT_EAST: (4230, 700), OUT_SOUTH: (2123, 830)}
+# Out past the walkway's end, and up or down beside the building (m).
+_BESIDE = {OUT_WEST: 170.6, OUT_EAST: 259.4}
+_NORTH_OF_HOME = 166.0  # between the home building and the track
+_EAST_OF_COURTS = 141.0  # between the basketball courts and the track's curve
+_SOUTH_OF_BELT = 121.0  # between the high school's building and the green belt
+
+
+@dataclass(frozen=True)
+class Outing:
+    """Somewhere to go: ``area`` is where those there walk about (campus m,
+    a rect), ``shop`` that it is a building one goes into (``area`` its
+    door's spot), ``doors`` the ways out of the building it is gone to by
+    (each goes by the nearest of them)."""
+
+    name: str
+    area: Rect
+    doors: tuple[str, ...]
+    shop: bool = False
+
+
+OUTINGS = (
+    Outing("操場", (190.0, 190.0, 240.0, 219.0), (OUT_WEST, OUT_EAST)),
+    # (M5-3f, the user: from the east end too, round the building's north.)
+    Outing("籃球場", (94.0, 205.0, 132.0, 233.0), (OUT_WEST, OUT_EAST)),
+    Outing("排球場", (46.0, 170.0, 95.0, 190.0), (OUT_WEST, OUT_EAST)),
+    Outing("福利社", (108.0, 130.6, 110.0, 130.6), (OUT_WEST, OUT_SOUTH), shop=True),
+)
+# How many of those who go out go to each (the user's three: the track,
+# the courts, the tuck shop).
+OUTING_SHARES = {"操場": 0.4, "籃球場": 0.15, "排球場": 0.15, "福利社": 0.3}
+
+
+def door_spot(door: str) -> Spot:
+    """Where the walkway's ``door`` end is, campus m."""
+    return from_map(*DOORS[door])
+
+
+def outing_route(door: str, outing: Outing) -> list[Spot]:
+    """From the walkway's ``door`` end to ``outing``'s area (its middle's
+    nearest edge for the fields; the door for the shop), campus m."""
+    x0, y0, x1, y1 = outing.area
+    if door == OUT_SOUTH:  # (only to the tuck shop: straight down past the planters)
+        x, _ = door_spot(door)
+        return [door_spot(door), (x, _SOUTH_OF_BELT), (x1 + 14.0, _SOUTH_OF_BELT), (x0 + (x1 - x0) / 2, y0)]
+    beside = _BESIDE[door]
+    start = [door_spot(door), (beside, door_spot(door)[1])]
+    if outing.name == "操場":
+        middle = (x0 + x1) / 2 + (-12.0 if door == OUT_WEST else 12.0)
+        return [*start, (beside, _NORTH_OF_HOME), (middle, y0)]
+    if outing.name == "籃球場":
+        return [*start, (beside, _NORTH_OF_HOME), (_EAST_OF_COURTS, _NORTH_OF_HOME),
+                (_EAST_OF_COURTS, (y0 + y1) / 2), (x1, (y0 + y1) / 2)]
+    if outing.name == "排球場":
+        return [*start, (beside, _NORTH_OF_HOME), (x1 + 3.0, _NORTH_OF_HOME), (x1 + 3.0, y1 - 4.0), (x1, y1 - 4.0)]
+    if outing.shop:
+        return [*start, (beside, _SOUTH_OF_BELT), (x1 + 14.0, _SOUTH_OF_BELT), (x0 + (x1 - x0) / 2, y0)]
+    raise ValueError(outing.name)
+
+
+# M5-3e (the user): open ground where the other buildings' pupils walk about
+# at a break (campus m; the fields and the courts too), and how many of them
+# each draws.
+OPEN_AREAS: tuple[tuple[str, Rect, float], ...] = (
+    ("本棟南側", (176.0, 118.0, 254.0, 140.0), 2.0),
+    ("福利社西側", (78.0, 128.0, 95.0, 158.0), 0.5),
+    ("高中部西側", (80.0, 15.0, 106.0, 105.0), 2.0),
+    ("高中部東側", (234.0, 8.0, 268.0, 35.0), 1.0),
+    ("操場", (190.0, 190.0, 240.0, 219.0), 2.0),
+    ("籃球場", (94.0, 205.0, 132.0, 233.0), 1.0),
+    ("排球場", (46.0, 170.0, 95.0, 190.0), 0.5),
+)
 
 
 # --- checks -------------------------------------------------------------------

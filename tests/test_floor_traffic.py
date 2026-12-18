@@ -39,6 +39,7 @@ def _game(seed: int = 7, gender: str = "male") -> SceneManager:
     )
     manager.urgency_frozen = True
     manager.first_person = True
+    manager.going_out = False  # (M5-3c: the restrooms' traffic, as it was)
     manager.start_game(gender)
     return manager
 

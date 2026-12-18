@@ -80,13 +80,15 @@ def test_what_is_said_stands_in_the_font_and_goes_away() -> None:
         view.show(hud_of(manager), SIZE)
         return sorted(node.node().getText() for node in view.root.findAllMatches("**/+TextNode"))
 
-    assert texts() == ["2 樓", "便意 30%"]
+    # M5-3b: and the break's clock.
+    shown = sorted(["2 樓", "便意 30%", "第 1 節下課\u30003:00"])
+    assert texts() == shown
     scene._show_message("撞屁啊！")
     assert "撞屁啊！" in texts()
     scene._show_message("It's locked.")
     assert "門鎖著。" in texts() and "It's locked." not in texts()
     scene.interaction_message = None
-    assert texts() == ["2 樓", "便意 30%"]
+    assert texts() == shown
     from npc import FemaleNormalStudent, MaleDelinquentStudent, MaleLonerStudent, MaleNormalStudent
 
     for kind in (MaleNormalStudent, FemaleNormalStudent, MaleDelinquentStudent, MaleLonerStudent):

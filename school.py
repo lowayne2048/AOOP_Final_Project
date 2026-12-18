@@ -20,7 +20,7 @@ from random import Random
 
 import pygame
 
-from class_roster import Whereabouts, class_rosters
+from class_roster import ClassRoster, Whereabouts, class_rosters
 from classroom_ways import FloorGround, FloorWays
 from collision import Bodies
 from floor_journey import DoorTurns, FloorJourney
@@ -28,11 +28,15 @@ from floor_plan import FloorPlan
 from game_map import GameMap, update_stall_doors
 from layout_prototypes import BODIES as LAYOUT_BODIES
 from layout_prototypes import SPEED_SCALE as LAYOUT_SPEED_SCALE
-from map_data import FLOORS, HOME_FLOOR, RESTROOM_KINDS, Point, floor_of, hallway_id, restroom_id, restroom_kind
+from gender import Gender
+from map_data import FLOORS, HOME_FLOOR, RESTROOM_KINDS, Point, campus_id, floor_of, hallway_id, restroom_id, restroom_kind
+from outings import Outings
+from traffic_settings import BREAK_LENGTH_S
 from npc import NPC
 from npc_walker import NPCWalker
 from restroom_choice import RestroomMemory
 from restroom_traffic import RestroomTraffic, StallFilter
+from routing_walker import SearchBudget
 from stall import Stall
 from stall_manager import StallManager
 from traffic_settings import traffic_settings
@@ -66,9 +70,15 @@ class School:
         self.floor_ways: dict[int, FloorWays] = {}
         # M4-2: what is in the way in each floor's hallway and classrooms.
         self._grounds: dict[str, FloorGround] = {}
+        # M5-3c: the pupils out of the building this break (None: nobody
+        # goes out, as before).
+        self.outings: Outings | None = None
+        # M5-3c: the A* searches every restroom of the school shares a frame.
+        self.searches = SearchBudget()
 
     def clear(self) -> None:
         """Nobody anywhere (a new attempt, another character)."""
+        self.outings = None
         self.stall_managers.clear()
         self.traffic.clear()
         self._restroom_game_maps.clear()
@@ -81,15 +91,23 @@ class School:
         maps: Mapping[int, GameMap],
         rng: Random,
         home_class: int | None,
+        rosters: Mapping[int, Mapping[int, ClassRoster]] | None = None,
+        *,
+        break_length_s: float = BREAK_LENGTH_S,
+        going_out: bool = True,
     ) -> None:
         """M4-1: the NPCs of every restroom of the big map, each floor one
         place (the home floor first). ``rng`` is the game's: each restroom
         draws its own seed from it, in that order. ``home_class``: the
         player's class, where their classmates sit. M5-2a: every class has
         its pupils (``FloorWays.rosters``), from random numbers of the
-        game's own (theirs drawn as before)."""
+        game's own (theirs drawn as before). M5-3b: ``rosters``, those of
+        the break before (``rosters()``): the same people, at their desks
+        again. M5-3c: ``going_out``, some of every class go out of the
+        building (outings), the break ``break_length_s`` long."""
         self.floor_ways = {}
         own = _own_random(rng)
+        turns_of: dict[int, DoorTurns] = {}
         for floor in (HOME_FLOOR, *(floor for floor in FLOORS if floor != HOME_FLOOR)):
             plan = plans[floor]
             stalls = maps[floor].stall_manager
@@ -99,12 +117,17 @@ class School:
             self._spaces[hallway_id(floor)] = plan.location_id
             ways = FloorWays(plan, partial(self._sees, floor))
             self.floor_ways[floor] = ways
-            ways.rosters = class_rosters(ways.classrooms, floor, Random(f"class {own.random()}"), LAYOUT_BODIES)
+            if rosters is None:
+                ways.rosters = class_rosters(ways.classrooms, floor, Random(f"class {own.random()}"), LAYOUT_BODIES)
+            else:
+                ways.rosters = dict(rosters[floor])
+                for roster in ways.rosters.values():
+                    roster.reset()
             if floor == HOME_FLOOR and home_class is not None:
                 ways.home = home_class
                 roster = ways.rosters[home_class]
                 ways.seated = {seat: roster.members[seat] for seat in roster.seats(Whereabouts.AT_DESK)}
-            turns = DoorTurns(ways.gates)
+            turns = turns_of[floor] = DoorTurns(ways.gates)
             self._grounds[hallway_id(floor)] = ways.ground
             rooms = {room.room_id: room for room in plan.npc_restrooms}
             for kind in RESTROOM_KINDS:
@@ -122,6 +145,7 @@ class School:
                     speed_scale=LAYOUT_SPEED_SCALE,
                     outside=journey,
                 )
+                traffic.router.budget = self.searches  # M5-3c
                 traffic.populate_initial()
                 for trip in traffic.trips:  # M5-2a: someone of a class
                     journey.here_at_the_bell(trip)
@@ -141,6 +165,38 @@ class School:
                 for floor in FLOORS
                 if floor != floor_of(room_id)
             }
+        if going_out:
+            self._go_out(plans, turns_of, Random(f"outings {own.random()}"), home_class, break_length_s)
+
+    def _go_out(
+        self,
+        plans: Mapping[int, FloorPlan],
+        turns: Mapping[int, DoorTurns],
+        random: Random,
+        home_class: int | None,
+        break_length_s: float,
+    ) -> None:
+        """M5-3c: who goes out of the building this break."""
+
+        def restroom_of(gender: Gender, floor: int) -> RestroomTraffic:
+            return self.traffic[restroom_id("mens" if gender is Gender.MALE else "womens", floor)]
+
+        routers = {floor: self.traffic[restroom_id("mens", floor)].router for floor in self.floor_ways}
+        outings = self.outings = Outings(
+            self.floor_ways, turns, routers, restroom_of, self._sees, random, LAYOUT_BODIES,
+            break_length_s, plans[min(FLOORS)].stairwells,
+        )
+        outings.plan(home_class)
+        outings.plan_others()  # M5-3e
+        self._spaces[campus_id()] = campus_id()
+        for traffic in self.traffic.values():
+            journey = traffic.outside
+            assert isinstance(journey, FloorJourney)
+            journey.going_out = outings.after_restroom
+
+    def rosters(self) -> dict[int, dict[int, ClassRoster]]:
+        """M5-3b: every floor's classes (for the next break)."""
+        return {floor: ways.rosters for floor, ways in self.floor_ways.items()}
 
     def space_of(self, location: str | None) -> str | None:
         """M4-1: the place ``location`` is part of: its floor on the big
@@ -178,12 +234,15 @@ class School:
                 # Here only NPCs can be in the way.
                 game_map = self._restroom_game_map(restroom_id_)
                 update_stall_doors(game_map, dt, self.npc_door_context(restroom_id_))
+        self.searches.new_frame()
         everyone = bodies()
         for restroom_id_, traffic in self.traffic.items():
             player_here = shown is not None and shown.restroom_id == self.space_of(restroom_id_)
             traffic.update_player(player_at if player_here else None)
             reserved = player_reserves if player_here else _no_stall_reserved
             traffic.update(dt, reserved, everyone)
+        if self.outings is not None:
+            self.outings.update(dt, everyone)
 
     def npc_door_context(
         self,
@@ -206,11 +265,31 @@ class School:
         ]
 
     def all_npcs(self) -> list[NPC]:
-        return [npc for traffic in self.traffic.values() for npc in traffic.npcs]
+        npcs = [npc for traffic in self.traffic.values() for npc in traffic.npcs]
+        return npcs if self.outings is None else npcs + self.outings.npcs()
 
     def npcs_at(self, location: str) -> list[NPC]:
+        """Everyone at ``location``'s place; M5-3c: on the ground floor, those
+        out on the campus too (the player walks out among them)."""
         place = self.space_of(location)
-        return [npc for npc in self.all_npcs() if self.space_of(npc.location) == place]
+        places = {place}
+        if place is not None and place == self.space_of(hallway_id(min(FLOORS))):
+            places.add(campus_id())
+        return [npc for npc in self.all_npcs() if self.space_of(npc.location) in places]
+
+    def walkers(self) -> dict[NPC, object]:
+        """M5-3c: how everyone walking is walking (the view's)."""
+        found: dict[NPC, object] = {trip.npc: trip.walker for traffic in self.traffic.values() for trip in traffic.trips}
+        if self.outings is not None:
+            found.update(self.outings.walkers())
+        return found
+
+    def getting_up(self) -> dict[NPC, object]:
+        """Who is getting up from their desk, from which, for how long."""
+        found = {npc: at for traffic in self.traffic.values() for npc, at in traffic.outside.getting_up().items()}
+        if self.outings is not None:
+            found.update(self.outings.getting_up())
+        return found
 
     def npc_rects(self, location: str) -> list[pygame.Rect]:
         """Bodies of every NPC at ``location`` (the player cannot walk
@@ -230,11 +309,13 @@ class School:
             for traffic in self.traffic.values()
             for trip in traffic.trips
         }
+        if self.outings is not None:  # M5-3c (out on the campus: a place of its own)
+            walkers.update(self.outings.walkers())  # type: ignore[arg-type]
         maps: dict[str, GameMap | FloorGround] = {}
         for restroom_id_ in self.traffic:
             maps[restroom_id_] = self._restroom_game_map(restroom_id_)
         for part in self._spaces:
-            if part not in self.traffic:  # M4-1: the hallways of the big map
+            if part in self._grounds:  # M4-1: the hallways of the big map
                 maps[part] = self._grounds[part]
         return Bodies(
             walkers.keys(),
@@ -244,6 +325,8 @@ class School:
             maps,
             player_still_s=player_still_s,
             spaces=self._spaces,
+            mates_of=None if self.outings is None else self.outings.mates_of(),
+            indexed=True,  # (made anew every frame)
         )
 
     def _restroom_game_map(self, restroom_id: str) -> GameMap:
@@ -253,9 +336,14 @@ class School:
 
     def visible_npcs(self, location: str) -> list[NPC]:
         places = [location, *(part for part, whole in self._spaces.items() if whole == location)]
-        return [
+        found = [
             npc
             for traffic in self.traffic.values()
             for place in places
             for npc in traffic.visible_npcs(place)
         ]
+        if self.outings is not None:  # M5-3c: the campus is seen with the ground floor
+            if location == self.space_of(hallway_id(min(FLOORS))):
+                places.append(campus_id())
+            found += [npc for npc in self.outings.npcs() if npc.location in places]
+        return found

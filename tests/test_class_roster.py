@@ -25,11 +25,12 @@ def test_every_class_has_a_pupil_at_every_seat_named_by_it() -> None:
         assert sorted(ways.rosters) == sorted(ways.classrooms)
         for number, roster in ways.rosters.items():
             assert set(roster.members) == set(ways.classrooms[number].seats) and len(roster.members) == SEATS
-            assert roster.count(Whereabouts.AT_DESK) == CLASSMATES
-            # Out of the room at the bell; some of them in a restroom.
-            assert roster.count(Whereabouts.OUT) + roster.count(Whereabouts.AWAY) == SEATS - CLASSMATES
-            sitting = [roster.members[seat] for seat in roster.seats(Whereabouts.AT_DESK)]
-            assert sum(npc.gender is Gender.FEMALE for npc in sitting) == CLASSMATES // 2
+            # M5-3c: everyone at their desk at the bell, but those who asked
+            # to go to a restroom during class (in one at the bell).
+            assert CLASSMATES == SEATS and roster.count(Whereabouts.OUT) == 0
+            assert roster.count(Whereabouts.AT_DESK) + roster.count(Whereabouts.AWAY) == CLASSMATES
+            girls = sum(npc.gender is Gender.FEMALE for npc in roster.members.values())
+            assert girls in (CLASSMATES // 2, CLASSMATES // 2 + 1)  # (half, the odd one either)
             for seat, npc in roster.members.items():
                 assert npc.npc_id == pupil_code(floor, seat) and grade_of(npc.npc_id) == floor
                 assert npc.body == BODIES[npc.gender]  # as they walk (the figure is theirs)
@@ -50,7 +51,9 @@ def test_those_in_a_restroom_at_the_bell_are_pupils_from_the_start() -> None:
     for trip in inside:
         ways = manager.school.floor_ways[grade_of(trip.npc.looks_like.npc_id)]
         seat = next(seat for roster in ways.rosters.values() for seat, npc in roster.members.items() if npc is trip.npc.looks_like)
-        assert ways.rosters[seat.class_number].left == 0  # nobody left a desk
+        # M5-3c: away from their desk since class (not the player's: all there).
+        assert ways.rosters[seat.class_number].where(seat) is Whereabouts.AWAY
+        assert seat.class_number != ways.home
 
 
 def test_the_players_class_sits_as_its_roster_says_and_the_same_again_with_the_seed() -> None:
@@ -122,7 +125,7 @@ def test_with_nobody_of_its_kind_at_a_desk_on_the_floor_nobody_sets_off() -> Non
     assert traffic.outside.set_off(trip) and trip.npc.looks_like is not None
 
 
-def test_those_in_a_restroom_at_the_bell_were_out_of_their_room() -> None:
+def test_those_in_a_restroom_at_the_bell_asked_to_go_during_class() -> None:
     manager = _game(7)
     for traffic in manager.school.traffic.values():
         traffic.stop_arrivals()
@@ -137,4 +140,5 @@ def test_those_in_a_restroom_at_the_bell_were_out_of_their_room() -> None:
     seat = traffic.outside.seat_of(trip)
     roster = ways.rosters[seat.class_number]
     assert roster.members[seat] is trip.npc.looks_like and type(trip.npc.looks_like) is type(trip.npc)
-    assert roster.where(seat) is Whereabouts.AWAY and roster.left == 0  # not from a desk
+    # M5-3c: from a desk (nobody is out at the bell), not of the player's class.
+    assert roster.where(seat) is Whereabouts.AWAY and roster.left >= 1 and seat.class_number != ways.home

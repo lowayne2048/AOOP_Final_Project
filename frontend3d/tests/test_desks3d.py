@@ -157,3 +157,24 @@ def test_beside_the_chair_at_the_end_and_over_it_at_the_start() -> None:
     for since, (x, y), yaw in ((0.0, seat.chair, 0.0), (GET_UP_S, seat.spot, 90.0)):
         assert place(node, figure, motion, seat, HOME_FLOOR, since, pose) == pytest.approx(yaw)
         assert math.dist((node.getX() * PX_PER_M, -node.getY() * PX_PER_M), (x, y)) < 2.1
+
+
+def test_the_next_break_keeps_the_building_and_whoever_sits() -> None:
+    # M5-3b: the same building again (no seconds spent building it), the
+    # same pupils sitting down at once, only the stall doors new.
+    frontend = _frontend()
+    manager, view = frontend.manager, frontend.view
+    frontend.step(DT)
+    building, sitters = view.scene, dict(view.desks.sitters)
+    doors = {key: door.stall for key, door in view.scene.doors.items()}
+    seated = {npc for ways in manager.school.floor_ways.values() for npc in ways.seated.values()}
+    assert seated
+    manager._next_break()
+    frontend.step(DT)
+    assert view.scene is building and view.built_for is manager.current_scene
+    again = {npc for ways in manager.school.floor_ways.values() for npc in ways.seated.values()}
+    assert again == seated
+    assert all(view.desks.sitters.get(npc) is sitters[npc] for npc in seated)
+    assert view.scene.doors.keys() == doors.keys()
+    assert all(view.scene.doors[key].stall is not stall for key, stall in doors.items())
+    assert len(building.root.findAllMatches("doors")) == 1

@@ -365,6 +365,7 @@ def _keys() -> dict[int, bool]:
 
 def _game(seed: int = 21) -> SceneManager:
     manager = SceneManager(npc_traffic=True, rng_seed=seed)
+    manager.going_out = False  # (M5-3c: the restrooms' traffic, as it was)
     manager.start_game("male")
     manager.urgency.base_urgency = 0
     return manager

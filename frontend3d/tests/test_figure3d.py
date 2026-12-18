@@ -190,8 +190,15 @@ def _view(npcs):
     from frontend3d.view3d import View3D
 
     # (RF-3c: a restroom on its own: nobody getting up from a seat.)
+    from school import School
+
     traffic = SimpleNamespace(trips=[SimpleNamespace(npc=npc, walker=None) for npc in npcs], outside=EntranceOnly())
-    view = View3D(NodePath("render"), NodePath("camera"), SimpleNamespace(school=SimpleNamespace(traffic={"mens": traffic}, floor_ways={})))
+    # (M5-3c: the view asks the school who walks and who gets up; nobody
+    # goes out here.)
+    school = SimpleNamespace(traffic={"mens": traffic}, floor_ways={}, outings=None)
+    school.walkers = lambda: School.walkers(school)
+    school.getting_up = lambda: School.getting_up(school)
+    view = View3D(NodePath("render"), NodePath("camera"), SimpleNamespace(school=school))
     scene = SimpleNamespace(stall_manager=SimpleNamespace(restroom_id="mens"), traffics=lambda: [traffic])
     inside: list = []
     view.shown_npcs = lambda scene: dict.fromkeys(inside, 1)

@@ -56,9 +56,14 @@ class ClassRoster:
     def __init__(self, floor: int, number: int, members: Mapping[Seat, NPC], at_desk: Iterable[Seat]) -> None:
         self.floor, self.number = floor, number
         self.members = dict(members)
-        sitting = set(at_desk)
+        self._sitting = frozenset(at_desk)
+        self.reset()
+
+    def reset(self) -> None:
+        """M5-3b: a new break, the same people where they were at the first
+        bell."""
         self._where = {
-            seat: Whereabouts.AT_DESK if seat in sitting else Whereabouts.OUT for seat in self.members
+            seat: Whereabouts.AT_DESK if seat in self._sitting else Whereabouts.OUT for seat in self.members
         }
         # How many have walked out of the room, and back in, this break.
         self.left = 0
@@ -105,7 +110,8 @@ def class_roster(
     room: ClassroomWays, floor: int, random: Random, bodies: Mapping[str, Body] | None = None
 ) -> ClassRoster:
     """A class of ``room``'s seats: CLASSMATES of them at their desks at the
-    bell, half of those girls, the rest out of the room; each of a kind
+    bell (M5-3c: all), half of those girls (the odd one either), the rest
+    out of the room; each of a kind
     drawn by their floor's shares, with ``bodies``' body for their gender
     (the one they walk with). ``random``: not the game's, whose numbers are
     drawn as before."""

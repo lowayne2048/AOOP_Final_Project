@@ -269,7 +269,8 @@ def test_in_the_game_they_turn_round_sit_down_and_get_up_where_the_game_has_them
 
     from frontend3d.game3d import Frontend, new_game
 
-    frontend = Frontend(new_game(7, "male"), NodePath("render"), NodePath("camera"))
+    # (M5-3c: the restrooms' traffic, nobody going out of the building.)
+    frontend = Frontend(new_game(7, "male", going_out=False), NodePath("render"), NodePath("camera"))
     manager, view = frontend.manager, frontend.view
     monkeypatch.setattr(view, "shown_npcs", view.npcs_about)
     traffic, trip = manager.school.traffic[kind], None

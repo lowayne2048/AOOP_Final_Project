@@ -16,7 +16,7 @@ from frontend3d.game3d import Frontend, new_game
 from frontend3d.motion3d import Motion
 from frontend3d.sight3d import REACH_PX, Sight, clear, in_view
 from frontend3d.world3d import PX_PER_M, floor_height
-from map_data import FP_EYE_HEIGHT, floor_of, hallway_id
+from map_data import FP_EYE_HEIGHT, campus_id, floor_of, hallway_id
 
 NO_KEYS = defaultdict(bool)
 WALLS = {floor: [pygame.Rect(wall) for wall in floor_plan(floor).map.walls] for floor in MAP_FLOORS}
@@ -196,12 +196,21 @@ def _in_plain_sight(manager) -> dict:
     """Everyone not shut away in a stall, asked of each restroom's traffic
     (not of the view), and the floor they are on."""
     # (M5-1: from any restroom's traffic, on any floor's hallway.)
-    return {
+    found = {
         npc: floor
         for room_id, traffic in manager.school.traffic.items()
         for place, floor in ((room_id, floor_of(room_id)), *((hallway_id(floor), floor) for floor in (1, 2, 3)))
         for npc in traffic.visible_npcs(place)
     }
+    # M5-3c: and those going out of the building, out on the campus by the
+    # ground floor.
+    outings = manager.school.outings
+    for npc in () if outings is None else outings.npcs():
+        if npc.location == campus_id():
+            found.setdefault(npc, 1)
+        elif npc.location is not None:
+            found.setdefault(npc, floor_of(npc.location))
+    return found
 
 
 def test_everyone_of_every_floor_may_be_seen_in_the_restrooms_too() -> None:
@@ -328,3 +337,24 @@ def test_whoever_shares_the_players_stall_is_always_about(monkeypatch) -> None:
     assert npc in view.npcs_about(scene)
     monkeypatch.setattr(type(scene), "current_stall", lambda self: None)
     assert npc not in view.npcs_about(scene)
+
+
+def test_out_on_the_campus_only_those_within_a_hundred_metres_are_drawn_on_its_ground() -> None:
+    """M5-3c (the user)."""
+    from frontend3d.campus3d import FOOT
+    from frontend3d.view3d import CAMPUS_SIGHT_PX
+    from map_data import campus_id
+
+    frontend = _frontend()
+    manager, view = frontend.manager, frontend.view
+    frontend.step(1 / 60)
+    scene = manager.current_scene
+    out = manager.school.outings.others_out()
+    near, far = out[0], out[1]
+    x, y = scene.fp_camera().position[:2]
+    near.place(campus_id(), (x, y + CAMPUS_SIGHT_PX - 50))
+    far.place(campus_id(), (x, y + CAMPUS_SIGHT_PX + 50))
+    view.sight = lambda scene: lambda point, floor, up=0.0: True  # (seen, but for how far)
+    shown = view.shown_npcs(scene)
+    assert near in shown and far not in shown and shown[near] == 1
+    assert view.on_stairs(scene, near, 1) == FOOT * PX_PER_M < 0
