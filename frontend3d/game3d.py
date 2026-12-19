@@ -122,6 +122,12 @@ class Frontend:
         scene = self.view.game_scene()
         if manager.state is GameState.FLY_IN and scene is not None and self.view.ready():
             self._fly_in(scene)
+        if manager.state is GameState.FAILING and scene is not None and self.view.ready():
+            from frontend3d.failing3d import falter
+            from scenes import FAILING_S
+
+            gone = FAILING_S - manager.ending_left_s
+            falter(self.view.camera, gone / FAILING_S, gone)  # G3: the view gives way
         if self.lighting is not None and scene is not None:
             from map_data import FP_CEILING_HEIGHT
 

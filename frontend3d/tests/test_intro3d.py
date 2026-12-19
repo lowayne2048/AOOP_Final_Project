@@ -38,7 +38,8 @@ def test_the_fly_in_starts_where_the_last_photo_was_taken_and_ends_at_the_eye() 
 
 def test_the_photos_are_shown_while_loading_and_in_class_only() -> None:
     view = intro3d.IntroView(NodePath("render2d"))
-    assert all(texture.getXSize() == 1280 for texture in view.textures)
+    for name, texture in view.textures.items():  # (G2.1: the wide ones wider)
+        assert (texture.getXSize(), texture.getYSize()) == (intro3d.WIDE if intro3d.SHOTS[name][2] else 1280, 720)
     manager = new_game(7, "male")
     view.show(manager, (1280, 720))
     assert view.root.getNumChildren() == 0
@@ -52,6 +53,51 @@ def test_the_photos_are_shown_while_loading_and_in_class_only() -> None:
     view.show(manager, (1280, 720))
     assert view.root.getNumChildren() > 0
 
+
+
+def test_a_photo_fills_the_screen_however_it_is_zoomed_or_panned() -> None:
+    """G2.1: zooming out or panning never shows the screen's edge bare (the
+    photo under it, before)."""
+    from map_data import SCREEN_SIZE
+
+    width, height = SCREEN_SIZE
+    for name, *_, motion in (*intro3d.SLIDES, *intro3d.CLASS_SLIDES):
+        aspect = (intro3d.WIDE if intro3d.SHOTS[name][2] else 1280) / 720
+        for step in range(11):
+            left, top, wide, high = intro3d.framing(*intro3d.slide_at(motion, step / 10, 1.0), aspect)
+            assert left <= 1e-6 and top <= 1e-6, name
+            assert left + wide >= width - 1e-6 and top + high >= height - 1e-6, name
+    # A wide one pans across it, and slowly (G2.1): no frame of a slide
+    # moves it more than 2.5 px.
+    from scenes import SLIDE_S
+
+    _, _, motion = intro3d.SLIDES[[n for n, *_ in intro3d.SLIDES].index("restroom")]
+    lefts = [
+        intro3d.framing(*intro3d.slide_at(motion, frame / 60, SLIDE_S), intro3d.WIDE / 720)[0]
+        for frame in range(round(SLIDE_S * 60) + 1)
+    ]
+    assert lefts[0] - lefts[-1] >= 150
+    assert max(abs(b - a) for a, b in zip(lefts, lefts[1:])) <= 2.5
+
+
+def test_the_class_shows_two_of_the_classroom_photos_one_after_the_other() -> None:
+    from scenes import CLASS_TIME_S
+
+    view = intro3d.IntroView(NodePath("render2d"))
+    manager = new_game(7, "male")
+    manager.state, manager.break_number = GameState.IN_CLASS, 2
+    first, second = view.class_photos(2)
+    assert first != second and {first, second} <= set(intro3d.CLASS_SLIDES)
+    # G2.1 (the user): never a photo the class before showed.
+    for number in range(1, 9):
+        assert not set(view.class_photos(number)) & set(view.class_photos(number - 1))
+    shown = []
+    for left in (CLASS_TIME_S - 0.2, 0.2):
+        manager.class_left_s = left
+        view.show(manager, (1280, 720))
+        shown.append({card.getTexture() for card in view.root.findAllMatches("**/+GeomNode") if card.hasTexture()})
+    assert shown == [{view.textures[first[0]]}, {view.textures[second[0]]}]
+    assert view.class_photos(2) == (first, second)  # (the same all through that class)
 
 def test_the_building_built_ahead_is_the_one_taken_up() -> None:
     manager = new_game(7)

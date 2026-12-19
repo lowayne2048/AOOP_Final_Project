@@ -98,23 +98,18 @@ class Hallway:
             self._write(thing.label, x + side, y, CLASS_SIGN[0] + 3.8, 9.5, LETTERS, looking)
 
     def _restroom_sign(self, thing: Fixture) -> None:
-        """A figure in its color on white (M1c-5: the user's picture), a
-        skirt on the women's; no words (the user)."""
+        """A figure in its color on white (M1c-5: the user's picture; G3:
+        the man an inverted triangle, the woman in a trapezoid skirt,
+        pictogram.restroom_figure); no words (the user)."""
+        from frontend3d.pictogram import restroom_figure
+
         women = thing.kind == "womens_sign"
         middle = sum(RESTROOM_SIGN) / 2
         x, y = self._sign(thing, RESTROOM_SIGN, PLATE)
-        if women:
-            body = [((-2, 19.7), (2, 19.7), (3.4, 12.6), (-3.4, 12.6)), ((-1.6, 12.6), (-0.3, 12.6), (-0.5, 8), (-1.3, 8)),
-                    ((0.3, 12.6), (1.6, 12.6), (1.3, 8), (0.5, 8)),
-                    ((-3.1, 19.5), (-2.3, 19.7), (-3, 14.6), (-3.9, 14.6)), ((2.3, 19.7), (3.1, 19.5), (3.9, 14.6), (3, 14.6))]
-        else:
-            body = [((-2.2, 19.7), (2.2, 19.7), (2, 13.8), (-2, 13.8)), ((-2, 13.8), (-0.25, 13.8), (-0.4, 8), (-1.7, 8)),
-                    ((0.25, 13.8), (2, 13.8), (1.7, 8), (0.4, 8)),
-                    ((-3.6, 19.5), (-2.6, 19.7), (-2.7, 14), (-3.6, 14)), ((2.6, 19.7), (3.6, 19.5), (3.6, 14), (2.7, 14))]
-        head = tuple((1.9 * cos(pi * side / 8), 22.3 + 1.9 * sin(pi * side / 8)) for side in range(16))
+        figure = restroom_figure(women)
         for side in (-1.1, 1.1):
-            for shape in (head, *body):
-                self.plates.sheet([(x + side, y + 1.3 * across, middle + 1.3 * (up - 16.1)) for across, up in shape],
+            for shape in figure:
+                self.plates.sheet([(x + side, y + 1.3 * across, middle + 1.3 * (up - 8.1)) for across, up in shape],
                                   WOMENS if women else MENS)
 
     # --- on the wall ----------------------------------------------------------

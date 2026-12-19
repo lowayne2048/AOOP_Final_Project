@@ -120,3 +120,19 @@ def test_the_building_has_every_floors_but_the_roofs() -> None:
         low, high = scene.root.find(f"**/hallway {floor}").getTightBounds()
         assert floor_height(floor) <= low.z * 50 and high.z * 50 <= floor_height(floor) + CEILING
     assert floor_plan(ROOF).hallway == ()
+
+
+def test_the_restroom_signs_figures_are_the_users_pictograms(monkeypatch) -> None:
+    """G3 (the user): the man an inverted triangle, the woman in a
+    trapezoid skirt (pictogram.restroom_figure, on the big map's signs)."""
+    from frontend3d import pictogram
+
+    man, woman = pictogram.restroom_figure(False), pictogram.restroom_figure(True)
+    (top_left, top_right, point) = man[1]
+    assert top_right[0] - top_left[0] > 6 and point[1] < top_left[1]  # wide at the shoulders, to a point
+    (left, right, hem_right, hem_left) = woman[1]
+    assert hem_right[0] - hem_left[0] > 2 * (right[0] - left[0])  # wider at the hem
+    drawn = []
+    monkeypatch.setattr(pictogram, "restroom_figure", lambda women: drawn.append(women) or [((0, 0), (1, 0), (0, 1))])
+    Hallway(floor_plan(2))
+    assert sorted(drawn) == [False, True]

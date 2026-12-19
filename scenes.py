@@ -59,7 +59,7 @@ FLOOR_START_YAW_DEG = 0.0
 # M5-3b (the user): the break over, class is passed over (the screen dark
 # this long) to the next break: nobody still on their way back is waited
 # for.
-CLASS_TIME_S = 3.0
+CLASS_TIME_S = 5.0
 # G1 (the user): the last break of the day; not done by its end is a
 # failure (urgency would be full by then anyway).
 LAST_BREAK = 7
@@ -610,6 +610,15 @@ def _home_plan() -> FloorPlan:
 # G1: choosing, left to right (the user): the way out, the men's, the
 # women's, the leaderboard (G3 draws them; here where they are).
 CHOICES = ("exit", "male", "female", "board")
+# G3: where they are on the choosing screen (menu3d draws them there), left
+# to right: the way out's door, the boys' and the girls' restrooms' doors,
+# the notice board on the wall.
+CHOICE_RECTS = {
+    "exit": (151, 222, 168, 298),
+    "male": (421, 222, 168, 298),
+    "female": (691, 222, 168, 298),
+    "board": (935, 250, 220, 165),
+}
 
 
 class StartScene:
@@ -617,9 +626,7 @@ class StartScene:
         self.manager = manager
         self.selected = "male"
         self.board_open = False  # G1: the leaderboard, large
-        self.buttons = {
-            choice: pygame.Rect(110 + 280 * index, 300, 220, 120) for index, choice in enumerate(CHOICES)
-        }
+        self.buttons = {choice: pygame.Rect(CHOICE_RECTS[choice]) for choice in CHOICES}
 
     def handle_event(
         self,

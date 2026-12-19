@@ -203,14 +203,82 @@ def test_every_letter_is_in_the_font_and_the_button_under_the_mouse_lights_up() 
             for letter in text.replace(" ", "").replace("　", ""):
                 assert view.font.hasGlyph(ord(letter)) if hasattr(view.font, "hasGlyph") else view.font.getGlyph(ord(letter)), letter
 
-        def colors(pointer):
+        def drawn(pointer):  # G3: what is drawn, not only the cards' colours
             view.show(menu, pointer, (1280, 720))
-            return [tuple(node.getColor()) for node in view.root.findAllMatches("card")]
+            return [(node.getName(), tuple(node.getColor()) if node.hasColor() else None, node.getScale()[0])
+                    for node in view.root.findAllMatches("**")]
 
         if not menu.buttons:
             continue
         x, y, width, height = menu.buttons[0].rect
-        plain, lit = colors((2, 2)), colors((x + 5, y + 5))
-        assert sum(a != b for a, b in zip(plain, lit)) == 1 and len(plain) == len(lit)
+        assert drawn((2, 2)) != drawn((x + 5, y + 5))
     view.show(None, None, (1280, 720))
     assert view.root.getNumChildren() == 0
+
+
+def test_the_man_walks_to_the_door_chosen_his_legs_swinging() -> None:
+    """G3: A/D (or the pointer) chooses; he walks there, not jumps."""
+    game = _game()
+    _put(game, GameState.START)
+    scene = game.frontend.manager.current_scene
+    view = menu3d.MenuView(NodePath("render2d"))
+
+    def middle(choice):
+        x, _, width, _ = scene.buttons[choice]
+        return x + width / 2
+
+    view.show(game.menu(), None, (1280, 720), now=0.0)
+    assert view._shown[-1] == (middle("male"), 0.0)
+    scene.selected = "female"
+    view.show(game.menu(), None, (1280, 720), now=0.1)
+    x, swing = view._shown[-1]
+    assert middle("male") < x < middle("female") and swing != 0
+    for step in range(2, 20):
+        view.show(game.menu(), None, (1280, 720), now=0.1 * step)
+    assert view._shown[-1] == (middle("female"), 0.0)
+
+
+def test_each_screen_is_drawn_as_the_thing_it_is() -> None:
+    """G3: the cover, the doors, the notice board, a blackboard, a report
+    card with its stamp, the failure."""
+    view = menu3d.MenuView(NodePath("render2d"))
+    expected = {GameState.COVER: "cover", GameState.START: "choose", "board": "notice", GameState.PAUSED: "blackboard",
+                GameState.GAME_OVER: "report", GameState.SUCCESS: "report", GameState.FAILING: "failing"}
+    for state, style in expected.items():
+        game = _game()
+        if state == "board":
+            _put(game, GameState.START)
+            game.frontend.manager.current_scene.board_open = True
+        else:
+            _put(game, state)
+        menu = game.menu()
+        assert menu.style == style
+        view.show(menu, None, (1280, 720))
+        words = {node.node().getText() for node in view.root.findAllMatches("**/+TextNode")}
+        if state is GameState.GAME_OVER:
+            assert {"成績單", "不及格"} <= words
+        if state is GameState.SUCCESS:
+            assert {"成績單", "及格"} <= words
+
+
+def test_failing_the_view_trembles_looks_down_and_goes_dark() -> None:
+    """G3: the live view (the camera after the game placed it), then black."""
+    from frontend3d.failing3d import darkness
+
+    game = _game()
+    frontend = game.frontend
+    frontend.step(1 / 60)
+    frontend.view.camera.setHpr(0, 0, 0)
+    level = frontend.view.camera.getP()
+    _put(game, GameState.FAILING)
+    pitches, heights = [], []
+    for _ in range(int(FAILING_S * 60) - 2):
+        frontend.step(1 / 60)
+        pitches.append(frontend.view.camera.getP())
+        heights.append(frontend.view.camera.getZ())
+    assert frontend.manager.state is GameState.FAILING
+    assert pitches[0] > level - 3 and pitches[-1] < level - 30  # down, slowly
+    assert len({round(p - q, 3) for p, q in zip(pitches, pitches[1:])}) > 20  # (trembling)
+    assert heights[-1] < heights[0]
+    assert darkness(0.0) == (0.0, 0.0) and darkness(1.0) == (pytest.approx(0.9), 1.0)
+    assert darkness(0.5)[0] > 0.3 and darkness(0.5)[1] == 0.0  # the edges first
