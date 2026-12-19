@@ -19,18 +19,18 @@ def circle(x: float, y: float, radius: float, sides: int = 20) -> Polygon:
     return tuple((x + radius * cos(2 * pi * side / sides), y + radius * sin(2 * pi * side / sides)) for side in range(sides))
 
 
-def _legs(top: float, inner: float, outer: float) -> list[Polygon]:
-    return [((-outer, top), (-inner, top), (-inner, 0.0), (-outer, 0.0)),
-            ((inner, top), (outer, top), (outer, 0.0), (inner, 0.0))]
+def _legs(top: float, outer: float) -> Polygon:
+    """Both legs as one block, no gap between them (G3.1, the user)."""
+    return ((-outer, top), (outer, top), (outer, 0.0), (-outer, 0.0))
 
 
 def restroom_figure(women: bool) -> list[Polygon]:
     """The figure on a restroom's sign (FIGURE_HIGH high)."""
     head = circle(0.0, 14.3, 1.9, 16)
     if women:  # a trapezoid: narrow at the shoulders, wide at the hem
-        return [head, ((-1.6, 11.9), (1.6, 11.9), (3.9, 4.2), (-3.9, 4.2)), *_legs(4.4, 0.35, 1.5)]
+        return [head, ((-1.6, 11.9), (1.6, 11.9), (3.9, 4.2), (-3.9, 4.2)), _legs(4.4, 1.5)]
     # an inverted triangle, the legs from under its point
-    return [head, ((-3.6, 11.9), (3.6, 11.9), (0.0, 3.5)), *_legs(7.0, 0.3, 1.45)]
+    return [head, ((-3.6, 11.9), (3.6, 11.9), (0.0, 3.5)), _legs(7.0, 1.45)]
 
 
 def walker(swing: float = 0.0) -> list[Polygon]:
