@@ -7,9 +7,11 @@ from __future__ import annotations
 
 from math import sin
 
+from frontend3d.world3d import PX_PER_M
+
 LOOK_DOWN_DEG = 38.0
 LEAN_DEG = 6.0  # rolled over a little
-SINK_PX = 22.0  # the knees going
+SINK_PX = 22.0  # the knees going (px; the camera is in metres)
 SHAKE_DEG = (0.25, 1.1)  # the trembling, at the start and at the end
 
 
@@ -28,7 +30,7 @@ def falter(camera, share: float, seconds: float) -> None:
     pitch = camera.getP() - LOOK_DOWN_DEG * going + shake * (sin(41 * t + 2.0) + 0.5 * sin(67 * t)) * 0.6
     camera.setP(max(-85.0, pitch))
     camera.setR(camera.getR() + LEAN_DEG * going + shake * 0.5 * sin(23 * t + 0.5))
-    camera.setZ(camera.getZ() - SINK_PX * going)
+    camera.setZ(camera.getZ() - SINK_PX / PX_PER_M * going)
 
 
 def darkness(share: float) -> tuple[float, float]:

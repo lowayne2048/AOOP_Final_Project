@@ -1579,6 +1579,20 @@ Commit：5f8b416
 - 接手建好的場景那一幀約 1.8 秒，排在第一張照片畫出來之後（`TAKE_UP_AFTER_S`）。
 - 測試：新增 `tests/test_intro.py`、`frontend3d/tests/test_intro3d.py`、`test_menu3d` 的點一下測試。
 
+### G2.1、G3 運鏡、上課照片與畫出來的介面
+
+Commit：419657f
+
+- G2.1：照片永遠蓋滿畫面（`intro3d.framing`，縮小的照片先放大過）；平移只移一小段、等速為主（`glide`），寬照片 `WIDE` 1600。上課過場改成 6 張 2F 3 班上課的照片（`CLASS_SLIDES`），第 N 節用第 2N、2N+1 張，相鄰兩節不重複。
+- G3：`pictogram`（廁所牌的小人：男生倒三角、女生梯形裙；選角色的走路小黑人；出口的跑步小人）；`screen2d` 加多邊形、漸層、橢圓、環；`menu3d` 依 `Menu.style` 畫封面、選角色（緊急出口門、男廁門、女廁門、布告欄，小黑人 `Walker` 走到選的東西前）、暫停（黑板）、結算（成績單、及格／不及格印章）、排行榜（軟木布告欄）、失敗（四周變暗再淡出）。`StartScene` 的按鈕改成門與布告欄的位置（`scenes.CHOICE_RECTS`）；大地圖的廁所牌改用新的小人（`hallway3d`）。
+- G3：`failing3d` 在 `FAILING` 讓鏡頭發抖、往下看、側傾、下沉（只動鏡頭，replay digest 不變）。
+- 測試：`test_intro3d`、`test_menu3d`、`test_hallway3d` 新增測試。已知：`test_game3d::test_the_hud_says_what_the_game_says` 仍比對舊的結算標題「成功！」（結算改成成績單後第一行是「成績單」），未改。
+
+### G3.1 失敗鏡頭不穿過地板
+
+- 失敗時的下沉量 `SINK_PX`（22 px）原本直接當成公尺減，鏡頭沉了 22 m、穿過樓板看到一樓；改成 `SINK_PX / PX_PER_M`（0.44 m）。
+- 測試：新增 `frontend3d/tests/test_failing3d.py`（拿掉換算時失敗）。
+
 ## 已處理或不再處理的待辦
 
 編號是 `NOTES.md` 待辦的原編號，程式註解與固定情境會引用。V0 是原本的正式廁所，不再開發。
