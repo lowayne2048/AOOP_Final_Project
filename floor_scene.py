@@ -129,7 +129,8 @@ class PlayScene:
             obstacles=[npc.rect for npc in npcs],
             facing_deg=self.player.yaw_deg if self.manager.first_person else None,
         )
-        for line in self.manager.player_bumped([npcs[i] for i in self.player.bumped]):
+        # P3-23: running into someone costs what running does.
+        for line in self.manager.player_bumped([npcs[i] for i in self.player.bumped], running=running):
             self._show_message(line)
         self.manager.player_hit_wall(self.player.hit_wall, running=running)  # M1c-7b
         self._report_door_contacts()

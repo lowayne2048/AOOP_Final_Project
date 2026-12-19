@@ -62,7 +62,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 | `outings.py`、`campus_walker.py`、`campus_sight.py` | 下課走出本棟的學生（M5-3：去處、先後上廁所、結伴、其他大樓的學生）；校園上的人怎麼走（會撞、不避讓）；模擬這邊玩家看不看得到校園（M5-4a：看不到就不互撞、其他大樓的學生不在場） |
 | `classroom_ways.py`、`player_sight.py`、`traffic_settings.py` | 教室與走廊路網、玩家視線、各樓層 NPC 設定 |
 | `stall.py`、`stall_door.py`、`stall_manager.py`、`stall_queue.py` | 隔間、門物理、隔間管理、每間的隊伍 |
-| `urgency.py`、`hud.py`、`game_session.py` | 便意、選單按鈕的位置與點擊（`menu3d` 畫）、每局紀錄 |
+| `urgency.py`、`hud.py`、`game_session.py`、`leaderboard.py` | 便意、選單按鈕的位置與點擊（`menu3d` 畫）、每局紀錄、排行榜（G1，`saves/leaderboard.json`） |
 
 ## 主要陷阱
 

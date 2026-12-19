@@ -3,16 +3,12 @@ import pytest
 
 from game_session import FailureReason
 from game_map import GameMap
-from hud import (
-    GameOverAction,
-    GiveUpAction,
-    PauseMenuAction,
-)
+from hud import PauseMenuAction
 from layout_prototypes import RUN_SPEED, WALK_SPEED
 from map_data import HALLWAY_MAP
 from player import Player
 from floor_scene import FloorScene
-from scenes import GameState, SceneManager, StartScene
+from scenes import FAILING_S, RESULTS_S, GameState, SceneManager, StartScene
 from tests.big_map import go_into, stand_at
 
 # RF-2b: out in 2F's hallway of the big map (the old hallway is gone).
@@ -27,6 +23,24 @@ def initialize_pygame_font() -> None:
 
 def create_scene_manager() -> SceneManager:
     return SceneManager()
+
+
+def _past_cover(manager: SceneManager) -> None:
+    """G1: the cover first; a click goes on."""
+    assert manager.state is GameState.COVER
+    manager.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, {"button": 1, "pos": (5, 5)}), (5, 5))
+    assert manager.state is GameState.START
+
+
+def _click(manager: SceneManager, place) -> None:
+    manager.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, {"button": 1, "pos": (1, 1)}), place)
+
+
+def _to_results(manager: SceneManager) -> None:
+    """G1: a failure is seen FAILING_S, then the results."""
+    assert manager.state is GameState.FAILING
+    manager.update(FAILING_S + 0.01, _empty_keys())
+    assert manager.state is GameState.GAME_OVER
 
 
 def test_character_selection_sets_gender_and_starting_class() -> None:
@@ -48,6 +62,7 @@ def test_character_selection_sets_gender_and_starting_class() -> None:
 
 def test_start_scene_buttons_select_the_matching_character() -> None:
     manager = create_scene_manager()
+    _past_cover(manager)
     start_scene = manager.current_scene
     assert isinstance(start_scene, StartScene)
 
@@ -121,8 +136,10 @@ def test_start_scene_does_not_create_or_update_urgency() -> None:
     manager = create_scene_manager()
 
     manager.update(100, _empty_keys())
+    assert manager.state is GameState.COVER and manager.urgency is None
     start_scene = manager.current_scene
     manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_r}))
+    manager.update(100, _empty_keys())
 
     assert manager.state is GameState.START
     assert manager.urgency is None
@@ -168,16 +185,14 @@ def test_actual_hallway_walking_and_running_set_matching_rates() -> None:
     walking_manager.update(1, walking_keys)
     running_manager.update(1, running_keys)
 
-    # The player walks at real speed (WALK_SPEED, slower than the urgency
-    # settings' walking_speed), so walking adds a matching share of the
-    # walking rates; running is faster than running_speed and adds all of
-    # the running rates.
-    settings = UrgencySettings()
-    walked = WALK_SPEED / settings.walking_speed
-    assert walked < 1 and RUN_SPEED > settings.running_speed
-    walking_multiplier = 1 + (settings.walking_base_multiplier - 1) * walked
+    # P3-24: the urgency settings' walking and running speeds are the big
+    # map's (they were the old map's, faster walking and slower running).
+    settings = walking_manager.urgency.settings
+    assert (settings.walking_speed, settings.running_speed) == (WALK_SPEED, RUN_SPEED)
+    assert UrgencySettings().walking_speed != WALK_SPEED  # (the defaults are not)
+    walked = 1.0
     assert walking_manager.urgency.base_urgency == pytest.approx(
-        30 + settings.base_rate * walking_multiplier
+        30 + settings.base_rate * settings.walking_base_multiplier
     )
     assert running_manager.urgency.base_urgency == pytest.approx(
         30 + settings.base_rate * settings.running_base_multiplier
@@ -216,15 +231,22 @@ def test_pause_freezes_player_and_urgency_and_blocks_interaction() -> None:
 
 def test_start_scene_keyboard_selection_waits_for_enter() -> None:
     manager = create_scene_manager()
+    _past_cover(manager)
     start_scene = manager.current_scene
 
+    # G1: the way out, the men's, the women's, the leaderboard.
     manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_d}))
     assert manager.player is None
-    assert start_scene.selected_gender == "female"
-    manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_a}))
-    assert start_scene.selected_gender == "male"
+    assert start_scene.selected == "female"
+    manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_d}))
+    manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_d}))
+    assert start_scene.selected == "board"
+    for _ in range(4):
+        manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_a}))
+    assert start_scene.selected == "exit"
     manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_RIGHT}))
-    assert start_scene.selected_gender == "female"
+    manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_RIGHT}))
+    assert start_scene.selected == "female"
 
     manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_RETURN}))
 
@@ -277,102 +299,30 @@ def test_playing_r_does_nothing() -> None:
     assert session.failures == 0
 
 
-def test_pause_restart_opens_confirmation_and_cancel_does_not_count_failure() -> None:
+def test_giving_up_fails_at_once_counts_once_and_shows_the_results() -> None:
+    """G1: 兜不住洗, not asked again; the failure seen, then the results."""
     manager = create_scene_manager()
     manager.start_game("male")
     assert manager.character_session is not None
     manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_ESCAPE}))
-    restart_button = manager.pause_menu.buttons[PauseMenuAction.RESTART]
+    _click(manager, manager.pause_menu.buttons[PauseMenuAction.GIVE_UP].center)
 
-    manager.handle_event(
-        pygame.event.Event(
-            pygame.MOUSEBUTTONDOWN,
-            {"button": 1, "pos": restart_button.center},
-        ),
-        restart_button.center,
-    )
-
-    assert manager.state is GameState.RESTART_CONFIRM
-    assert manager.character_session.failures == 0
-
-    manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_ESCAPE}))
-
-    assert manager.state is GameState.PAUSED
-    assert manager.character_session.failures == 0
-    assert manager.attempt is not None and manager.attempt.active
-
-
-def test_give_up_confirmation_counts_once_and_sets_reason() -> None:
-    manager = create_scene_manager()
-    manager.start_game("male")
-    assert manager.character_session is not None
-    manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_ESCAPE}))
-    restart_button = manager.pause_menu.buttons[PauseMenuAction.RESTART]
-    manager.handle_event(
-        pygame.event.Event(
-            pygame.MOUSEBUTTONDOWN,
-            {"button": 1, "pos": restart_button.center},
-        ),
-        restart_button.center,
-    )
-    manager.handle_event(
-        pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_RETURN})
-    )
-
-    assert manager.state is GameState.GAME_OVER
+    assert manager.state is GameState.FAILING
     assert manager.failure_reason is FailureReason.GIVE_UP
     assert manager.character_session.failures == 1
-    assert manager.attempt is not None
-    assert manager.attempt.active is False
+    assert manager.attempt is not None and manager.attempt.active is False
     assert manager.finish_attempt(FailureReason.GIVE_UP) is False
     assert manager.character_session.failures == 1
-
-
-def test_give_up_dialog_mouse_cancel_and_confirm() -> None:
-    manager = create_scene_manager()
-    manager.start_game("male")
+    record = manager.leaderboard.records[-1]
+    assert (record.succeeded, record.reason, record.break_number) == (False, "give_up", 1)
+    # Nothing but waiting while the failure is seen.
     manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_ESCAPE}))
-    restart = manager.pause_menu.buttons[PauseMenuAction.RESTART]
-    manager.handle_event(
-        pygame.event.Event(
-            pygame.MOUSEBUTTONDOWN,
-            {"button": 1, "pos": restart.center},
-        ),
-        restart.center,
-    )
-    cancel = manager.pause_menu.give_up_buttons[GiveUpAction.CANCEL]
-    manager.handle_event(
-        pygame.event.Event(
-            pygame.MOUSEBUTTONDOWN,
-            {"button": 1, "pos": cancel.center},
-        ),
-        cancel.center,
-    )
-    assert manager.state is GameState.PAUSED
-    assert manager.character_session is not None
-    assert manager.character_session.failures == 0
-
-    manager.handle_event(
-        pygame.event.Event(
-            pygame.MOUSEBUTTONDOWN,
-            {"button": 1, "pos": restart.center},
-        ),
-        restart.center,
-    )
-    give_up = manager.pause_menu.give_up_buttons[GiveUpAction.GIVE_UP]
-    manager.handle_event(
-        pygame.event.Event(
-            pygame.MOUSEBUTTONDOWN,
-            {"button": 1, "pos": give_up.center},
-        ),
-        give_up.center,
-    )
-    assert manager.state is GameState.GAME_OVER
-    assert manager.failure_reason is FailureReason.GIVE_UP
-    assert manager.character_session.failures == 1
+    _click(manager, (640, 360))
+    assert manager.state is GameState.FAILING
+    _to_results(manager)
 
 
-def test_urgency_failure_counts_once_and_game_over_is_frozen() -> None:
+def test_urgency_failure_counts_once_and_the_game_stands_still() -> None:
     manager = create_scene_manager()
     manager.start_game("female")
     assert manager.player is not None
@@ -383,51 +333,18 @@ def test_urgency_failure_counts_once_and_game_over_is_frozen() -> None:
     manager.urgency.base_urgency = 100
 
     manager.update(0.1, _empty_keys())
-    assert manager.game_over_remaining == 5.0
+    assert manager.state is GameState.FAILING
+    assert manager.ending_left_s == FAILING_S
     base_after_failure = manager.urgency.base_urgency
-    manager.update(1, _empty_keys())
+    keys = _empty_keys()
+    keys[pygame.K_w] = True
+    manager.update(1, keys)
 
-    assert manager.state is GameState.GAME_OVER
     assert manager.failure_reason is FailureReason.URGENCY
     assert manager.character_session.failures == 1
-    assert manager.game_over_remaining == 4.0
+    assert manager.ending_left_s == pytest.approx(FAILING_S - 1)
     assert manager.player.position == position
     assert manager.urgency.base_urgency == base_after_failure
-
-
-def test_retry_preserves_character_class_and_failures_but_resets_attempt() -> None:
-    manager = create_scene_manager()
-    manager.start_game("male")
-    session = manager.character_session
-    assert session is not None
-    assert manager.player is not None
-    original_player = manager.player
-    original_scene = manager.current_scene
-    manager.finish_attempt(FailureReason.URGENCY)
-    original_urgency = manager.urgency
-
-    manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_r}))
-
-    assert manager.state is GameState.PLAYING
-    assert manager.character_session is session
-    assert session.gender == "male"
-    assert session.class_number == 3
-    assert session.failures == 1
-    assert session.attempts_started == 2
-    assert manager.attempt is not None
-    assert manager.attempt.number == 2
-    assert manager.attempt.active
-    assert manager.player is not original_player
-    assert manager.current_scene is not original_scene
-    assert manager.player is not None
-    assert manager.player.class_number == 3
-    assert isinstance(manager.current_scene, FloorScene)
-    assert manager.urgency is not original_urgency
-    assert manager.urgency is not None
-    assert manager.urgency.base_urgency == 30
-    assert manager.urgency.temporary_urgency == 0
-    assert manager.failure_reason is None
-    assert manager.game_over_remaining == 0
 
 
 @pytest.mark.parametrize(("gender", "new_gender"), [("male", "male"), ("male", "female")])
@@ -440,6 +357,7 @@ def test_change_character_clears_session_and_failure_count(
     old_session = manager.character_session
     assert old_session is not None
     manager.finish_attempt(FailureReason.GIVE_UP)
+    _to_results(manager)
 
     manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_ESCAPE}))
 
@@ -448,7 +366,6 @@ def test_change_character_clears_session_and_failure_count(
     assert manager.attempt is None
     assert manager.player is None
     assert manager.urgency is None
-    start_scene = manager.current_scene
     if new_gender == "female":
         manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_d}))
     manager.handle_event(
@@ -464,95 +381,33 @@ def test_change_character_clears_session_and_failure_count(
     )
 
 
-def test_game_over_mouse_retry_and_change_character_use_logical_positions() -> None:
+def test_the_results_go_to_choosing_after_five_seconds_or_at_a_click() -> None:
+    """G1: no retrying, no counting down paused over buttons."""
+    for click in (False, True):
+        manager = create_scene_manager()
+        manager.start_game("female")
+        manager.finish_attempt(FailureReason.URGENCY)
+        _to_results(manager)
+        if click:
+            _click(manager, (5, 5))
+        else:
+            manager.update(RESULTS_S - 0.1, _empty_keys())
+            assert manager.state is GameState.GAME_OVER
+            manager.update(0.11, _empty_keys())
+        assert manager.state is GameState.START
+        assert manager.character_session is None and manager.player is None
+
+
+def test_choosing_the_way_out_asks_to_close_and_the_board_opens_and_closes() -> None:
+    """G1: the choosing screen's two others."""
     manager = create_scene_manager()
-    manager.start_game("female")
-    session = manager.character_session
-    assert session is not None
-    manager.finish_attempt(FailureReason.URGENCY)
-    retry_button = manager.game_over_panel.buttons[GameOverAction.RETRY]
-    manager.handle_event(
-        pygame.event.Event(
-            pygame.MOUSEBUTTONDOWN,
-            {"button": 1, "pos": (1, 1)},
-        ),
-        retry_button.center,
-    )
-
-    assert manager.state is GameState.PLAYING
-    assert manager.character_session is session
-    assert session.failures == 1
-    assert session.attempts_started == 2
-
-    manager.finish_attempt(FailureReason.URGENCY)
-    change_button = manager.game_over_panel.buttons[GameOverAction.CHANGE_CHARACTER]
-    manager.handle_event(
-        pygame.event.Event(
-            pygame.MOUSEBUTTONDOWN,
-            {"button": 1, "pos": (1, 1)},
-        ),
-        change_button.center,
-    )
-
-    assert manager.state is GameState.START
-    assert manager.character_session is None
-    assert manager.player is None
-
-
-def test_game_over_countdown_retries_after_five_seconds_with_one_failure() -> None:
-    manager = create_scene_manager()
-    manager.start_game("female")
-    session = manager.character_session
-    assert session is not None
-    manager.finish_attempt(FailureReason.URGENCY)
-    keys = _empty_keys()
-
-    manager.update(2.0, keys)
-    assert manager.game_over_remaining == pytest.approx(3.0)
-    manager.update(2.9, keys)
-    assert manager.game_over_remaining == pytest.approx(0.1)
-    manager.update(0.1, keys)
-
-    assert manager.state is GameState.PLAYING
-    assert manager.character_session is session
-    assert session.failures == 1
-    assert session.attempts_started == 2
-    assert manager.urgency is not None
-    assert manager.urgency.base_urgency == 30
-    assert manager.game_over_remaining == 0
-
-
-def test_game_over_countdown_pauses_over_buttons_and_resumes_remainder() -> None:
-    manager = create_scene_manager()
-    manager.start_game("female")
-    manager.finish_attempt(FailureReason.URGENCY)
-    keys = _empty_keys()
-    retry_center = manager.game_over_panel.buttons[GameOverAction.RETRY].center
-
-    manager.update(2, keys, retry_center)
-    assert manager.game_over_remaining == 5
-    manager.update(1, keys, retry_center)
-    assert manager.game_over_remaining == 5
-    manager.update(2, keys, (-10, -10))
-    assert manager.game_over_remaining == 3
-
-
-def test_game_over_escape_changes_character_and_r_retries() -> None:
-    manager = create_scene_manager()
-    manager.start_game("male")
-    manager.finish_attempt(FailureReason.URGENCY)
-
-    manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_ESCAPE}))
-
-    assert manager.state is GameState.START
-    assert manager.character_session is None
-
-    manager.start_game("male")
-    session = manager.character_session
-    manager.finish_attempt(FailureReason.GIVE_UP)
-    manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_r}))
-
-    assert manager.state is GameState.PLAYING
-    assert manager.character_session is session
-    assert session is not None
-    assert session.failures == 1
+    _past_cover(manager)
+    scene = manager.current_scene
+    _click(manager, scene.buttons["board"].center)
+    assert scene.board_open and manager.state is GameState.START
+    manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_RETURN}))
+    assert not scene.board_open and manager.player is None  # (Enter shut it, chose nothing)
+    manager.update(0.1, _empty_keys(), scene.buttons["exit"].center)  # pointed at
+    assert scene.selected == "exit" and not manager.quit_requested
+    manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_RETURN}))
+    assert manager.quit_requested and manager.player is None

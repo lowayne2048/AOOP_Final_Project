@@ -29,7 +29,7 @@ class WindowAction(Enum):
     QUIT = auto()
 
 
-# Under the game's own two buttons in the pause menu (hud.PauseMenu).
+# Under the game's own three buttons in the pause menu (hud.PauseMenu).
 WINDOW_BUTTONS = {
     WindowAction.FULLSCREEN: pygame.Rect(490, 525, 300, 64),
     WindowAction.QUIT: pygame.Rect(490, 605, 300, 64),
@@ -65,78 +65,88 @@ def _buttons(rects, labels, chosen=None) -> tuple[Button, ...]:
     return tuple(Button(tuple(rect), *labels[action], action, action == chosen) for action, rect in rects.items())
 
 
+REASONS = {"urgency": "忍不住了！", "give_up": "兜不住洗。"}
+INK = (60, 62, 66)  # G1: on the cover's soft white
+SOFT_WHITE = (244, 242, 238, 255)
+
+
+def record_line(place: int, record) -> str:
+    """G1: one line of the leaderboard."""
+    how = "成功" if record.succeeded else "失敗"
+    who = "男生" if record.gender == "male" else "女生"
+    return f"{place:>2}. {how}　第 {record.break_number} 節下課 第 {record.second:.1f} 秒　{who}　{record.day}"
+
+
 def menu_of(manager, fullscreen: bool = False) -> Menu | None:
     """The menu the game is showing now (None: it is being played)."""
-    from game_session import FailureReason
-    from hud import GameOverAction, GiveUpAction, PauseMenuAction
-    from scenes import GameState, StartScene
+    from hud import PauseMenuAction
+    from scenes import RESULTS_S, GameState, StartScene
 
+    if manager.state is GameState.COVER:  # G1 (G3 draws it as the user said)
+        return Menu(
+            (),
+            (("等廁所模擬器", 300, 72, INK), ("Toilet Waiting Simulator", 375, 28, INK), ("點一下開始", 620, 24, INK)),
+            shade=SOFT_WHITE,
+        )
     if manager.state is GameState.PAUSED:
         return Menu(
             _buttons(manager.pause_menu.buttons, {
                 PauseMenuAction.RESUME: ("繼續遊戲", BLUE),
-                PauseMenuAction.RESTART: ("重新開始", RED),
+                PauseMenuAction.SKIP_BREAK: ("略過這節下課", GREY),
+                PauseMenuAction.GIVE_UP: ("兜不住洗", RED),
             }) + _buttons(WINDOW_BUTTONS, {
                 WindowAction.FULLSCREEN: ("視窗模式" if fullscreen else "全螢幕", GREY),
                 WindowAction.QUIT: ("離開遊戲", GREY),
             }),
-            (("暫停", 308, 58, WHITE),),
-            (420, 250, 440, 448),
+            (("暫停", 228, 58, WHITE),),
+            (420, 175, 440, 520),
         )
-    if manager.state is GameState.RESTART_CONFIRM:
-        return Menu(
-            _buttons(manager.pause_menu.give_up_buttons, {
-                GiveUpAction.CANCEL: ("取消", GREY),
-                GiveUpAction.GIVE_UP: ("放棄", RED),
-            }),
-            (("確定放棄這一局？", 305, 38, WHITE), ("會算一次失敗。", 356, 25, PALE)),
-            (340, 250, 600, 260),
-            shade=(12, 16, 22, 210),
-        )
-    character = manager.character_session
-    if manager.state in (GameState.GAME_OVER, GameState.SUCCESS) and character is not None:
+    if manager.state is GameState.FAILING:  # G1 (G3: the view trembles, sinks, goes dark)
+        return Menu((), ((REASONS.get(manager.failure_reason.value, ""), 360, 48, WHITE),), shade=(12, 16, 22, 120))
+    attempt = manager.attempt
+    if manager.state in (GameState.GAME_OVER, GameState.SUCCESS) and attempt is not None:
         won = manager.state is GameState.SUCCESS
-        panel = manager.success_panel if won else manager.game_over_panel
-        buttons = _buttons(panel.buttons, {
-            GameOverAction.RETRY: ("再玩一次", GREEN) if won else ("立即重試", BLUE),
-            GameOverAction.CHANGE_CHARACTER: ("換角色", GREY),
-        })
-        hints = ((f"R：{buttons[0].label}", 400, 22, PALE), ("Esc：回到開始畫面", 510, 22, PALE))
-        if won:
-            attempt = manager.attempt
-            return Menu(
-                buttons,
-                (
-                    ("成功！", 122, 58, WHITE),
-                    ("及時趕上了！", 190, 30, PALE),
-                    (f"時間 {attempt.elapsed_s:.1f} 秒　便意 {attempt.final_urgency or 0.0:.0f}%", 240, 24, PALE),
-                    (f"成功 {character.successes} 次　失敗 {character.failures} 次", 282, 28, (245, 225, 150)),
-                    *hints,
-                ),
-                tuple(panel.PANEL_RECT), (34, 56, 44), (12, 22, 16, 190),
-            )
-        why = "忍不住了！" if manager.failure_reason is FailureReason.URGENCY else "你放棄了這一局。"
-        who = "男生" if character.gender == "male" else "女生"
-        left = max(0.0, min(manager.GAME_OVER_DURATION, manager.game_over_remaining))
+        why = "及時趕上了！" if won else REASONS.get(manager.failure_reason.value, "")
+        board = tuple(
+            (record_line(place, record), 330 + 34 * place, 22, PALE)
+            for place, record in enumerate(manager.leaderboard.top(6), 1)
+        )
         return Menu(
-            buttons,
+            (),
             (
-                ("失敗", 122, 58, WHITE),
-                (why, 190, 30, PALE),
-                (f"{who}　{character.class_number} 班", 240, 24, PALE),
-                (f"失敗 {character.failures} 次", 282, 28, (245, 205, 137)),
-                *hints,
-                (f"{left:.1f} 秒後自動重試", 558, 22, PALE),
+                ("成功！" if won else "失敗", 112, 58, WHITE),
+                (why, 180, 30, PALE),
+                (f"第 {attempt.breaks} 節下課 第 {attempt.break_s:.1f} 秒", 232, 28, (245, 225, 150)),
+                (f"排行榜第 {manager.last_place} 名", 280, 26, PALE),
+                *board,
+                ("點一下回到選角色", 580, 22, PALE),
             ),
-            tuple(panel.PANEL_RECT), (35, 43, 55), (12, 16, 22, 190),
-            bar=(tuple(panel.countdown_bar), left / manager.GAME_OVER_DURATION),
+            tuple(manager.results_panel.PANEL_RECT),
+            (34, 56, 44) if won else (35, 43, 55),
+            (12, 22, 16, 190) if won else (12, 16, 22, 190),
+            bar=(tuple(manager.results_panel.countdown_bar), manager.ending_left_s / RESULTS_S),
         )
     scene = manager.current_scene
     if isinstance(scene, StartScene):
+        if scene.board_open:  # G1 (G3: the notice board, large)
+            lines = manager.leaderboard.top(10)
+            return Menu(
+                (),
+                (("排行榜", 110, 48, WHITE),
+                 *((record_line(place, record), 160 + 40 * place, 24, PALE) for place, record in enumerate(lines, 1)),
+                 *((("還沒有紀錄", 300, 26, PALE),) if not lines else ()),
+                 ("點一下回去", 650, 22, PALE)),
+                (240, 60, 800, 620),
+                shade=(38, 51, 62, 255),
+            )
         return Menu(
-            _buttons(scene.buttons, {"male": ("男生", (75, 126, 181)), "female": ("女生", (181, 91, 132))},
-                     scene.selected_gender),
-            (("等廁所模擬器", 235, 62, WHITE), ("A／D 或方向鍵選擇，Enter 確認，也可以直接點", 490, 24, PALE)),
+            _buttons(scene.buttons, {
+                "exit": ("離開遊戲", (60, 140, 96)),
+                "male": ("男生", (75, 126, 181)),
+                "female": ("女生", (181, 91, 132)),
+                "board": ("排行榜", (120, 100, 70)),
+            }, scene.selected),
+            (("選角色", 200, 50, WHITE), ("A／D 或方向鍵選擇，Enter 確認，也可以直接點", 520, 24, PALE)),
             shade=(38, 51, 62, 255),
         )
     return None

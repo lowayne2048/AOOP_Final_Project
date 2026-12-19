@@ -5,11 +5,10 @@ import pytest
 
 from floor_plan import floor_plan
 from game_session import FailureReason
-from hud import GameOverAction
 from map_data import HOME_FLOOR, MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP
 from npc import MaleDelinquentStudent, MaleNormalStudent
 from floor_scene import PlayScene
-from scenes import GameState, SceneManager
+from scenes import RESULTS_S, GameState, SceneManager
 from stall import Availability, LockState, ResultCode
 from stall_manager import StallManager
 from behavior import SmokingBehavior
@@ -373,7 +372,7 @@ def test_success_freezes_the_game_and_records_the_attempt() -> None:
     assert attempt.elapsed_s == pytest.approx(6.0, abs=0.05)
     assert attempt.final_urgency == pytest.approx(urgency)
 
-    _walk(manager, pygame.K_a, 60.0)
+    _walk(manager, pygame.K_a, RESULTS_S - 0.5)  # (G1: then choosing again)
 
     assert manager.state is GameState.SUCCESS
     assert manager.attempt is attempt
@@ -397,24 +396,18 @@ def test_success_cannot_be_counted_twice_or_after_game_over() -> None:
     assert other.character_session.successes == 0
 
 
-def test_retry_after_success_keeps_failures_and_successes() -> None:
+def test_a_success_is_kept_on_the_leaderboard_and_the_results_shown() -> None:
+    """G1: at which second of which break it was done."""
     manager, scene = _start_in_restroom("mens", "male")
-    session = manager.character_session
-    manager.finish_attempt(FailureReason.URGENCY)
-    _press(manager, pygame.K_r)
-    go_into(manager, "mens")  # (back at the desk)
-    _win(manager, manager.current_scene)
+    manager.break_s = 42.0
+    _win(manager, scene)
 
-    _press(manager, pygame.K_r)
-
-    assert manager.state is GameState.PLAYING
-    assert manager.character_session is session
-    assert session.failures == 1
-    assert session.successes == 1
-    assert session.attempts_started == 3
-    assert manager.attempt.active
-    assert not manager.attempt.succeeded
-    assert manager.attempt.elapsed_s == 0
+    assert manager.state is GameState.SUCCESS
+    record = manager.leaderboard.records[-1]
+    assert record.succeeded and record.break_number == 1 and record.gender == "male"
+    assert record.second == pytest.approx(manager.attempt.break_s, abs=0.05)
+    assert record.second >= 42.0
+    assert manager.last_place == 1
 
 
 def test_escape_after_success_returns_to_character_select() -> None:
@@ -427,21 +420,16 @@ def test_escape_after_success_returns_to_character_select() -> None:
     assert manager.character_session is None
 
 
-@pytest.mark.parametrize(
-    ("action", "expected_state"),
-    [
-        (GameOverAction.RETRY, GameState.PLAYING),
-        (GameOverAction.CHANGE_CHARACTER, GameState.START),
-    ],
-)
-def test_success_panel_buttons(action: GameOverAction, expected_state: GameState) -> None:
-    manager, scene = _start_in_restroom("mens", "male")
-    _win(manager, scene)
-    button = manager.success_panel.buttons[action]
-
-    manager.handle_event(
-        pygame.event.Event(pygame.MOUSEBUTTONDOWN, {"button": 1, "pos": (1, 1)}),
-        button.center,
-    )
-
-    assert manager.state is expected_state
+def test_a_click_on_the_results_goes_to_choosing_and_so_does_waiting() -> None:
+    """G1: no retrying from the results."""
+    for click in (True, False):
+        manager, scene = _start_in_restroom("mens", "male")
+        _win(manager, scene)
+        if click:
+            manager.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, {"button": 1, "pos": (1, 1)}), (640, 360))
+        else:
+            manager.update(RESULTS_S - 0.1, {})
+            assert manager.state is GameState.SUCCESS
+            manager.update(0.2, {})
+        assert manager.state is GameState.START
+        assert manager.character_session is None

@@ -357,7 +357,7 @@ def test_behavior_clues_come_from_the_occupant() -> None:
     assert npc.visible_clues == (EventCode.SMOKE,)
 
 
-def test_retry_rebuilds_stalls_and_change_character_clears_them() -> None:
+def test_a_new_game_rebuilds_stalls_and_change_character_clears_them() -> None:
     manager = _create_manager()
     manager.start_game("male")
     old_scene = _enter_restroom(manager, "mens")
@@ -365,7 +365,8 @@ def test_retry_rebuilds_stalls_and_change_character_clears_them() -> None:
     old_stalls.get_stall("mens-1").set_availability(Availability.CLEANING)
     manager.finish_attempt(FailureReason.URGENCY)
 
-    manager.retry_current_character()
+    manager.change_character()  # G1: no retrying; choosing again
+    manager.start_game("male")
 
     new_scene = _enter_restroom(manager, "mens")
     assert new_scene.stall_manager is not old_stalls
@@ -407,7 +408,7 @@ def test_pause_and_game_over_block_restroom_interactions_and_freeze_messages() -
     manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_e}))
     manager.update(1, _keys())
 
-    assert manager.state is GameState.GAME_OVER
+    assert manager.state is GameState.FAILING  # G1: the failure seen, then the results
     assert npc.patience == patience
     assert stall.door_angle_deg == opening_angle
 

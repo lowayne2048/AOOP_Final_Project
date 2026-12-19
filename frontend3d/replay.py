@@ -97,6 +97,7 @@ def start_route(route: str):
 
     settings = ROUTES[route]
     manager = new_game(SEED, settings["big_map"])
+    manager.urgency_frozen = True  # G1: as it was (a long route may not fail)
     if settings["start"] is not None:
         x, y, yaw = settings["start"]
         player = manager.player

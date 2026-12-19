@@ -4,3 +4,4 @@ __pycache__/
 .vscode/
 .venv3d/
 frontend3d_shots/
+saves/

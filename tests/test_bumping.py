@@ -203,10 +203,6 @@ def test_player_reels_for_a_moment_after_a_bump() -> None:
     assert abs(frames - (round(BUMP_STAGGER_S * 60) + 1)) <= 1
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "RF-2b found: PlayScene.update (the big map's) calls player_bumped without running=, "
-    "so running into someone costs what walking does (the old hallway's passed it)"
-))
 def test_running_into_an_npc_in_the_hallway_costs_more() -> None:
     manager = _in_the_hallway()
     while not any(traffic.trips for traffic in manager.school.traffic.values()):

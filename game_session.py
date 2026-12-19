@@ -24,4 +24,5 @@ class Attempt:
     succeeded: bool = False
     elapsed_s: float = 0.0
     breaks: int = 1  # M5-3b: how many breaks it has lasted into
+    break_s: float = 0.0  # G1: how far into the last break it ended
     final_urgency: float | None = None

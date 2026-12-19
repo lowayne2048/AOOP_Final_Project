@@ -15,14 +15,8 @@ from layout_prototypes import RUN_SPEED as LAYOUT_RUN_SPEED
 from layout_prototypes import BODIES as LAYOUT_BODIES
 from layout_prototypes import WALK_SPEED as LAYOUT_WALK_SPEED
 from floor_plan import FloorPlan, floor_plan
-from hud import (
-    GameOverAction,
-    GameOverPanel,
-    GiveUpAction,
-    PauseMenu,
-    PauseMenuAction,
-    SuccessPanel,
-)
+from hud import PauseMenu, PauseMenuAction, ResultsPanel
+from leaderboard import Leaderboard, new_record
 from map_data import (
     HOME_FLOOR,
     classroom_spawn,
@@ -34,16 +28,17 @@ from school import School
 from player import Player, held
 from player_sight import sees
 from traffic_settings import BREAK_LENGTH_S
-from urgency import Activity, UrgencySystem
+from urgency import Activity, UrgencySettings, UrgencySystem
 
 class GameState(Enum):
-    START = auto()
+    COVER = auto()  # G1: the title; a click or a key goes on
+    START = auto()  # choosing who to be (and the way out, the leaderboard)
     PLAYING = auto()
     PAUSED = auto()
-    RESTART_CONFIRM = auto()
-    GAME_OVER = auto()
-    SUCCESS = auto()
     IN_CLASS = auto()  # M5-3b: between two breaks (the screen goes dark)
+    FAILING = auto()  # G1: the failure's few seconds, then GAME_OVER
+    GAME_OVER = auto()  # G1: the results, a failure
+    SUCCESS = auto()  # G1: the results, a success
 
 
 # R1b, R1c: how fast the arrow keys turn the first-person view.
@@ -63,19 +58,25 @@ FLOOR_START_YAW_DEG = 0.0
 # this long) to the next break: nobody still on their way back is waited
 # for.
 CLASS_TIME_S = 3.0
+# G1 (the user): the last break of the day; not done by its end is a
+# failure (urgency would be full by then anyway).
+LAST_BREAK = 7
+# G1: how long the failure is seen, and the results before choosing again
+# (a click or a key: at once).
+FAILING_S = 2.5
+RESULTS_S = 5.0
 
 
 
 
 class SceneManager:
-    GAME_OVER_DURATION = 5.0
-
     def __init__(
         self,
         *,
         npc_traffic: bool = False,
         rng_seed: int | None = None,
         floor_plan: FloorPlan | None = None,
+        leaderboard: Leaderboard | None = None,
     ) -> None:
         # M1b: the floor of the big map the player starts on (RF-2b: the
         # only world there is; HOME_FLOOR unless given), at their desk.
@@ -86,13 +87,17 @@ class SceneManager:
         # RF-4a: the restrooms of the big map, their NPCs, who is where.
         self.school = School(self.player_sees, self.player_eye)
         self.pause_menu = PauseMenu()
-        self.game_over_panel = GameOverPanel()
-        self.success_panel = SuccessPanel()
-        self.state = GameState.START
+        self.results_panel = ResultsPanel()
+        # G1: every game's end (in memory only unless given a file's).
+        self.leaderboard = leaderboard if leaderboard is not None else Leaderboard()
+        self.last_place: int | None = None  # the last game's on the leaderboard
+        self.state = GameState.COVER
         self.character_session: CharacterSession | None = None
         self.attempt: Attempt | None = None
         self.failure_reason: FailureReason | None = None
-        self.game_over_remaining = 0.0
+        # G1: how long the failure (FAILING) or the results are still shown.
+        self.ending_left_s = 0.0
+        self.quit_requested = False  # G1: the way out chosen (the window closes)
         self.mouse_position = (-1, -1)
         self.urgency: UrgencySystem | None = None
         # M2a: set when the player tilts the view (FloorScene reads it).
@@ -138,67 +143,41 @@ class SceneManager:
                 self._tilt(-event.rel[1] * FP_DRAG_DEG_PER_PX)
             return
 
-        if self.state is GameState.IN_CLASS:  # M5-3b: nothing to do in class
+        clicked = event.type == pygame.MOUSEBUTTONDOWN and event.button == 1
+        if self.state in (GameState.IN_CLASS, GameState.FAILING):  # nothing to do then
             return
 
-        if event.type == pygame.KEYDOWN:
-            if self.state is GameState.PLAYING and event.key == pygame.K_ESCAPE:
+        if self.state is GameState.COVER:  # G1
+            if clicked or event.type == pygame.KEYDOWN:
+                self.state = GameState.START
+            return
+
+        if self.state in (GameState.GAME_OVER, GameState.SUCCESS):  # G1: the results
+            if clicked or event.type == pygame.KEYDOWN:
+                self.change_character()
+            return
+
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_r and self.state is GameState.PLAYING:
+            return
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            if self.state is GameState.PLAYING:
                 self.state = GameState.PAUSED
                 return
-            if self.state is GameState.PLAYING and event.key == pygame.K_r:
-                return
-            if self.state is GameState.PAUSED and event.key == pygame.K_ESCAPE:
+            if self.state is GameState.PAUSED:
                 self.state = GameState.PLAYING
-                return
-            if self.state is GameState.RESTART_CONFIRM:
-                if event.key == pygame.K_ESCAPE:
-                    self.state = GameState.PAUSED
-                elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-                    self.finish_attempt(FailureReason.GIVE_UP)
-                return
-            if self.state in (GameState.GAME_OVER, GameState.SUCCESS):
-                if event.key == pygame.K_r:
-                    self.retry_current_character()
-                elif event.key == pygame.K_ESCAPE:
-                    self.change_character()
                 return
 
         if self.state is GameState.PAUSED:
-            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            if clicked:
                 action = self.pause_menu.action_at(
                     self._event_logical_position(event, logical_mouse_position)
                 )
                 if action is PauseMenuAction.RESUME:
                     self.state = GameState.PLAYING
-                elif action is PauseMenuAction.RESTART:
-                    self.state = GameState.RESTART_CONFIRM
-            return
-
-        if self.state is GameState.RESTART_CONFIRM:
-            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                action = self.pause_menu.give_up_action_at(
-                    self._event_logical_position(event, logical_mouse_position)
-                )
-                if action is GiveUpAction.CANCEL:
-                    self.state = GameState.PAUSED
-                elif action is GiveUpAction.GIVE_UP:
+                elif action is PauseMenuAction.SKIP_BREAK:
+                    self.skip_break()
+                elif action is PauseMenuAction.GIVE_UP:
                     self.finish_attempt(FailureReason.GIVE_UP)
-            return
-
-        if self.state in (GameState.GAME_OVER, GameState.SUCCESS):
-            panel = (
-                self.success_panel
-                if self.state is GameState.SUCCESS
-                else self.game_over_panel
-            )
-            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                action = panel.action_at(
-                    self._event_logical_position(event, logical_mouse_position)
-                )
-                if action is GameOverAction.RETRY:
-                    self.retry_current_character()
-                elif action is GameOverAction.CHANGE_CHARACTER:
-                    self.change_character()
             return
 
         self.current_scene.handle_event(event, logical_mouse_position)
@@ -212,12 +191,18 @@ class SceneManager:
         if logical_mouse_position is not None:
             self.mouse_position = logical_mouse_position
 
-        if self.state is GameState.GAME_OVER:
-            if not self.game_over_panel.is_over_interactive_area(self.mouse_position):
-                self.game_over_remaining = max(0.0, self.game_over_remaining - max(0.0, dt))
-            if self.game_over_remaining <= 1e-9:
-                self.game_over_remaining = 0.0
-                self.retry_current_character()
+        if self.state is GameState.START:
+            self.current_scene.update(dt, pressed_keys)
+            return
+
+        if self.state in (GameState.FAILING, GameState.GAME_OVER, GameState.SUCCESS):
+            self.ending_left_s = max(0.0, self.ending_left_s - max(0.0, dt))
+            if self.ending_left_s <= 1e-9:
+                if self.state is GameState.FAILING:
+                    self.state = GameState.GAME_OVER
+                    self.ending_left_s = RESULTS_S
+                else:
+                    self.change_character()
             return
 
         if self.state is GameState.IN_CLASS:
@@ -238,9 +223,10 @@ class SceneManager:
         if dt > 0:
             self.break_s += dt
         self.bumps.cool_down(dt)
-        previous_position = self.player.position.copy()
+        # P3-22: how far its middle went (turning, the body's corner moves).
+        previous_middle = self._player_middle()
         self.current_scene.update(dt, pressed_keys)
-        distance = self.player.position.distance_to(previous_position)
+        distance = self._player_middle().distance_to(previous_middle)
         actual_speed = distance / dt if dt > 0 else 0.0
         if actual_speed < STILL_SPEED:
             self.player_still_s += max(0.0, dt)
@@ -255,6 +241,11 @@ class SceneManager:
         if self.urgency.check_failure():
             self.finish_attempt(FailureReason.URGENCY)
 
+    def _player_middle(self) -> pygame.Vector2:
+        player = self.player
+        assert player is not None
+        return player.position + pygame.Vector2(player.width, player.height) / 2
+
     @property
     def break_left_s(self) -> float:
         """M5-3b: how long until the bell for class."""
@@ -264,8 +255,21 @@ class SceneManager:
         """M5-3b: at the bell for class, class (the screen dark) and then
         the next break."""
         if self.state is GameState.PLAYING and self.break_s >= self.break_length_s:
-            self.state = GameState.IN_CLASS
-            self.class_left_s = CLASS_TIME_S
+            self._to_class()
+
+    def _to_class(self) -> None:
+        """M5-3b: class, and then the next break; G1: after the last
+        break, none (urgency would be full: a failure)."""
+        if self.break_number >= LAST_BREAK:
+            self.finish_attempt(FailureReason.URGENCY)
+            return
+        self.state = GameState.IN_CLASS
+        self.class_left_s = CLASS_TIME_S
+
+    def skip_break(self) -> None:
+        """G1 (the pause menu): the rest of this break passed over."""
+        if self.state in (GameState.PLAYING, GameState.PAUSED) and self.attempt is not None and self.attempt.active:
+            self._to_class()
 
     def _next_break(self) -> None:
         """M5-3b (the user): the next break, as the first began but for the
@@ -358,7 +362,8 @@ class SceneManager:
         self.school.clear()
         self.character_session.attempts_started += 1
         self.attempt = Attempt(self.character_session.attempts_started)
-        self.urgency = UrgencySystem()
+        # P3-24: walking and running as fast as the player does on the big map.
+        self.urgency = UrgencySystem(UrgencySettings(walking_speed=LAYOUT_WALK_SPEED, running_speed=LAYOUT_RUN_SPEED))
         gender = self.character_session.gender
         class_number = self.character_session.class_number
         player = Player(*classroom_spawn(class_number))
@@ -372,7 +377,8 @@ class SceneManager:
         self.bumps.clear()
         self.player_still_s = 0.0
         self.failure_reason = None
-        self.game_over_remaining = 0.0
+        self.ending_left_s = 0.0
+        self.last_place = None
         self.mouse_position = (-1, -1)
         self.state = GameState.PLAYING
         self._start_at_desk(self.floor_plan)
@@ -414,8 +420,9 @@ class SceneManager:
         self.attempt.failure_reason = reason
         self.character_session.failures += 1
         self.failure_reason = reason
-        self.game_over_remaining = self.GAME_OVER_DURATION
-        self.state = GameState.GAME_OVER
+        self._keep_record(False, reason.value)
+        self.ending_left_s = FAILING_S
+        self.state = GameState.FAILING
         return True
 
     def complete_attempt(self) -> bool:
@@ -434,23 +441,24 @@ class SceneManager:
             self.urgency.total_urgency if self.urgency is not None else None
         )
         self.character_session.successes += 1
+        self._keep_record(True, None)
+        self.ending_left_s = RESULTS_S
         self.state = GameState.SUCCESS
         return True
 
-    def retry_current_character(self) -> None:
-        if (
-            self.state not in (GameState.GAME_OVER, GameState.SUCCESS)
-            or self.character_session is None
-        ):
-            return
-        self.start_new_attempt()
+    def _keep_record(self, succeeded: bool, reason: str | None) -> None:
+        """G1: on the leaderboard, at which second of which break it ended."""
+        assert self.attempt is not None and self.character_session is not None
+        self.attempt.breaks, self.attempt.break_s = self.break_number, self.break_s
+        record = new_record(succeeded, reason, self.break_number, self.break_s, self.character_session.gender)
+        self.last_place = self.leaderboard.add(record)
 
     def change_character(self) -> None:
         self.school.clear()
         self.character_session = None
         self.attempt = None
         self.failure_reason = None
-        self.game_over_remaining = 0.0
+        self.ending_left_s = 0.0
         self.player = None
         self.floor = HOME_FLOOR
         self.urgency = None
@@ -562,13 +570,18 @@ def _home_plan() -> FloorPlan:
     return floor_plan(HOME_FLOOR)
 
 
+# G1: choosing, left to right (the user): the way out, the men's, the
+# women's, the leaderboard (G3 draws them; here where they are).
+CHOICES = ("exit", "male", "female", "board")
+
+
 class StartScene:
     def __init__(self, manager: SceneManager) -> None:
         self.manager = manager
-        self.selected_gender = "male"
+        self.selected = "male"
+        self.board_open = False  # G1: the leaderboard, large
         self.buttons = {
-            "male": pygame.Rect(390, 350, 220, 86),
-            "female": pygame.Rect(670, 350, 220, 86),
+            choice: pygame.Rect(110 + 280 * index, 300, 220, 120) for index, choice in enumerate(CHOICES)
         }
 
     def handle_event(
@@ -576,22 +589,45 @@ class StartScene:
         event: pygame.event.Event,
         logical_mouse_position: tuple[int, int] | None = None,
     ) -> None:
-        if event.type == pygame.KEYDOWN:
-            if event.key in (pygame.K_a, pygame.K_LEFT):
-                self.selected_gender = "male"
-            elif event.key in (pygame.K_d, pygame.K_RIGHT):
-                self.selected_gender = "female"
-            elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-                self.manager.start_new_character(self.selected_gender)
+        clicked = event.type == pygame.MOUSEBUTTONDOWN and event.button == 1
+        if self.board_open:
+            if clicked or event.type == pygame.KEYDOWN:
+                self.board_open = False
             return
-        if event.type != pygame.MOUSEBUTTONDOWN or event.button != 1:
+        if event.type == pygame.KEYDOWN:
+            index = CHOICES.index(self.selected)
+            if event.key in (pygame.K_a, pygame.K_LEFT):
+                self.selected = CHOICES[max(0, index - 1)]
+            elif event.key in (pygame.K_d, pygame.K_RIGHT):
+                self.selected = CHOICES[min(len(CHOICES) - 1, index + 1)]
+            elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                self.choose(self.selected)
+            return
+        if not clicked:
             return
         position = logical_mouse_position if logical_mouse_position is not None else event.pos
-        for gender, button in self.buttons.items():
+        choice = self.choice_at(position)
+        if choice is not None:
+            self.selected = choice
+            self.choose(choice)
+
+    def choice_at(self, position) -> str | None:
+        for choice, button in self.buttons.items():
             if button.collidepoint(position):
-                self.manager.start_new_character(gender)
-                return
+                return choice
+        return None
+
+    def choose(self, choice: str) -> None:
+        if choice == "exit":
+            self.manager.quit_requested = True
+        elif choice == "board":
+            self.board_open = True
+        else:
+            self.manager.start_new_character(choice)
 
     def update(self, dt: float, pressed_keys: Sequence[bool]) -> None:
-        pass
-
+        """G1: the pointer over one of them chooses it (not yet taken)."""
+        if not self.board_open:
+            choice = self.choice_at(self.manager.mouse_position)
+            if choice is not None:
+                self.selected = choice

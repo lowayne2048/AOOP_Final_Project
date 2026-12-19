@@ -48,17 +48,18 @@ def frame_stats(times_ms: list[float]) -> dict[str, float]:
     }
 
 
-def new_game(seed: int | None = None, big_map: str | None = None, *, going_out: bool = True):
+def new_game(seed: int | None = None, big_map: str | None = None, *, going_out: bool = True,
+             leaderboard=None):
     """The game as main.py starts it: the big map with NPCs, in first
-    person, urgency frozen (--debug and key 6 let it run), from the start
-    screen; with ``big_map`` ("male" or "female"), as main.py --map: at the
+    person (G1: urgency running; --debug and key 6 freeze it), from the
+    cover; with ``big_map`` ("male" or "female"), as main.py --map: at the
     desk on 2F. M5-3c, ``going_out`` False (tests): nobody goes out of the
-    building."""
+    building. G1, ``leaderboard``: where the games' ends are kept (None:
+    in memory)."""
     load_pygame()
     from scenes import SceneManager
 
-    manager = SceneManager(npc_traffic=True, rng_seed=seed)
-    manager.urgency_frozen = True
+    manager = SceneManager(npc_traffic=True, rng_seed=seed, leaderboard=leaderboard)
     manager.first_person = True
     manager.going_out = going_out
     if big_map is not None:
@@ -134,8 +135,10 @@ class Game3D:
         from frontend3d.menu3d import MenuView
         from frontend3d.mouse_look import MouseLook
 
+        from leaderboard import SAVES, Leaderboard
+
         self.fixed = fixed
-        manager = new_game(seed, big_map)
+        manager = new_game(seed, big_map, leaderboard=Leaderboard(SAVES))
         self.base = base = ShowBase()
         base.disableMouse()
         use_sky(base)
@@ -285,6 +288,8 @@ class Game3D:
         if self.tools is not None:
             self._show_tools()
         self.map_view.show(self.frontend.manager, self._window_size())
+        if self.frontend.manager.quit_requested:  # G1: the way out, on the choosing screen
+            self.base.userExit()
         return task.cont
 
     def _show_tools(self) -> None:

@@ -191,10 +191,6 @@ def test_no_turning_when_not_playing_in_first_person(why) -> None:
     assert manager.player.yaw_deg == -90
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "RF-2b found: with a person's body (the big map) the body turns about its middle when "
-    "the view turns, its corner moves, and SceneManager.update takes that for running"
-))
 def test_turning_alone_adds_no_urgency() -> None:
     still, turning = _game(), _game()
     for _ in range(3 * 60):

@@ -314,6 +314,10 @@ def test_with_no_options_the_big_map_opens_at_the_start_screen(gender) -> None:
 
     frontend = Frontend(new_game(replay.SEED), NodePath("render"), NodePath("camera"))
     manager = frontend.manager
+    # G1: the cover first; a click goes on.
+    assert manager.state is GameState.COVER and "點一下開始" in [text for text, *_ in menu_of(manager).texts]
+    frontend.input.click((640, 360))
+    frontend.step(1 / 60)
     assert manager.state is GameState.START and isinstance(manager.current_scene, StartScene)
     menu = menu_of(manager)
     labels = {button.label for button in menu.buttons}
@@ -329,5 +333,5 @@ def test_with_no_options_the_big_map_opens_at_the_start_screen(gender) -> None:
     assert manager.state is GameState.PLAYING
     assert isinstance(manager.current_scene, FloorScene)
     assert manager.player.gender == gender
-    assert manager.first_person_controls and manager.urgency_frozen
+    assert manager.first_person_controls and not manager.urgency_frozen  # G1: urgency runs
     assert frontend.view.game_scene() is manager.current_scene

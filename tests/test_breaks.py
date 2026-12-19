@@ -7,7 +7,8 @@ import pytest
 from class_roster import Whereabouts
 from frontend3d.hud3d import FADE_S, SHADE_STEPS, break_clock, hud_of, shade_of
 from game_session import FailureReason
-from scenes import CLASS_TIME_S, GameState, SceneManager
+from hud import PauseMenuAction
+from scenes import CLASS_TIME_S, LAST_BREAK, GameState, SceneManager
 from traffic_settings import BREAK_LENGTH_S
 
 FRAME_S = 1 / 60
@@ -57,8 +58,39 @@ def test_at_the_bell_class_passes_over_to_the_next_break_at_the_desk() -> None:
     assert manager.urgency.total_urgency == pytest.approx(urgency, abs=0.5)
     # A new attempt starts at the first break again.
     manager.finish_attempt(FailureReason.GIVE_UP)
-    manager.retry_current_character()
+    manager.change_character()  # G1: no retrying; choosing again
+    manager.start_game("male")
     assert manager.break_number == 1 and manager.break_s == 0
+
+
+def test_skipping_a_break_passes_over_class_to_the_next() -> None:
+    """G1: the pause menu's 略過這節下課."""
+    manager = _game(length_s=60.0)
+    _run(manager, 0.5)
+    manager.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE))
+    manager.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=(0, 0)),
+                         manager.pause_menu.buttons[PauseMenuAction.SKIP_BREAK].center)
+    assert manager.state is GameState.IN_CLASS
+    _run(manager, CLASS_TIME_S + 0.1)
+    assert manager.state is GameState.PLAYING and manager.break_number == 2
+    assert manager.attempt.active and manager.character_session.failures == 0
+
+
+def test_the_last_break_over_is_a_failure() -> None:
+    """G1: the day ends with break LAST_BREAK; skipping it too."""
+    for skip in (False, True):
+        manager = _game()
+        manager.urgency_frozen = True
+        manager.break_number = LAST_BREAK
+        if skip:
+            manager.skip_break()
+        else:
+            _run(manager, 2.1)
+        assert manager.state is GameState.FAILING
+        assert manager.failure_reason is FailureReason.URGENCY
+        record = manager.leaderboard.records[-1]
+        assert not record.succeeded and record.break_number == LAST_BREAK
+        assert record.second == pytest.approx(0.0 if skip else 2.0, abs=0.05)
 
 
 def test_in_class_the_keys_do_nothing() -> None:

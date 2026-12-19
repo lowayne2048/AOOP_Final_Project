@@ -14,8 +14,8 @@ from frontend3d import menu3d, replay  # noqa: E402
 from frontend3d.game3d import Frontend, Game3D  # noqa: E402
 from frontend3d.menu3d import WindowAction, fitted, menu_of  # noqa: E402
 from game_session import FailureReason  # noqa: E402
-from hud import GameOverAction, GiveUpAction, PauseMenuAction  # noqa: E402
-from scenes import GameState, StartScene  # noqa: E402
+from hud import PauseMenuAction  # noqa: E402
+from scenes import FAILING_S, RESULTS_S, GameState, StartScene  # noqa: E402
 
 SIZES = [(1280, 720), (2880, 1800), (700, 900)]
 
@@ -50,6 +50,9 @@ def _put(game, state) -> None:
     manager = game.frontend.manager
     if state is GameState.GAME_OVER:
         manager.finish_attempt(FailureReason.GIVE_UP)
+        manager.update(FAILING_S + 0.01, {})
+    elif state is GameState.FAILING:
+        manager.finish_attempt(FailureReason.URGENCY)
     elif state is GameState.SUCCESS:
         manager.complete_attempt()
     elif state is GameState.START:
@@ -74,14 +77,11 @@ def _press_button(game, action) -> None:
     "state, action, after",
     [
         (GameState.PAUSED, PauseMenuAction.RESUME, GameState.PLAYING),
-        (GameState.PAUSED, PauseMenuAction.RESTART, GameState.RESTART_CONFIRM),
-        (GameState.RESTART_CONFIRM, GiveUpAction.CANCEL, GameState.PAUSED),
-        (GameState.RESTART_CONFIRM, GiveUpAction.GIVE_UP, GameState.GAME_OVER),
-        (GameState.GAME_OVER, GameOverAction.RETRY, GameState.PLAYING),
-        (GameState.GAME_OVER, GameOverAction.CHANGE_CHARACTER, GameState.START),
-        (GameState.SUCCESS, GameOverAction.RETRY, GameState.PLAYING),
-        (GameState.SUCCESS, GameOverAction.CHANGE_CHARACTER, GameState.START),
+        (GameState.PAUSED, PauseMenuAction.SKIP_BREAK, GameState.IN_CLASS),
+        (GameState.PAUSED, PauseMenuAction.GIVE_UP, GameState.FAILING),
         (GameState.START, "female", GameState.PLAYING),
+        (GameState.START, "exit", GameState.START),
+        (GameState.START, "board", GameState.START),
     ],
 )
 def test_each_button_does_what_it_does_in_the_game(size, state, action, after) -> None:
@@ -92,6 +92,9 @@ def test_each_button_does_what_it_does_in_the_game(size, state, action, after) -
     assert manager.state is after
     if action == "female":
         assert manager.player.gender == "female" and not isinstance(manager.current_scene, StartScene)
+    assert manager.quit_requested == (action == "exit")
+    if action == "board":
+        assert manager.current_scene.board_open and "排行榜" in [text for text, *_ in game.menu().texts]
 
 
 def test_the_window_buttons_fill_the_screen_go_back_and_quit() -> None:
@@ -134,37 +137,43 @@ def test_playing_there_is_no_menu_and_a_click_is_not_one() -> None:
     assert game.frontend.input.take_events() == []
 
 
-def test_the_countdown_waits_while_the_mouse_is_on_a_button() -> None:
+def test_the_results_tell_when_it_ended_and_the_bar_runs_down() -> None:
+    """G1: the break and its second, the place, the leaderboard's first."""
     game = _game()
-    _put(game, GameState.GAME_OVER)
     manager = game.frontend.manager
-    left = manager.game_over_remaining
-    game.frontend.pointer_on_screen = (640, 350)  # Retry
-    game.frontend.step(0.5)
-    assert manager.game_over_remaining == left
-    game.frontend.pointer_on_screen = (100, 100)
-    game.frontend.step(0.5)
-    assert manager.game_over_remaining == pytest.approx(left - 0.5)
+    manager.break_number, manager.break_s = 3, 12.34
+    _put(game, GameState.GAME_OVER)
+    texts = [text for text, *_ in game.menu().texts]
+    assert "第 3 節下課 第 12.3 秒" in texts and "排行榜第 1 名" in texts
+    assert any(text.startswith(" 1. 失敗　第 3 節下課 第 12.3 秒") for text in texts)
+    assert game.menu().bar[1] == pytest.approx(1.0)
+    game.frontend.step(1.0)
+    assert game.menu().bar[1] == pytest.approx(1 - 1 / RESULTS_S)
 
 
-def test_alt_enter_is_the_windows_and_does_not_give_up_the_game() -> None:
+def test_alt_enter_is_the_windows_and_does_not_leave_the_cover() -> None:
     game = _game()
-    _put(game, GameState.RESTART_CONFIRM)
+    game.frontend.manager.state = GameState.COVER
     game.base.alt = True
     game._press("enter")
     game.frontend.step(1 / 60)
-    assert game.frontend.manager.state is GameState.RESTART_CONFIRM
+    assert game.frontend.manager.state is GameState.COVER
     game.base.alt = False
     game._press("enter")
     game.frontend.step(1 / 60)
-    assert game.frontend.manager.state is GameState.GAME_OVER
+    assert game.frontend.manager.state is GameState.START
 
 
 def test_every_letter_is_in_the_font_and_the_button_under_the_mouse_lights_up() -> None:
     view = menu3d.MenuView(NodePath("render2d"))
-    for state in (GameState.SUCCESS, GameState.GAME_OVER, GameState.PAUSED, GameState.RESTART_CONFIRM, GameState.START):
+    for state in (GameState.SUCCESS, GameState.GAME_OVER, GameState.PAUSED, GameState.START,
+                  GameState.COVER, GameState.FAILING, "board"):
         game = _game()
-        _put(game, state)
+        if state == "board":
+            _put(game, GameState.START)
+            game.frontend.manager.current_scene.board_open = True
+        else:
+            _put(game, state)
         menu = game.menu()
         for text in [text for text, *_ in menu.texts] + [button.label for button in menu.buttons]:
             for letter in text.replace(" ", "").replace("　", ""):
@@ -174,6 +183,8 @@ def test_every_letter_is_in_the_font_and_the_button_under_the_mouse_lights_up() 
             view.show(menu, pointer, (1280, 720))
             return [tuple(node.getColor()) for node in view.root.findAllMatches("card")]
 
+        if not menu.buttons:
+            continue
         x, y, width, height = menu.buttons[0].rect
         plain, lit = colors((2, 2)), colors((x + 5, y + 5))
         assert sum(a != b for a, b in zip(plain, lit)) == 1 and len(plain) == len(lit)
