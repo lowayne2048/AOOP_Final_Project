@@ -53,6 +53,7 @@ class Menu:
     panel_color: tuple[int, int, int] = (35, 40, 49)
     shade: tuple[int, int, int, int] = (12, 16, 22, 185)  # over the view behind
     bar: tuple[tuple[int, int, int, int], float] | None = None  # a countdown: where, how full
+    anywhere: bool = False  # G1.1: a click anywhere is the game's (the cover, the results)
 
     def button_at(self, position) -> Button | None:
         for button in self.buttons:
@@ -66,8 +67,8 @@ def _buttons(rects, labels, chosen=None) -> tuple[Button, ...]:
 
 
 REASONS = {"urgency": "忍不住了！", "give_up": "兜不住洗。"}
-INK = (60, 62, 66)  # G1: on the cover's soft white
-SOFT_WHITE = (244, 242, 238, 255)
+INK = (52, 58, 68)  # G1: on the cover's soft white
+SOFT_WHITE = (234, 240, 246, 255)  # G1.1 (the user): a cool white
 
 
 def record_line(place: int, record) -> str:
@@ -86,7 +87,7 @@ def menu_of(manager, fullscreen: bool = False) -> Menu | None:
         return Menu(
             (),
             (("等廁所模擬器", 300, 72, INK), ("Toilet Waiting Simulator", 375, 28, INK), ("點一下開始", 620, 24, INK)),
-            shade=SOFT_WHITE,
+            shade=SOFT_WHITE, anywhere=True,
         )
     if manager.state is GameState.PAUSED:
         return Menu(
@@ -125,6 +126,7 @@ def menu_of(manager, fullscreen: bool = False) -> Menu | None:
             (34, 56, 44) if won else (35, 43, 55),
             (12, 22, 16, 190) if won else (12, 16, 22, 190),
             bar=(tuple(manager.results_panel.countdown_bar), manager.ending_left_s / RESULTS_S),
+            anywhere=True,
         )
     scene = manager.current_scene
     if isinstance(scene, StartScene):
@@ -137,7 +139,7 @@ def menu_of(manager, fullscreen: bool = False) -> Menu | None:
                  *((("還沒有紀錄", 300, 26, PALE),) if not lines else ()),
                  ("點一下回去", 650, 22, PALE)),
                 (240, 60, 800, 620),
-                shade=(38, 51, 62, 255),
+                shade=(38, 51, 62, 255), anywhere=True,
             )
         return Menu(
             _buttons(scene.buttons, {

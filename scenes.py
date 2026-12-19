@@ -33,6 +33,8 @@ from urgency import Activity, UrgencySettings, UrgencySystem
 class GameState(Enum):
     COVER = auto()  # G1: the title; a click or a key goes on
     START = auto()  # choosing who to be (and the way out, the leaderboard)
+    LOADING = auto()  # G2: the photos while the 3D world is built
+    FLY_IN = auto()  # G2: the camera flies in to the player's desk
     PLAYING = auto()
     PAUSED = auto()
     IN_CLASS = auto()  # M5-3b: between two breaks (the screen goes dark)
@@ -65,6 +67,13 @@ LAST_BREAK = 7
 # (a click or a key: at once).
 FAILING_S = 2.5
 RESULTS_S = 5.0
+# G2: the loading screen's photos (frontend3d.intro3d), each this long; it
+# goes on once they are all seen, or skipped (only once the world is
+# built: ``world_ready``, which the front end sets); then the fly-in.
+INTRO_SLIDES = 6
+SLIDE_S = 2.4
+INTRO_S = INTRO_SLIDES * SLIDE_S
+FLY_IN_S = 3.0
 
 
 
@@ -98,6 +107,13 @@ class SceneManager:
         # G1: how long the failure (FAILING) or the results are still shown.
         self.ending_left_s = 0.0
         self.quit_requested = False  # G1: the way out chosen (the window closes)
+        # G2: a game starts with the loading screen and the fly-in (main.py
+        # with no options; tests and --map: at once); the front end says
+        # when its world is built.
+        self.intro = False
+        self.world_ready = False
+        self.intro_s = 0.0
+        self.intro_skipped = False
         self.mouse_position = (-1, -1)
         self.urgency: UrgencySystem | None = None
         # M2a: set when the player tilts the view (FloorScene reads it).
@@ -144,7 +160,12 @@ class SceneManager:
             return
 
         clicked = event.type == pygame.MOUSEBUTTONDOWN and event.button == 1
-        if self.state in (GameState.IN_CLASS, GameState.FAILING):  # nothing to do then
+        if self.state in (GameState.IN_CLASS, GameState.FAILING, GameState.FLY_IN):  # nothing to do then
+            return
+
+        if self.state is GameState.LOADING:  # G2: skipped, once the world is built
+            if (clicked or event.type == pygame.KEYDOWN) and self.world_ready:
+                self.intro_skipped = True
             return
 
         if self.state is GameState.COVER:  # G1
@@ -193,6 +214,19 @@ class SceneManager:
 
         if self.state is GameState.START:
             self.current_scene.update(dt, pressed_keys)
+            return
+
+        if self.state is GameState.LOADING:  # G2
+            self.intro_s += max(0.0, dt)
+            if self.world_ready and (self.intro_skipped or self.intro_s >= INTRO_S):
+                self.state = GameState.FLY_IN
+                self.ending_left_s = FLY_IN_S
+            return
+
+        if self.state is GameState.FLY_IN:
+            self.ending_left_s = max(0.0, self.ending_left_s - max(0.0, dt))
+            if self.ending_left_s <= 1e-9:
+                self.state = GameState.PLAYING
             return
 
         if self.state in (GameState.FAILING, GameState.GAME_OVER, GameState.SUCCESS):
@@ -389,6 +423,9 @@ class SceneManager:
                 scene.plans, scene.maps, self.rng, player.class_number,
                 break_length_s=self.break_length_s, going_out=self.going_out,
             )
+        if self.intro:  # G2: the loading screen first
+            self.state = GameState.LOADING
+            self.intro_s, self.intro_skipped = 0.0, False
 
     def _start_at_desk(self, plan: FloorPlan) -> None:
         """M1b: at the player's desk on a floor of the big map, facing the

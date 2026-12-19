@@ -23,7 +23,7 @@ import campus_plan as cp
 from frontend3d import colors3d
 from frontend3d.campus3d import FOOT, LAWN, MARKS, campus_box, finish, world
 from floor_plan import PLANTER_EDGE
-from frontend3d.geometry import Mesh, Rgb
+from frontend3d.geometry import Mesh, Rgb, run_steps
 from frontend3d.scene3d import lay_bricks
 from layout_prototypes import PX_PER_M
 from frontend3d.sports3d import lay, strip
@@ -47,21 +47,41 @@ class Green:
 
 
 def green_parts() -> Green:
+    return run_steps(green_part_steps())
+
+
+def green_part_steps():
+    """G2: green_parts a piece at a time (a generator: it yields between
+    pieces, its value is the parts), so that the game builds it a frame at
+    a time."""
     parts = Green()
     for x, y in cp.TREE_PITS:
         _pit(parts.solid, x, y)
-    for x, y in (*cp.TREE_ROWS, *cp.TREE_PITS, *cp.TREES):
+    for count, (x, y) in enumerate((*cp.TREE_ROWS, *cp.TREE_PITS, *cp.TREES), 1):
         tree(parts.solid, x, y)
+        if count % 12 == 0:
+            yield
+    yield
     _woods(parts.solid)
+    yield
     _gardens(parts.solid)
+    yield
     _green_belt(parts.solid)
+    yield
     _pond(parts)
+    yield
     _planters(parts)
+    yield
     return parts
 
 
 def build_green() -> NodePath:
-    parts = green_parts()
+    return run_steps(green_steps())
+
+
+def green_steps():
+    """G2: build_green a piece at a time (see green_part_steps)."""
+    parts = yield from green_part_steps()
     root = NodePath("campus_green")
     for mesh, layer in ((parts.ground, LAWN), (parts.path, MARKS), (parts.water, WATER_LAYER)):
         finish(mesh, shade=False)

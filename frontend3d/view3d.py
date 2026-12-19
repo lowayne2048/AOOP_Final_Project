@@ -22,13 +22,13 @@ from time import perf_counter
 import pygame
 from panda3d.core import OmniBoundingVolume
 
-from frontend3d.building3d import build_building, stairwell_openings
+from frontend3d.building3d import build_building, building_steps, stairwell_openings
 from frontend3d.camera3d import place_camera
 from frontend3d.campus3d import FOOT
 from frontend3d.desks3d import Desks
 from floor_stairs import stair_height
 from frontend3d.figure3d import Figure
-from frontend3d.geometry import disc_node
+from frontend3d.geometry import disc_node, run_steps
 from frontend3d.looks3d import look_of
 from frontend3d.motion3d import Motion, strike
 from frontend3d.people3d import Facing, person_heading, stall_seat
@@ -45,6 +45,7 @@ SPOT_GLOW_PX = 5
 SPOT_LIFT_PX = 0.4  # over the floor's top
 SHOW_ALL_FRAMES = 3
 MAKING_S = 0.002  # a frame's time for making the NPCs on their way here
+BUILD_FRAME_S = 0.012  # G2: a frame's time for building the building ahead (build_ahead)
 # M5-3c (the user): those out on the campus are drawn only this near.
 CAMPUS_SIGHT_PX = SIGHT_PX  # (M5-4a: as far as the simulation takes anyone out there to be seen)
 
@@ -68,6 +69,7 @@ class View3D:
         self._strangers: set[str] = set()  # npc_ids
         self._spare: dict[str, list[Figure]] = {}  # gender -> figures
         self._to_freeze = False  # M5-4f: after the first frame of a game (gc.freeze)
+        self._pending = None  # G2: the building being built ahead (prepare)
         self._walls: dict[int, list[pygame.Rect]] = {}  # each floor's, of the scene on screen
         self._openings: list = []  # of the staircases, between the floors
         self._slabs: dict = {}  # M5-4a: how far each floor's floor reaches (above the ground floor)
@@ -93,9 +95,45 @@ class View3D:
         floor = getattr(scene, "floor", None)
         return floor_height(floor) if isinstance(floor, int) else 0.0
 
+    def prepare(self) -> None:
+        """G2: the building built ahead, from the cover on, a few pieces each
+        frame (``build_ahead``; a thread of its own crashed Panda3D with a
+        window); ``sync`` takes it when the game comes to it."""
+        from floor_plan import MAP_FLOORS, floor_plan
+
+        if self.scene is not None or self._pending is not None:
+            return
+        plans = {floor: floor_plan(floor) for floor in MAP_FLOORS}
+        self._pending = {
+            "building": tuple((floor, plan.location_id) for floor, plan in sorted(plans.items())),
+            "steps": building_steps(plans),
+            "scene": None,
+        }
+
+    def build_ahead(self, budget_s: float = BUILD_FRAME_S) -> None:
+        """G2: pieces of the building being built ahead, for up to about
+        ``budget_s`` (one at least), if there is one being built."""
+        pending = self._pending
+        if pending is None or pending["scene"] is not None:
+            return
+        until = perf_counter() + budget_s
+        try:
+            while True:
+                next(pending["steps"])
+                if perf_counter() >= until:
+                    return
+        except StopIteration as done:
+            pending["scene"] = done.value
+
+    def ready(self) -> bool:
+        """G2: whether the game's building is built (and taken up by now)."""
+        return self.scene is not None and self.built_for is not None and self.built_for is self.game_scene()
+
     def sync(self, dt: float = 0.0) -> None:
         scene = self.game_scene()
         if scene is not self.built_for:
+            if scene is not None and self._pending is not None and self._pending["scene"] is None:
+                return  # G2: still being built (build_ahead); nothing to draw yet
             self._rebuild(scene)
         if scene is None:
             return
@@ -149,8 +187,13 @@ class View3D:
         else:
             self._all_shown = 0
             # T1-2b: the whole building once (a change of floor changes
-            # nothing here), every floor's stall doors at its height.
-            self.scene = build_building(scene.plans)
+            # nothing here), every floor's stall doors at its height; G2:
+            # built ahead (prepare), if it was.
+            pending, self._pending = self._pending, None
+            if pending is not None and pending["building"] == _building_of(scene):
+                self.scene = pending["scene"] or run_steps(pending["steps"])
+            else:
+                self.scene = build_building(scene.plans)
             self._building = _building_of(scene)
         doors = self.scene.root.attachNewNode("doors")
         for floor, game_map in sorted(scene.maps.items()):

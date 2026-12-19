@@ -27,6 +27,7 @@ from frontend3d.input3d import InputAdapter
 FRAME_S = 1 / 60
 MAX_DT_S = 0.1  # a longer frame (the window dragged) counts as this
 FRAME_RATE = 60
+TAKE_UP_AFTER_S = 0.05  # G2: into the loading screen
 SHOTS = Path("frontend3d_shots")
 
 
@@ -108,14 +109,41 @@ class Frontend:
         self._show(dt if frames is None else frames * FRAME_S)
 
     def _show(self, dt: float) -> None:
-        self.view.sync(dt)
+        from scenes import GameState
+
+        manager = self.manager
+        self.view.build_ahead()  # G2: a few pieces of it each frame, from the cover on
+        # G2: taking up the building built ahead holds one frame up ~2 s:
+        # only once the first photo is on the screen (it seems to wait).
+        if manager.state is not GameState.LOADING or manager.intro_s >= TAKE_UP_AFTER_S:
+            self.view.sync(dt)
+        if manager.state is GameState.LOADING:  # the game goes on once it is built
+            manager.world_ready = self.view.ready()
         scene = self.view.game_scene()
+        if manager.state is GameState.FLY_IN and scene is not None and self.view.ready():
+            self._fly_in(scene)
         if self.lighting is not None and scene is not None:
             from map_data import FP_CEILING_HEIGHT
 
             ceiling = scene.game_map.data.ceiling_height or FP_CEILING_HEIGHT
             position = self.view.camera.getPos()
             self.lighting.follow(position.getX(), position.getY(), self.view.base_height(scene), ceiling)
+
+
+    def _fly_in(self, scene) -> None:
+        """G2: the camera on its way in to the player's eye, through the
+        window of the player's classroom."""
+        from panda3d.core import NodePath
+
+        from floor_plan import WALL
+        from frontend3d.intro3d import fly_in
+        from scenes import FLY_IN_S
+
+        if getattr(self, "_scratch", None) is None:
+            self._scratch = NodePath("fly-in")
+        x, _ = scene.plan.player_seat(self.manager.player.class_number)
+        share = 1.0 - self.manager.ending_left_s / FLY_IN_S
+        fly_in(self.view.camera, share, (x, WALL / 2), self._scratch)  # (the window wall's middle)
 
 
 class Game3D:
@@ -139,6 +167,7 @@ class Game3D:
 
         self.fixed = fixed
         manager = new_game(seed, big_map, leaderboard=Leaderboard(SAVES))
+        manager.intro = big_map is None  # G2: the loading screen and the fly-in
         self.base = base = ShowBase()
         base.disableMouse()
         use_sky(base)
@@ -166,6 +195,11 @@ class Game3D:
         self.menu_view = MenuView(base.render2d)
         self.hud_view = HudView(base.render2d, self.menu_view.font)
         self.map_view = MapView(base.render2d, self.menu_view.font)
+        from frontend3d.intro3d import IntroView
+
+        self.intro_view = IntroView(base.render2d, self.menu_view.font)
+        if big_map is None:
+            self.frontend.view.prepare()  # G2: from the cover on
         base.accept("m", self.map_view.toggle)
         self.windowed: tuple | None = None  # its size and place, while full screen
         base.accept("window-event", self._resize)
@@ -221,6 +255,8 @@ class Game3D:
         place = on_screen(position, self._window_size())
         button = menu.button_at(place)
         if button is None:
+            if menu.anywhere and place is not None:  # G1.1: the cover, the results
+                self.frontend.input.click(place)
             return
         if button.action is WindowAction.FULLSCREEN:
             self.toggle_fullscreen()
@@ -284,7 +320,12 @@ class Game3D:
         dt = FRAME_S if self.fixed else min(dt, MAX_DT_S)
         self.frontend.step(dt, None if self.tools is None else self.tools.clock.frames(dt))
         self.menu_view.show(self.menu(), pointer, self._window_size())
-        self.hud_view.show(hud_of(self.frontend.manager), self._window_size())
+        from scenes import GameState
+
+        manager = self.frontend.manager
+        intro = manager.state in (GameState.LOADING, GameState.FLY_IN)
+        self.hud_view.show(None if intro else hud_of(manager), self._window_size())
+        self.intro_view.show(manager, self._window_size())
         if self.tools is not None:
             self._show_tools()
         self.map_view.show(self.frontend.manager, self._window_size())

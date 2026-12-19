@@ -151,6 +151,30 @@ def test_the_results_tell_when_it_ended_and_the_bar_runs_down() -> None:
     assert game.menu().bar[1] == pytest.approx(1 - 1 / RESULTS_S)
 
 
+def test_a_click_anywhere_leaves_the_cover_the_board_and_the_results() -> None:
+    """G1.1: they have no buttons; the click is the game's all the same."""
+    game = _game()
+    manager = game.frontend.manager
+
+    def click() -> None:
+        game.at = (300, 200)
+        game._press("mouse1")
+        game.frontend.step(1 / 60)
+        game.frontend.input.release("mouse1")
+
+    manager.state = GameState.COVER
+    click()
+    assert manager.state is GameState.START
+    _put(game, GameState.START)
+    manager.current_scene.board_open = True
+    click()
+    assert not manager.current_scene.board_open
+    game.frontend = Frontend(replay.start_route("restroom"), NodePath("render"), NodePath("camera"))
+    _put(game, GameState.GAME_OVER)
+    click()
+    assert game.frontend.manager.state is GameState.START
+
+
 def test_alt_enter_is_the_windows_and_does_not_leave_the_cover() -> None:
     game = _game()
     game.frontend.manager.state = GameState.COVER

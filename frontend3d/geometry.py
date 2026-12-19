@@ -22,6 +22,15 @@ _FACES = (
 )
 
 
+def run_steps(steps):
+    """A generator of steps (G2) run to its end: its value."""
+    try:
+        while True:
+            next(steps)
+    except StopIteration as done:
+        return done.value
+
+
 def box_node(
     name: str, low: tuple[float, float, float], high: tuple[float, float, float], color: Color,
     rises: tuple[float, float] = (0.0, 0.0), sides: dict[tuple[int, int, int], Color] | None = None,

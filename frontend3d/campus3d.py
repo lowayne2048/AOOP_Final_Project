@@ -88,10 +88,20 @@ def wall_meshes() -> dict[str, Mesh]:
 
 
 def build_campus() -> NodePath:
+    from frontend3d.geometry import run_steps
+
+    return run_steps(campus_steps())
+
+
+def campus_steps():
+    """G2: build_campus a piece at a time (a generator: it yields between
+    pieces, its value is the root), so that the game builds it a frame at
+    a time."""
     root = NodePath("campus")
     for layer, mesh in ground_layers().items():
         finish(mesh, shade=False)
         root.attachNewNode(mesh.node()).setDepthOffset(layer)
+    yield
     for name, mesh in wall_meshes().items():
         finish(mesh)
         node = root.attachNewNode(mesh.node())
@@ -99,15 +109,19 @@ def build_campus() -> NodePath:
             lay_bricks(node, colors3d.CAMPUS_BRICK)
         elif name == "bars":
             lay_bars(node)
+    yield
     from frontend3d.campus_buildings3d import build_buildings  # (it builds on this module)
 
     build_buildings().reparentTo(root)  # M1c-6c
+    yield
     from frontend3d.sports3d import build_sports
 
     build_sports().reparentTo(root)  # M1c-6d
-    from frontend3d.campus_green3d import build_green
+    yield
+    from frontend3d.campus_green3d import green_steps
 
-    build_green().reparentTo(root)  # M1c-6e
+    (yield from green_steps()).reparentTo(root)  # M1c-6e
+    yield
     x0, y0, x1, y1 = cp.CAMPUS
     (left, back, _), (right, front, _) = world(x0, y0), world(x1, y1)
     town((left, back, right, front)).reparentTo(root)

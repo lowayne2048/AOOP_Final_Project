@@ -1569,6 +1569,16 @@ Commit：5f8b416
 - 便意預設不凍結（`--debug` 按 6 凍結；replay 仍凍結，digest 不變 `e8c1e008`、`1b66c65e`）。P3-22（原地轉身不算移動，量身體中心）、P3-23（跑步撞人照跑步算）、P3-24（便意的走、跑速度用大地圖的 140／500）。
 - 測試：新增 `test_leaderboard.py` 與 `test_breaks`、`test_scenes`、`test_toilet_use`、`test_menu3d` 的流程測試；P3-22、P3-23 的 xfail 拿掉；移除重試、確認放棄、結算按鈕的測試（清單見 G1 的回報與 commit）。
 
+### G1.1、G2 背景載入與過場
+
+- G1.1：封面底色改冷色系（`menu3d.SOFT_WHITE`）；封面、結算、放大的排行榜沒有按鈕，點任何地方都會反應（`Menu.anywhere`，`Game3D.click` 轉給遊戲）。
+- 背景載入：`View3D.prepare()` 從封面起建整棟，`build_ahead` 每幀做約 12 ms（`building_steps`、`campus_steps`、`green_steps` 在每塊之間 yield）。先試過另一條執行緒，有視窗時 Panda3D 會 segfault。封面上約 4 秒建好。
+- 載入畫面 `LOADING`：`assets/intro/` 6 張照片（`tools/intro_shots.py` 用遊戲離屏拍）平移縮放、交疊淡入，下方一行劇情（`intro3d.SLIDES`，Claude 暫擬）；建好前不能略過。
+- 拉進教室 `FLY_IN`（3 秒）：從操場空拍照片的鏡位經玩家那班教室的窗戶飛到座位（`intro3d.fly_in`）。
+- 上課過場：照片加「第 N 節上課中……」。
+- 接手建好的場景那一幀約 1.8 秒，排在第一張照片畫出來之後（`TAKE_UP_AFTER_S`）。
+- 測試：新增 `tests/test_intro.py`、`frontend3d/tests/test_intro3d.py`、`test_menu3d` 的點一下測試。
+
 ## 已處理或不再處理的待辦
 
 編號是 `NOTES.md` 待辦的原編號，程式註解與固定情境會引用。V0 是原本的正式廁所，不再開發。
