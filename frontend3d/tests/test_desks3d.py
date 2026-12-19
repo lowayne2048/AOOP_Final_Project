@@ -183,17 +183,67 @@ def test_the_next_break_keeps_the_building_and_whoever_sits() -> None:
 def test_a_pupil_is_made_once_a_game_and_a_step_at_a_time_while_walking() -> None:
     # M5-4e: back at the desk after being let go, the same figure, not made
     # again; one never made before is made a little a frame, not whole.
+    # M5-4f: kept for the game only for the player's class.
+    from types import SimpleNamespace
+
     frontend = _frontend()
     manager, view = frontend.manager, frontend.view
     ways, desks = manager.school.floor_ways[HOME_FLOOR], frontend.view.desks
-    pupil = next(iter(ways.seated.values()))
-    figure = desks.sitters[pupil].figure
-    desks.sync({}, DT, lambda point, floor: True, {}.get, set())  # up and gone, not on its way
-    assert pupil not in desks.sitters and figure.node.getParent().isEmpty()
-    assert desks.sitter(pupil).figure is figure
+    pupil = next(npc for seat, npc in ways.seated.items() if seat.class_number == ways.home)
     number = next(number for number in ways.classrooms if number != ways.home)
     stranger = manager.school.traffic["mens"].new_trip().npc
     manager.school.traffic["mens"]._trips.pop()
     stranger.looks_like = ways.rosters[number].go(ways.classrooms[number].seats[0])
     made = view._figure(stranger)
     assert made.node is None and made is desks.figure(stranger.looks_like)
+    figure = desks.sitters[pupil].figure
+    nobody = {HOME_FLOOR: SimpleNamespace(seated={}, home=ways.home, rosters=ways.rosters)}
+    desks.sync(nobody, DT, lambda point, floor: True, {}.get, {stranger.looks_like})  # up and gone
+    assert pupil not in desks.sitters and figure.node.getParent().isEmpty()
+    assert desks.sitter(pupil).figure is figure
+    assert stranger.looks_like in desks.made
+    desks.sync(nobody, DT, lambda point, floor: True, {}.get, set())  # back in its class, unseen
+    assert stranger.looks_like not in desks.made
+
+def test_who_is_to_set_off_is_made_before_they_do(monkeypatch) -> None:
+    # M5-4f: those yet to set off are made ahead, the first first.
+    from frontend3d import view3d
+
+    frontend = _frontend()
+    view, outings, desks = frontend.view, frontend.manager.school.outings, frontend.view.desks
+    scene = view.game_scene()
+    waiting = sorted((o for o in outings.outings if o.walker is None), key=lambda outing: outing.set_off_s)
+    assert [pupil for pupil, _ in zip(view._pupils(), waiting)] == [outing.pupil for outing in waiting]
+    first = next(outing for outing in waiting if outing.pupil not in desks.made)
+    monkeypatch.setattr(outings, "npcs", lambda: [])  # (nobody out yet, before them)
+    monkeypatch.setattr(outings, "others_out", lambda: [])
+    monkeypatch.setattr(view3d, "MAKING_S", 5.0)
+    view._make_ahead(scene)
+    assert desks.made[first.pupil].node is not None
+
+def test_a_stranger_gone_in_leaves_its_figure_to_the_next_of_its_gender() -> None:
+    # M5-4f: the other buildings' pupils share figures.
+    frontend = _frontend()
+    view, others = frontend.view, [other.npc for other in frontend.manager.school.outings.others]
+    one = others[0]
+    same = next(npc for npc in others[1:] if npc.gender == one.gender)
+    other = next(npc for npc in others if npc.gender != one.gender)
+    figure = view._figure(one, True)
+    figure.finish()
+    view._forget_the_gone({})
+    assert view._figure(other, True) is not figure
+    assert view._figure(same, True) is figure
+
+
+def test_what_there_is_after_a_games_first_frame_is_left_out_of_the_collectors_rounds() -> None:
+    # M5-4f: gc.freeze, so that a full collection does not take ~30 ms.
+    import gc
+
+    frontend = _frontend()
+    gc.unfreeze()
+    frontend.manager.start_game("male")
+    frontend.step(DT)
+    try:
+        assert gc.get_freeze_count() > 10_000  # (a few hundred may be anyway)
+    finally:
+        gc.unfreeze()

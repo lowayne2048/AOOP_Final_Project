@@ -14,6 +14,8 @@ whoever is near the stairs.
 
 from __future__ import annotations
 
+import gc
+import itertools
 import math
 from time import perf_counter
 
@@ -35,6 +37,7 @@ from frontend3d.sight3d import Sight, in_view
 from frontend3d.world3d import PX_PER_M, floor_height, to_world
 from campus_sight import SIGHT_PX
 from map_data import campus_id
+from outings import Stage
 
 SPOT_COLOR = (1.0, 1.0, 1.0, 0.55)  # glowing white (as the top-down view drew it)
 SPOT_GLOW = (1.0, 1.0, 1.0, 0.2)
@@ -60,6 +63,11 @@ class View3D:
         self.figures: dict[str, Figure] = {}  # what each looks like
         self.motions: dict[str, Motion] = {}  # how each moves (motion3d)
         self._whose: dict[str, object] = {}  # npc_id -> its NPC (a new game uses the ids again)
+        # M5-4f: the other buildings' pupils (strangers: any of their gender
+        # will do) share figures, those of the ones gone in made over to the next.
+        self._strangers: set[str] = set()  # npc_ids
+        self._spare: dict[str, list[Figure]] = {}  # gender -> figures
+        self._to_freeze = False  # M5-4f: after the first frame of a game (gc.freeze)
         self._walls: dict[int, list[pygame.Rect]] = {}  # each floor's, of the scene on screen
         self._openings: list = []  # of the staircases, between the floors
         self._slabs: dict = {}  # M5-4a: how far each floor's floor reaches (above the ground floor)
@@ -104,6 +112,10 @@ class View3D:
         place_camera(self.camera, x, y, eye, camera.yaw_deg, camera.pitch_deg)
         self._sync_npcs(scene, dt)
         self._sync_spots(scene)
+        if self._to_freeze:  # M5-4f: what there is by now is not looked through again
+            self._to_freeze = False
+            gc.collect()
+            gc.freeze()
 
     def _rebuild(self, scene) -> None:
         from floor_scene import FloorScene
@@ -115,6 +127,8 @@ class View3D:
             self.scene.root.removeNode()
             self.scene = None
         self.built_for = scene
+        gc.unfreeze()  # (what is gone of the last game may go)
+        self._to_freeze = True
         if same:  # (the same people sit down at once; Desks.sync drops the rest)
             self.desks.fresh = True
         else:
@@ -215,10 +229,13 @@ class View3D:
         seats = self.seats()
         still = getattr(self.manager, "state", GameState.PLAYING) is not GameState.PLAYING  # caught in their stride
         floor_ways = self.manager.school.floor_ways
+        rising = self.manager.school.getting_up()
         if floor_ways:
             made = {npc: self.figures.get(npc_id) for npc_id, npc in self._whose.items()}
-            self.desks.sync(floor_ways, 0.0 if still else dt, self.sight(scene), made.get, {npc.looks_like for npc in walkers})
-        rising = self.manager.school.getting_up()
+            out = {npc.looks_like for npc in (*walkers, *rising)} | set(self._pupils())
+            self.desks.sync(floor_ways, 0.0 if still else dt, self.sight(scene), made.get, out)
+        outings = self.manager.school.outings
+        strangers = set(outings.others_out()) if outings is not None else set()
         self._forget_the_gone({npc.npc_id: npc for npc in (*walkers, *shown)})
         for npc, walker in walkers.items():
             if npc in shown:
@@ -234,7 +251,7 @@ class View3D:
             if node is None:
                 node = self.npc_root.attachNewNode(f"npc-{npc_id}")
                 node.hide()
-                self._figure(npc).finish().reparentTo(node)
+                self._figure(npc, npc in strangers).finish().reparentTo(node)
                 self.npcs[npc_id] = node
                 self.motions[npc_id] = Motion(str(npc.gender), npc_id)
             walker = walkers.get(npc)
@@ -270,37 +287,63 @@ class View3D:
             self._whose.setdefault(npc.npc_id, npc)
         return facing
 
-    def _figure(self, npc) -> Figure:
-        """What this NPC looks like: being made, or finished."""
+    def _figure(self, npc, stranger: bool = False) -> Figure:
+        """What this NPC looks like: being made, or finished; a ``stranger``
+        one that another had (M5-4f), if there is one."""
         if npc.looks_like is not None:
             figure = self.figures[npc.npc_id] = self.desks.figure(npc.looks_like)
             self._whose[npc.npc_id] = npc
             return figure
         figure = self.figures.get(npc.npc_id)
         if figure is None:
-            shoulders, depth = npc.body if npc.body is not None else npc.rect.size
-            figure = Figure(look_of(npc), shoulders / PX_PER_M, depth / PX_PER_M, at_once=False)
+            spare = self._spare.get(str(npc.gender)) if stranger else None
+            if spare:
+                figure = spare.pop()
+            else:
+                shoulders, depth = npc.body if npc.body is not None else npc.rect.size
+                figure = Figure(look_of(npc), shoulders / PX_PER_M, depth / PX_PER_M, at_once=False)
             self.figures[npc.npc_id], self._whose[npc.npc_id] = figure, npc
+            if stranger:
+                self._strangers.add(npc.npc_id)
         return figure
 
     def _make_ahead(self, scene) -> None:
         """A little each frame, whoever is on the way to a restroom (this
         floor's first), so that nobody has to be made whole in the frame
-        they walk in; M5-3e, and the other buildings' pupils out."""
+        they walk in; M5-3e, and the other buildings' pupils out. M5-4f:
+        those out of this building (the nearest first), then those yet to
+        set off (the first first). (Not every pupil ahead: about 1 to 2.5 MB
+        each, 630 of them.)"""
         until = perf_counter() + MAKING_S
+        school = self.manager.school
         traffics = scene.traffics()
-        traffics += [traffic for traffic in self.manager.school.traffic.values() if traffic not in traffics]
-        npcs = [trip.npc for traffic in traffics for trip in traffic.trips]
-        outings = self.manager.school.outings
-        if outings is not None:  # M5-3e: the other buildings' out in the open, the nearest first
+        traffics += [traffic for traffic in school.traffic.values() if traffic not in traffics]
+        npcs = [(trip.npc, False) for traffic in traffics for trip in traffic.trips]
+        outings = school.outings
+        if outings is not None:
             x, y = scene.fp_camera().position[:2]
-            npcs += sorted(outings.others_out(), key=lambda npc: math.hypot(npc.position.x - x, npc.position.y - y))
-        for npc in npcs:
-            figure = self._figure(npc)
+
+            def nearest(npc):
+                return math.hypot(npc.position.x - x, npc.position.y - y)
+
+            out = [npc for npc in outings.npcs() if npc.looks_like is not None]
+            npcs += [(npc, False) for npc in sorted(out, key=nearest)]
+            npcs += [(npc, True) for npc in sorted(outings.others_out(), key=nearest)]  # M5-3e
+        figures = itertools.chain(
+            (self._figure(npc, stranger) for npc, stranger in npcs), (self.desks.figure(pupil) for pupil in self._pupils())
+        )
+        for figure in figures:
             while figure.node is None:
                 figure.step()
                 if perf_counter() >= until:
                     return
+
+    def _pupils(self):
+        """M5-4f: those yet to set off this break, the first first."""
+        outings = self.manager.school.outings
+        if outings is not None:
+            waiting = [outing for outing in outings.outings if outing.stage is Stage.WAITING]
+            yield from (outing.pupil for outing in sorted(waiting, key=lambda outing: outing.set_off_s))
 
     def _forget_the_gone(self, present: dict) -> None:
         """Whoever is back in class (or of the game before) is not kept."""
@@ -313,7 +356,13 @@ class View3D:
                 node.removeNode()
             self.facings.pop(npc_id, None)
             self.motions.pop(npc_id, None)
-            self.figures.pop(npc_id, None)
+            figure = self.figures.pop(npc_id, None)
+            if npc_id in self._strangers:  # M5-4f: for another of them
+                self._strangers.discard(npc_id)
+                if figure is not None:
+                    if figure.node is not None:
+                        figure.node.detachNode()
+                    self._spare.setdefault(figure.look.gender, []).append(figure)
             del self._whose[npc_id]
 
     def player_spots(self, scene) -> list:

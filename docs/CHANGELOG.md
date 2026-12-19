@@ -1451,6 +1451,7 @@ Commit：0084222（M5-4e）
 - **M5-4e**：每個學生的人形整局只做一次（`Desks.made`、`Desks.figure`，換局才清）；離座只拿掉座位節點；走動的學生與別人一樣由 `_make_ahead` 分步做。平均 28.1、p50 27.3、p95 35.7、最慢 86.2 ms；最慢 5% 的幀裡畫人 24.0 ms。剩下的尖峰見 `NOTES.md`「效能」。
 - replay digest 不變（`e8c1e008`、`1b66c65e`，含 `--panda --offscreen`）。
 - 新測試：`test_desks3d::test_a_pupil_is_made_once_a_game_and_a_step_at_a_time_while_walking`（關掉功能時失敗）。沒有修改或移除的測試。
+- **M5-4f**（2026-12-19 使用者確認提交）：整局保留的人形只限玩家那一班（每個 1～2.5 MB），其他學生坐著、走動或待出發時才保留；`_make_ahead` 依序預先做本棟已出去的人（近的先）、本節還沒出發的人（先出發的先）、其他大樓的學生；其他大樓的學生（陌生人）進大樓後人形依性別留給下一個沿用；每局第一幀後 `gc.freeze()`。測試見 `test_desks3d.py`。
 
 ### NPC 外觀的決定
 

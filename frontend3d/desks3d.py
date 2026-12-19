@@ -171,7 +171,9 @@ class Desks:
     def __init__(self, root: NodePath) -> None:
         self.root = root
         self.sitters: dict[object, _Sitter] = {}
-        self.made: dict[object, Figure] = {}  # M5-4e: each pupil's, kept for the game
+        # M5-4e: each pupil's; kept for the game only for the player's class
+        # (M5-4f: 1 to 2.5 MB each), the rest while they sit, walk or are to.
+        self.made: dict[object, Figure] = {}
         self.fresh = True  # (a new game: they all sit already)
 
     def clear(self) -> None:
@@ -210,7 +212,7 @@ class Desks:
     def sync(self, floor_ways, dt: float, seen, figures, out) -> None:
         """``seen(point, floor)``: whether the player sees someone there;
         ``figures(npc)``: what it looks like, if that is made; ``out``: the
-        classmates on their way."""
+        classmates on their way (or to set off)."""
         here = {}
         for floor, ways in floor_ways.items():
             for seat, npc in ways.seated.items():
@@ -260,6 +262,9 @@ class Desks:
             if sitter.still is not None:
                 sitter.look_about()
         self.fresh = False
+        home = {npc for ways in floor_ways.values() if ways.home is not None for npc in ways.rosters[ways.home].members.values()}
+        for npc in [npc for npc in self.made if npc not in self.sitters and npc not in out and npc not in home]:
+            del self.made[npc]
 
 
 def _doing(seat, npc, ways) -> tuple[str, int]:
