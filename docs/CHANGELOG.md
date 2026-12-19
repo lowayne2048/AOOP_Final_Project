@@ -1594,6 +1594,14 @@ Commit：419657f
 - 測試：新增 `frontend3d/tests/test_failing3d.py`（拿掉換算時失敗）。
 - 廁所牌的小人（選角色的門與大地圖共用 `pictogram.restroom_figure`）兩腿合成一塊、中間沒有空隙（使用者）。
 
+### G5-1 基礎音效
+
+- `frontend3d/sound3d.py`：每幀比較前後兩個 `Snapshot`，得到要播的 `cues`。進上課、回到下課響鐘（合成的西敏寺鐘聲前兩句）；失敗那 2.5 秒的雞叫；成功時沖水加 approved；結算的不及格男女各一；隔間門開關的吱聲（三種隨機、音高略變）；門栓；NPC 用完隔間沖水（三段隨機）；選單換選項的輕點聲；確定與敲門由 `Game3D` 的按鍵、點擊直接播。
+- 廁所裡的聲音只有玩家在同一間廁所裡（含門口，`room_of`）才聽得到（使用者）。門栓與吱聲錯開 `BOLT_AFTER_S` 0.35 秒：上鎖在關門之後、解鎖在開門之前（NPC 的兩者原本同一幀，門栓聲被吱聲蓋過）。
+- `tools/make_sounds.py`：用 Panda3D 解碼原始檔（不用 ffmpeg），截段、去頭尾靜音、統一響度、單聲道 44.1 kHz，輸出 `assets/sounds/game`；原始檔在 `assets/sounds/source`（不進 git），來源記在 `assets/sounds/CREDITS.md`。
+- 聲音只在正式遊戲開（`env.configure(sound=)`，OpenAL）；離屏、replay、測試不出聲；`main.py --mute`。WSL 需要 `libpulse0`（缺它時 OpenAL 找不到 PulseAudio，退回無聲）。
+- 測試：新增 `frontend3d/tests/test_sound3d.py`（10 個，含整條 replay 的門、門栓、沖水、及格）。兩條 replay 與 `--panda --offscreen` 的 digest 不變。
+
 ## 已處理或不再處理的待辦
 
 編號是 `NOTES.md` 待辦的原編號，程式註解與固定情境會引用。V0 是原本的正式廁所，不再開發。

@@ -5,3 +5,6 @@ __pycache__/
 .venv3d/
 frontend3d_shots/
 saves/
+
+# G5: the sounds as downloaded (cut by tools/make_sounds.py into assets/sounds/game)
+assets/sounds/source/

@@ -38,7 +38,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 - 測試：`.venv/bin/python -m pytest -q -n auto --dist worksteal`（平行執行，約 4 分鐘（16 核心 WSL）。系統沒有 `python` 指令。只跑單一檔案或少數測試時不必加 `-n`）
 - 環境：只有一個 `.venv`（`.venv/bin/pip install -r requirements.txt`，含 Panda3D）。上面的測試指令也包含 3D 版（`frontend3d/tests`）
 - Windows 測試副本：`tools/sync_windows.sh` 把 WSL 的版本單向覆蓋到 `C:\AOOP3D\code`；程式只在 WSL 改，不在副本改。執行（PowerShell）：`cd C:\AOOP3D\code; ..\.venv\Scripts\python.exe main.py --map`
-- 執行：`.venv/bin/python main.py`（開始畫面選男女，進大地圖；RF-2a 起只有 Panda3D 版，俯視版在 tag `before-rf2`）；開發工具 `--debug`、`--seed N`、`--speed 1|2|4|8`、`--map [male|female]`（跳過開始畫面）、`--no-mouse-look`、`--mouse-speed X`。`--debug` 或 `--speed` 才有除錯工具（1 除錯顯示、2 暫停、3 逐幀、4／5 速度、6 凍結便意、7 陰影、8 逐像素光照、9 截圖）
+- 執行：`.venv/bin/python main.py`（開始畫面選男女，進大地圖；RF-2a 起只有 Panda3D 版，俯視版在 tag `before-rf2`）；`--mute` 不出聲；開發工具 `--debug`、`--seed N`、`--speed 1|2|4|8`、`--map [male|female]`（跳過開始畫面）、`--no-mouse-look`、`--mouse-speed X`。`--debug` 或 `--speed` 才有除錯工具（1 除錯顯示、2 暫停、3 逐幀、4／5 速度、6 凍結便意、7 陰影、8 逐像素光照、9 截圖）
 - 3D 逐幀比對：`frontend3d/replay`，兩條路線 `restroom`（2F 男廁）、`stairs`；改動不該影響遊戲時 digest 要不變：`e8c1e008`、`1b66c65e`（M5-4 起）。量每幀時間用 `game3d --report`
 
 ## 模組一覽
@@ -48,7 +48,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 | 檔案 | 用途 |
 |---|---|
 | `main.py`、`debug_tools.py` | 進入點（一律開 Panda3D 版）；除錯工具的時鐘 `DebugClock` |
-| `frontend3d/` | Panda3D 第一人稱（只有大地圖）。只讀遊戲狀態，不寫回；遊戲程式只有 `main.py` 匯入它。造型：`classroom3d`、`hallway3d`、`restroom3d`、`garden3d`、`surroundings3d`；校園（M1c-6，只看得到）：`campus3d`、`campus_buildings3d`、`sports3d`、`campus_green3d`；人物：`looks3d`、`figure3d`、`motion3d`、`people3d`、`desks3d`、`sight3d`；介面：`menu3d`（G3 起每個畫面畫成實物）、`hud3d`、`debug3d`、`intro3d`（G2 載入與上課過場、拉進教室）、`screen2d`、`pictogram`（G3 廁所小人等圖示）、`failing3d`（G3 失敗時的鏡頭）；顏色：`colors3d` |
+| `frontend3d/` | Panda3D 第一人稱（只有大地圖）。只讀遊戲狀態，不寫回；遊戲程式只有 `main.py` 匯入它。造型：`classroom3d`、`hallway3d`、`restroom3d`、`garden3d`、`surroundings3d`；校園（M1c-6，只看得到）：`campus3d`、`campus_buildings3d`、`sports3d`、`campus_green3d`；人物：`looks3d`、`figure3d`、`motion3d`、`people3d`、`desks3d`、`sight3d`；介面：`menu3d`（G3 起每個畫面畫成實物）、`hud3d`、`debug3d`、`intro3d`（G2 載入與上課過場、拉進教室）、`screen2d`、`pictogram`（G3 廁所小人等圖示）、`failing3d`（G3 失敗時的鏡頭）；聲音：`sound3d`（G5，素材由 `tools/make_sounds.py` 截成 `assets/sounds/game`）；顏色：`colors3d` |
 | `scenes.py`、`floor_scene.py`、`school.py`、`bumps.py` | `SceneManager`、`StartScene`、`GameState`；`PlayScene`、`FloorScene`（大地圖）；全校的廁所與 NPC（`School`）；撞人冷卻（`Bumps`） |
 | `map_data.py`、`floor_plan.py`、`layout_prototypes.py`、`campus_plan.py` | 舊版地圖座標與樓層 ID；大地圖每層的 `MapData`；廁所布局 V5（V1～V4 已在 RF-2a 移除）；校園配置（M1c-6，俯視圖 `tools/campus_map.py`） |
 | `game_map.py`、`campus_ground.py`、`render_geometry.py`、`fp_camera.py` | 碰撞（M1c-7b：玩家可走出本棟到校園，撞牆加便意）、校園的碰撞、牆段與射線、第一人稱鏡頭 |

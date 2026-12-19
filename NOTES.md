@@ -15,7 +15,7 @@
 額度：約 8%（使用者），之後 10% 做兩個 trick、5% 修 bug，其餘做簡報與講稿。
 
 - **G1～G3.1**（完成，見 `docs/CHANGELOG.md`）。
-- **G5 音樂與音效**（原 P3-20，T1-0 遺留的聲音問題）：動工時分層診斷：先確認 WSLg 的 `PULSE_SERVER` 與 PulseAudio，用 `paplay` 等工具測不經過 Panda3D 的輸出；PulseAudio 正常再查 Panda3D／OpenAL Soft 的裝置與設定；保留完整錯誤訊息，不改系統設定、不大量安裝套件；確認只是 WSLg 環境問題就暫時關閉音效，不阻礙 T1。
+- **G5 音樂與音效**：G5-1 完成（見 `docs/CHANGELOG.md`）。剩下 G5-2（玩家腳步、撞人撞牆、肚子咕嚕、心跳、走廊人聲、廁所回音與方向、校園環境音、上課的教室）、G5-3 音樂（可選），做不做、做哪些由使用者決定。音效來源只有 Freesound（CC0）與 myinstants；原始檔放 `assets/sounds/`，由 `tools/make_sounds.py` 截取（原始檔移到 `source/`，不進 git）。WSL 要有 `libpulse0` 才出聲（已裝）。
 - **G6 NPC 個性與事件、遊戲平衡**（原「暫停中」的一項）。
 - **待討論排進 G 系列**（使用者 2026-12-19）：P2-2 故障／清潔事件、P2-4 NPC 推開另一個 NPC 的門時雙方的反應、P3-10 NPC 台詞改成頭上對話泡泡。
 - 簡報要提：NPC 的觀察記憶（`RestroomMemory`，M5-2c-2）。

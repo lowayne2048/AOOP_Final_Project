@@ -16,7 +16,8 @@ WSL_GPU = Path("/dev/dxg")
 
 
 def configure(
-    title: str = "T1 Panda3D", size: tuple[int, int] = (1280, 720), offscreen: bool = False
+    title: str = "T1 Panda3D", size: tuple[int, int] = (1280, 720), offscreen: bool = False,
+    sound: bool = False,
 ) -> list[str]:
     """Set the environment and Panda3D's settings; what was done, as notes."""
     notes = []
@@ -30,7 +31,9 @@ def configure(
         f"win-size {size[0]} {size[1]}",
         "textures-power-2 none",  # M1c-5: the picture outline3d draws on is the window's size
         "sync-video #f",  # frame times as the game draws them, not the screen's rate
-        "audio-library-name null",  # no OSS device under WSLg (sound: later)
+        # G5: the game's sounds through OpenAL (WSL: needs libpulse0); none
+        # offscreen, in the replay and in the tests.
+        "audio-library-name " + ("p3openal_audio" if sound and not offscreen else "null"),
         "notify-level-device fatal",  # no /dev/input under WSLg (gamepads)
     ]
     if offscreen:

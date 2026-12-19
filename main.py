@@ -55,6 +55,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="A2a.1: how fast the mouse turns the view (1 is usual, 0.5 half "
         "as fast, 2 twice)",
     )
+    parser.add_argument("--mute", action="store_true", help="G5: no sound")
     args = parser.parse_args(argv)
     if not 0.1 <= args.mouse_speed <= 10:
         parser.error("--mouse-speed: from 0.1 to 10")
@@ -74,7 +75,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     from frontend3d.game3d import Game3D
 
     Game3D(args.seed, big_map=args.map, mouse_look=args.mouse_look,
-           mouse_speed=args.mouse_speed, debug=args.debug, speed=args.speed).run()
+           mouse_speed=args.mouse_speed, debug=args.debug, speed=args.speed, sound=not args.mute).run()
 
 
 if __name__ == "__main__":

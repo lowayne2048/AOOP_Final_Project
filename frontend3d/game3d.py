@@ -154,12 +154,14 @@ class Frontend:
 
 class Game3D:
     tools = None  # debug3d.DebugTools3D, with main.py --debug
+    sounds = None  # G5-1: sound3d.Sounds, unless --mute
 
     def __init__(self, seed: int | None = None, fixed: bool = False, size=(1280, 720),
                  big_map: str | None = None, mouse_look: bool = False,
-                 mouse_speed: float = 1.0, debug: bool = False, speed: int = 1) -> None:
-        """``debug``: the developer tools (debug3d), at ``speed`` times."""
-        self.notes = configure("Toilet Waiting Simulator", size=size)
+                 mouse_speed: float = 1.0, debug: bool = False, speed: int = 1, sound: bool = False) -> None:
+        """``debug``: the developer tools (debug3d), at ``speed`` times;
+        ``sound``: G5's (sound3d)."""
+        self.notes = configure("Toilet Waiting Simulator", size=size, sound=sound)
         from direct.showbase.ShowBase import ShowBase
         from panda3d.core import ClockObject
 
@@ -220,6 +222,9 @@ class Game3D:
                 screenshot=self.screenshot,
             )
             self.debug_view = DebugView(base.render2d, self.map_view, self.menu_view.font)
+        from frontend3d.sound3d import Sounds
+
+        self.sounds = Sounds(base) if sound else None
         self.frame_times: list[float] = []
         self._timing = ""  # of the panel, set again twice a second
         self._frames = 0
@@ -252,7 +257,25 @@ class Game3D:
             menu = self.menu()
             if menu is not None:
                 self.click(menu, self._pointer())
+        self._sound_of_key(name)
         self.frontend.input.press(name)
+
+    def _sound_of_key(self, name: str) -> None:
+        """G5-1: what the frame cannot see: a knock (E at a stall's door,
+        outside), a menu's confirm (Enter, or any key where any goes on)."""
+        if self.sounds is None:
+            return
+        from scenes import GameState
+
+        manager = self.frontend.manager
+        scene = self.frontend.view.game_scene()
+        if name == "e" and manager.state is GameState.PLAYING and scene is not None:
+            if scene.current_stall() is None and scene.nearby_stall() is not None:
+                self.sounds.cue("knock")
+            return
+        menu = self.menu()
+        if menu is not None and (name in ("enter", "space") or menu.anywhere and not name.startswith("mouse")):
+            self.sounds.cue("confirm")
 
     def click(self, menu, position) -> None:
         """The left button on a menu, at ``position`` in the window."""
@@ -260,6 +283,8 @@ class Game3D:
 
         place = on_screen(position, self._window_size())
         button = menu.button_at(place)
+        if self.sounds is not None and (button is not None or menu.anywhere and place is not None):
+            self.sounds.cue("confirm")
         if button is None:
             if menu.anywhere and place is not None:  # G1.1: the cover, the results
                 self.frontend.input.click(place)
@@ -326,6 +351,8 @@ class Game3D:
         dt = FRAME_S if self.fixed else min(dt, MAX_DT_S)
         self.frontend.step(dt, None if self.tools is None else self.tools.clock.frames(dt))
         self.menu_view.show(self.menu(), pointer, self._window_size())
+        if self.sounds is not None:
+            self.sounds.update(self.frontend.manager, self.frontend.view.game_scene(), self.menu(), pointer)
         from scenes import GameState
 
         manager = self.frontend.manager
