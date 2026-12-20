@@ -5,9 +5,7 @@ import itertools
 import pygame
 import pytest
 
-from bumps import KNOCK_BACK_WALKING
 from collision import Bodies
-from layout_prototypes import PX_PER_M
 from game_map import GameMap
 from map_data import (
     HALLWAY_MAP,
@@ -220,8 +218,7 @@ def test_hallway_and_restroom_npcs_block_the_player() -> None:
         manager.current_scene.update(1 / 60, _keys(d=True))
 
     assert not manager.player.rect.colliderect(trip.npc.rect)
-    # (B8: knocked back from it, as far as walking into someone does.)
-    assert trip.npc.rect.left - manager.player.rect.right <= 4 + KNOCK_BACK_WALKING[0] * PX_PER_M
+    assert trip.npc.rect.left - manager.player.rect.right <= 4
 
     go_into(manager, "mens")
     trip.npc.place("mens", (manager.player.rect.centerx, manager.player.rect.centery - 40))

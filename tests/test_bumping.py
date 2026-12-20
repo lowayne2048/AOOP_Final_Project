@@ -4,7 +4,7 @@ Only a new bump counts, and an NPC that just spoke keeps quiet a moment."""
 import pygame
 import pytest
 
-from bumps import BUMP_COOLDOWN_S, KNOCK_BACK_RUNNING, KNOCK_BACK_WALKING
+from bumps import BUMP_COOLDOWN_S, BUMP_STAGGER_S
 from game_map import GameMap
 from map_data import HALLWAY_MAP, HOME_FLOOR, hallway_id
 from npc import (
@@ -199,8 +199,8 @@ def test_player_reels_for_a_moment_after_a_bump() -> None:
         player.update(1 / 60, _keys(d=True), game_map)
         frames += 1
         assert frames < 60
-    # B8: 0.5 s of reeling walking (was 0.3 s), then the next step moves.
-    assert abs(frames - (round(KNOCK_BACK_WALKING[1] * 60) + 1)) <= 1
+    # 0.3 s of reeling, then the next step moves.
+    assert abs(frames - (round(BUMP_STAGGER_S * 60) + 1)) <= 1
 
 
 def test_running_into_an_npc_in_the_hallway_costs_more() -> None:
@@ -219,54 +219,3 @@ def test_running_into_an_npc_in_the_hallway_costs_more() -> None:
     # Running there and the bump itself (the frame's own rise is tiny).
     assert manager.urgency.temporary_urgency >= manager.urgency.settings.bump_running_penalty
     assert manager.player.stagger_s > 0
-
-
-# --- B8: knocked back ------------------------------------------------------------
-
-
-def _into_someone(running: bool):
-    """Walking (or running) left into someone in the hallway: the player
-    where they stopped against them, and the manager, a frame on."""
-    manager = _in_the_hallway()
-    while not any(traffic.trips for traffic in manager.school.traffic.values()):
-        manager.update(1 / 60, _keys())
-    _npc_beside_player(manager, hallway_id(HOME_FLOOR), dx=-40)
-    for _ in range(60):
-        before = manager.player.position.copy()
-        manager.update(1 / 60, _keys(a=True, **({"LSHIFT": True} if running else {})))
-        if manager.player.stagger_s > 0:
-            return manager, before
-    raise AssertionError("never walked into them")
-
-
-@pytest.mark.parametrize("running", [False, True])
-def test_walking_into_someone_knocks_the_player_back_and_the_keys_wait(running) -> None:
-    from layout_prototypes import PX_PER_M
-
-    metres, seconds = KNOCK_BACK_RUNNING if running else KNOCK_BACK_WALKING
-    manager, before = _into_someone(running)
-    hit = manager.player.position.copy()
-    assert manager.player.stagger_s == pytest.approx(seconds, abs=1 / 60)
-    frames = 1
-    while manager.player.stagger_s > 0:
-        manager.update(1 / 60, _keys(a=True, **({"LSHIFT": True} if running else {})))
-        frames += 1
-    # Back the way it came (right), as far as it says, with the key held all the while.
-    assert manager.player.position.x - hit.x == pytest.approx(metres * PX_PER_M, abs=0.5)
-    assert abs(manager.player.position.y - hit.y) < 0.5
-    assert abs(frames - seconds * 60) <= 2  # (the frame of the bump, a float a hair over 0)
-
-
-def test_bumping_again_soon_knocks_back_again_but_costs_no_more_urgency() -> None:
-    manager = _game()
-    urgency = manager.urgency
-    player = manager.player
-    npc = MaleNormalStudent("n", "N")
-    player.heading = pygame.Vector2(-1, 0)
-    manager.player_bumped([npc])
-    after_first = urgency.temporary_urgency
-    player.stagger_s = 0.0
-    manager.player_bumped([])
-    manager.player_bumped([npc])  # (within the cool-down)
-    assert player.stagger_s == KNOCK_BACK_WALKING[1]
-    assert urgency.temporary_urgency == after_first

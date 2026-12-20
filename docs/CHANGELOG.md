@@ -1649,6 +1649,14 @@ Commit：419657f
 - 測試：新增 `tests/test_defecation.py`（6 個），`tests/big_map.get_it_out`（坐下後每 0.1 秒按一次 E 到拉完）。修改：`test_toilet_use` 的 `test_every_stall_can_be_used_to_win`、`test_using_the_other_restroom_still_counts`、`_win`（用 `get_it_out`），`test_success_freezes_the_game_and_records_the_attempt`（多一下，6.0→6.1 秒；最後便意 0），`test_use_requires_the_door_locked` → `test_use_needs_the_door_shut_not_locked`，`test_e_with_door_closed_but_unlocked_asks_to_lock_it` → `test_e_with_the_door_shut_but_unlocked_sits_down`；`test_caught::test_unseen_in_a_shut_stall_of_the_womens_a_boy_may_use_the_toilet`、`test_layout_prototypes::test_the_player_can_push_in_shut_lock_and_use_every_stall`、`test_floor_plan::test_walking_from_the_desk_into_a_stall_and_using_it_wins`、`test_stairs::test_going_up_a_floor_to_a_restroom_there_and_using_it_wins`（用 `get_it_out`）；`test_hud3d::test_the_keys_are_put_into_chinese_one_by_one`（「E：坐上馬桶」）。
 - 已知（未修）：`test_floor_plan::test_walking_from_the_desk_into_a_stall_and_using_it_wins` 從 B8（fb16319）起卡在走廊（2173, 489），前一個 commit 06949ac 通過；推測是 B8 的撞到倒退，與 G4-5a 無關。
 
+### B8.1 取消撞到倒退
+
+- 使用者：撞人撞牆後倒退的體驗太差，取消；撞到 NPC 恢復 B8 之前（07C-3）的 0.3 秒踉蹌。
+- 把 B8（fb16319）在 `bumps.py`、`player.py`、`scenes.py` 的玩家部分改回去：刪 `KNOCK_BACK_WALKING`／`KNOCK_BACK_RUNNING`、`Bumps.new_wall_contact`、`Player.knock_back`／`_slide_back`／`heading`／`RECOIL_S`、`SceneManager._knock_back` 與 `update` 的 `reeling`；`player_bumped` 在 NPC 有反應時 `stagger(BUMP_STAGGER_S)`（0.3 秒）；撞牆只加便意、不踉蹌。B8 的 NPC 推門停頓與補鎖不變。
+- `replay`：`restroom` 不變 `6115777d`；`stairs` `53fb4196` → `6b9fb93d`（遊戲迴圈與 `--panda --offscreen` 相同），經過的樓層從 [1, 2, 3] 回到 [2, 3]（B8 之前就是這樣，見 NOTES 的 B7 已知問題）。
+- 測試（B8 對這些測試的修改改回去）：`test_bumping::test_player_reels_for_a_moment_after_a_bump`（0.5 → 0.3 秒）；刪除 B8 新增的 `test_bumping::test_walking_into_someone_knocks_the_player_back_and_the_keys_wait`（2 個參數）、`test_bumping_again_soon_knocks_back_again_but_costs_no_more_urgency`、`test_player::test_knocked_back_the_player_slides_back_the_way_they_came_and_the_keys_wait`、`test_knocked_back_against_a_wall_the_player_stops_there`、`test_campus_ground::test_walking_into_a_wall_knocks_the_player_back`（2 個參數）；改回：`test_campus_ground::test_out_of_the_building_between_the_planters_and_across_the_campus`、`test_walking_into_a_wall_head_on_costs_urgency_once_running_more`、`test_character_collision::test_hallway_and_restroom_npcs_block_the_player`、`test_fp_controls::test_in_first_person_the_restroom_moves_by_the_facing`、`test_scenes::test_blocked_running_does_not_apply_running_urgency_rates`。
+- 從 B8 起失敗的 `test_floor_plan::test_walking_from_the_desk_into_a_stall_and_using_it_wins` 恢復通過（確認是撞到倒退造成的）。
+
 ### G4-5b 異性廁所的收尾
 
 - 使用者：在異性廁所拉完，要在上課前走出那間廁所且不被當成變態才過關，否則失敗；沒拉完就上課有額外懲罰（永久 +15%）；玩家在異性廁所的隔間裡時，鐘響前 20 秒，除了正在用隔間的 NPC，其他人都離開那間廁所（正在用的照常）。

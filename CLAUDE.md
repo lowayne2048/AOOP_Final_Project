@@ -39,7 +39,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 - 環境：只有一個 `.venv`（`.venv/bin/pip install -r requirements.txt`，含 Panda3D）。上面的測試指令也包含 3D 版（`frontend3d/tests`）
 - Windows 測試副本：`tools/sync_windows.sh` 把 WSL 的版本單向覆蓋到 `C:\AOOP3D\code`；程式只在 WSL 改，不在副本改。執行（PowerShell）：`cd C:\AOOP3D\code; ..\.venv\Scripts\python.exe main.py --map`
 - 執行：`.venv/bin/python main.py`（開始畫面選男女，進大地圖；RF-2a 起只有 Panda3D 版，俯視版在 tag `before-rf2`）；`--mute` 不出聲；開發工具 `--debug`、`--seed N`、`--speed 1|2|4|8`、`--map [male|female]`（跳過開始畫面）、`--no-mouse-look`、`--mouse-speed X`。`--debug` 或 `--speed` 才有除錯工具（1 除錯顯示、2 暫停、3 逐幀、4／5 速度、6 凍結便意、7 陰影、8 逐像素光照、9 截圖）
-- 3D 逐幀比對：`frontend3d/replay`，兩條路線 `restroom`（2F 男廁）、`stairs`；改動不該影響遊戲時 digest 要不變：`6115777d`、`53fb4196`（G4-5a 起）。量每幀時間用 `game3d --report`
+- 3D 逐幀比對：`frontend3d/replay`，兩條路線 `restroom`（2F 男廁）、`stairs`；改動不該影響遊戲時 digest 要不變：`6115777d`、`6b9fb93d`（B8.1 起）。量每幀時間用 `game3d --report`
 
 ## 模組一覽
 

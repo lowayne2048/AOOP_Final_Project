@@ -11,9 +11,6 @@ from game_map import GameMap
 # player goes is this much across it: more than 45 degrees off along it
 # (sliding along a wall, or exactly 45 degrees, does not).
 HEAD_ON = 0.72
-# B8: knocked back (knock_back), the player slides back over this long,
-# slowing down as it goes (not put there at once: the view would jump).
-RECOIL_S = 0.15
 
 
 def facing_vector(yaw_deg: float) -> tuple[float, float]:
@@ -60,10 +57,6 @@ class Player:
         self.bumped: list[int] = []
         # 07C-3: seconds left reeling from walking into someone (no moving).
         self.stagger_s = 0.0
-        # B8: the way the player last walked (a unit vector, or None), and
-        # the slide back being made: (way, px, s into it), or None.
-        self.heading: pygame.Vector2 | None = None
-        self._recoil: tuple[pygame.Vector2, float, float] | None = None
         # M1c-7b: whether the last move went head on into a wall
         # (GameMap.wall_hit, HEAD_ON).
         self.hit_wall = False
@@ -154,7 +147,6 @@ class Player:
             self.door_contacts = []
             self.bumped = []
             self.hit_wall = False
-            self._slide_back(dt, game_map, obstacles)
             return
         speed = self.run_speed if running else self.speed
         self.move(direction, dt, game_map, speed=speed, obstacles=obstacles)
@@ -162,40 +154,6 @@ class Player:
     def stagger(self, seconds: float) -> None:
         """Reel for a moment after walking into someone (07C-3)."""
         self.stagger_s = max(self.stagger_s, seconds)
-
-    def knock_back(self, distance: float, seconds: float) -> None:
-        """B8 (the user): walked into someone or something: back ``distance``
-        px the way the player came (a slide of RECOIL_S), the keys not
-        moving them for ``seconds`` (turning the head still does)."""
-        self.stagger(seconds)
-        if self.heading is not None and distance > 0:
-            self._recoil = (-self.heading, distance, 0.0)
-
-    def _slide_back(self, dt: float, game_map: GameMap, obstacles: Sequence[pygame.Rect]) -> None:
-        """B8: this frame's share of the slide back, eased out; it stops at
-        whatever is in the way (pushing no door)."""
-        if self._recoil is None or dt <= 0:
-            return
-        way, distance, done = self._recoil
-        later = min(RECOIL_S, done + dt)
-
-        def gone(t: float) -> float:
-            return 1 - (1 - t / RECOIL_S) ** 2
-
-        move = way * distance * (gone(later) - gone(done))
-        self._recoil = None if later >= RECOIL_S else (way, distance, later)
-        steps = max(1, math.ceil(max(abs(move.x), abs(move.y)) / 4))
-        step = move / steps
-        for axis in ("x", "y"):
-            for _ in range(steps):
-                previous = self.rect
-                setattr(self.position, axis, getattr(self.position, axis) + getattr(step, axis))
-                rect = self.rect
-                if game_map.blocks_player(rect, previous=previous) or any(
-                    rect.colliderect(other) and not previous.colliderect(other) for other in obstacles
-                ):
-                    setattr(self.position, axis, getattr(self.position, axis) - getattr(step, axis))
-                    break
 
     def move(
         self,
@@ -216,7 +174,6 @@ class Player:
             return
 
         direction = direction.normalize()
-        self.heading = direction
         displacement = direction * (self.speed if speed is None else speed) * dt
         steps = max(1, math.ceil(max(abs(displacement.x), abs(displacement.y)) / 4))
         step = displacement / steps

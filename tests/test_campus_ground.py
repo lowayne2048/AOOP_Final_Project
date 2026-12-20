@@ -92,8 +92,8 @@ def test_out_of_the_building_between_the_planters_and_across_the_campus() -> Non
     assert not bounds.contains(manager.player.rect)
     assert manager.current_scene.floor == GROUND and manager.current_scene.elevation == 0.0
     # Past the shut gate nobody goes: it is the wall.
-    hits = _hold(manager, SOUTH, 2.0)  # (B8: knocked back off it, and into it again)
-    assert any(hits) and manager.player.rect.bottom <= _at(170, 0)[1]
+    hits = _hold(manager, SOUTH, 2.0)
+    assert hits[-1] and manager.player.rect.bottom <= _at(170, 0)[1]
 
 
 def test_the_campus_blocks_only_the_player_the_npcs_keep_to_the_building() -> None:
@@ -155,14 +155,13 @@ def test_walking_into_a_wall_head_on_costs_urgency_once_running_more() -> None:
     # In the classroom, by its outer (north) wall, between the desks.
     _put(manager, (x + 40, y + 40))
     before = _extra(manager)
-    hits = _hold(manager, NORTH, 2.0)  # pushing on (B8: knocked back off it, and into it again)
-    assert any(hits) and _extra(manager) == pytest.approx(before + settings.wall_walking_penalty)
-    # B8: knocked back off it and into it again at once: within the
-    # cool-down, nothing (was: off it by the keys and back into it).
-    assert any(_hold(manager, NORTH, FRAME_S)[-1] for _ in range(60))  # (into it again)
+    hits = _hold(manager, NORTH, 2.0)  # pushing on against it all the while
+    assert hits[-1] and _extra(manager) == pytest.approx(before + settings.wall_walking_penalty)
+    # Off it and back into it at once: within the cool-down, nothing.
+    _hold(manager, SOUTH, 0.2)
     before = _extra(manager)
-    hits = _hold(manager, NORTH, 0.8)
-    assert any(hits) and _extra(manager) == before
+    _hold(manager, NORTH, 0.3)
+    assert _extra(manager) == before
     # Later, running: more.
     _hold(manager, SOUTH, WALL_COOLDOWN_S)
     before = _extra(manager)
@@ -219,25 +218,3 @@ def test_the_outer_walls_of_the_ground_floor_keep_the_player_out() -> None:
         body.topleft = (x, -24)
         assert not game_map.blocks_player(body), x
         assert game_map.blocks_player(body.move(0, 1)), x  # the back wall (or under a window, its sill)
-
-
-@pytest.mark.parametrize("running", [False, True])
-def test_walking_into_a_wall_knocks_the_player_back(running) -> None:
-    """B8 (the user): a wall, a desk, a tree as someone: back 20 cm and the
-    keys waiting 0.5 s walking, 40 cm and 1 s running."""
-    from bumps import KNOCK_BACK_RUNNING, KNOCK_BACK_WALKING
-    from layout_prototypes import PX_PER_M
-
-    metres, seconds = KNOCK_BACK_RUNNING if running else KNOCK_BACK_WALKING
-    manager = _game(2)
-    x, y, w, h = manager.current_scene.plan.classrooms[2]
-    _put(manager, (x + 40, y + 40))
-    for _ in range(120):
-        if _hold(manager, NORTH, FRAME_S, running)[-1]:
-            break
-    player = manager.player
-    hit = player.position.copy()
-    assert player.stagger_s == pytest.approx(seconds, abs=FRAME_S)
-    while player.stagger_s > 0:
-        _hold(manager, NORTH, FRAME_S, running)
-    assert player.position.y - hit.y == pytest.approx(metres * PX_PER_M, abs=0.5) and player.position.x == hit.x

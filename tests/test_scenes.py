@@ -157,12 +157,12 @@ def test_blocked_running_does_not_apply_running_urgency_rates() -> None:
     keys = _empty_keys()
     keys[pygame.K_d] = True
     keys[pygame.K_LSHIFT] = True
-    manager.update(0.5, keys)  # up against the men's right-hand wall (B8: knocked back)
+    manager.update(0.5, keys)  # up against the men's right-hand wall
     x = manager.player.position.x
     manager.urgency.base_urgency, manager.urgency.temporary_urgency = 30, 0
     manager.update(1, keys)
 
-    assert manager.player.position.x <= x  # (B8: only the slide back, no further on)
+    assert manager.player.position.x == x
     rate = manager.urgency.settings.base_rate  # (G4-4: from the break's length)
     assert manager.urgency.base_urgency == pytest.approx(30 + rate)
     assert manager.urgency.temporary_urgency == 0

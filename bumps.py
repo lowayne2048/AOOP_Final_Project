@@ -3,7 +3,7 @@
 Only a new bump counts: pushing on against someone does nothing more, and an
 NPC that has just said something lets the player bump it again for a while
 (BUMP_COOLDOWN_S) before saying anything more. What a bump costs (urgency,
-B8: pushed back, KNOCK_BACK_*) is SceneManager's; ``Bumps`` only says who
+reeling for BUMP_STAGGER_S) is SceneManager's; ``Bumps`` only says who
 reacts.
 """
 
@@ -16,13 +16,9 @@ from npc import NPC
 # After saying something about being walked into, an NPC lets the player
 # bump it again this long before it says anything more.
 BUMP_COOLDOWN_S = 1.5
-# B8 (the user; was 0.3 s of reeling, 07C-3): walking into someone or
-# something (a wall, a desk, a tree: GameMap.wall_hit), the player is
-# pushed back this far (m) and the keys do not move them this long (s);
-# every time, the cool-downs only keep the urgency and the words from
-# coming again.
-KNOCK_BACK_WALKING = (0.20, 0.5)
-KNOCK_BACK_RUNNING = (0.40, 1.0)
+# How long the player reels after walking into an NPC (B8.1, the user: the
+# B8 knock back is gone, too hard to play with; walls cost urgency only).
+BUMP_STAGGER_S = 0.3
 # M1c-7b: after walking into a wall, the next one counts only this long
 # after the player was last against one (pushing on never counts again).
 WALL_COOLDOWN_S = 1.0
@@ -54,12 +50,6 @@ class Bumps:
             self._wall_cooldown = WALL_COOLDOWN_S
         self._against_wall = hitting
         return counts
-
-    def new_wall_contact(self, hitting: bool) -> bool:
-        """B8: whether the player has just walked into a wall (``hitting``
-        this frame, not the frame before), cool-down or not. Ask before
-        ``hit_wall``."""
-        return hitting and not self._against_wall
 
     def react(self, npcs: Sequence[NPC]) -> list[NPC]:
         """The player is walking into ``npcs`` this frame: those who react
