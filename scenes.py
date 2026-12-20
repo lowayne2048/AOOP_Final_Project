@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 from enum import Enum, auto
 from random import Random
 
 import pygame
 
 from bumps import KNOCK_BACK_RUNNING, KNOCK_BACK_WALKING, Bumps
-from caught import CAUGHT_LINE, Watch
+from caught import CAUGHT_LINE, Watch, other_kind
 from collision import Bodies
 from floor_scene import FloorScene, PlayScene
 from fp_camera import FP_PITCH_LIMIT_DEG
@@ -23,6 +24,7 @@ from map_data import (
     HOME_FLOOR,
     classroom_spawn,
     restroom_id,
+    restroom_kind,
 )
 from npc import NPC
 from npc_walker import STILL_SPEED
@@ -31,7 +33,18 @@ from stall_events import StallEvents
 from player import Player, held
 from player_sight import sees
 from traffic_settings import BREAK_LENGTH_S
+from rewards import Moment, Rewards
 from urgency import Activity, UrgencySettings, UrgencySystem
+
+def urgency_settings(break_length_s: float = BREAK_LENGTH_S) -> UrgencySettings:
+    """The player's urgency. P3-24: walking and running as fast as the
+    player does on the big map; G4-4 (the user): from nothing, at the rate
+    that has it full, standing still, at the end of break FULL_AT_BREAK
+    (the classes before then adding theirs)."""
+    settings = UrgencySettings(walking_speed=LAYOUT_WALK_SPEED, running_speed=LAYOUT_RUN_SPEED)
+    rest = 100.0 - settings.initial_base_urgency - settings.class_lasting * (FULL_AT_BREAK - 1)
+    return replace(settings, base_rate=rest / (FULL_AT_BREAK * break_length_s))
+
 
 class GameState(Enum):
     COVER = auto()  # G1: the title; a click or a key goes on
@@ -66,6 +79,9 @@ CLASS_TIME_S = 5.0
 # G1 (the user): the last break of the day; not done by its end is a
 # failure (urgency would be full by then anyway).
 LAST_BREAK = 7
+# G4-4 (the user): standing still all the while, the urgency is full at the
+# end of this break (a little before the day is out: the rewards matter).
+FULL_AT_BREAK = 6
 # G1: how long the failure is seen, and the results before choosing again
 # (a click or a key: at once).
 FAILING_S = 2.5
@@ -145,6 +161,11 @@ class SceneManager:
         # this failure is seen (CAUGHT_S when caught).
         self.watch = Watch()
         self.failing_s = FAILING_S
+        # G4-4: what eases the urgency (rewards.py), each game; whether the
+        # player is in the other gender's restroom, out of the stalls and
+        # seen by nobody (from _caught, each frame)
+        self.rewards = Rewards()
+        self.sneaking = False
         # 07T-2a, debug only: the player's urgency stands still.
         self.urgency_frozen = False
         # 07B-3a.2: how long the player has stood where they are (NPCs wait
@@ -300,8 +321,20 @@ class SceneManager:
         if self.urgency_frozen:
             return
         self.urgency.update_values(dt, activity, actual_speed)
+        self.rewards.tick(dt, Moment(self.sneaking, self._line_stall()), self.urgency)
         if self.urgency.check_failure():
             self.finish_attempt(FailureReason.URGENCY)
+
+    def _line_stall(self):
+        """G4-4: the stall whose line the player is in (None: none)."""
+        scene = self.current_scene
+        if not isinstance(scene, PlayScene):
+            return None
+        for traffic in scene.traffics():
+            place = traffic.player_place()
+            if place is not None:
+                return place[0]
+        return None
 
     def _caught(self, dt: float) -> bool:
         """B5: seen in the other gender's restroom (caught.Watch): the one
@@ -309,6 +342,7 @@ class SceneManager:
         scene, player = self.current_scene, self.player
         assert player is not None
         trips = [trip for traffic in self.school.traffic.values() for trip in traffic.trips]
+        self.sneaking = False
         if not isinstance(scene, FloorScene):
             self.watch.follow(trips)
             return False
@@ -327,6 +361,11 @@ class SceneManager:
             lambda point: scene.stall_manager.stall_containing(point) is not None,
         )
         if seen_by is None:
+            # G4-4: in there, out of the stalls, seen by nobody
+            self.sneaking = (
+                room is not None and restroom_kind(room.room_id) == other_kind(player.gender)
+                and scene.stall_manager.stall_containing(at) is None and self.watch.seen_s == 0
+            )
             return False
         scene._show_message(CAUGHT_LINE)
         return self.finish_attempt(FailureReason.CAUGHT)
@@ -353,6 +392,13 @@ class SceneManager:
         if self.break_number >= LAST_BREAK:
             self.finish_attempt(FailureReason.URGENCY)
             return
+        # G4-4 (the user): a class adds to the lasting urgency (full: over
+        # at the bell)
+        if self.urgency is not None and not self.urgency_frozen:
+            self.urgency.add_lasting(self.urgency.settings.class_lasting)
+            if self.urgency.check_failure():
+                self.finish_attempt(FailureReason.URGENCY)
+                return
         self.state = GameState.IN_CLASS
         self.class_left_s = CLASS_TIME_S
 
@@ -363,8 +409,8 @@ class SceneManager:
 
     def _next_break(self) -> None:
         """M5-3b (the user): the next break, as the first began but for the
-        player's urgency, which stays as it was (M3 will say what a class
-        adds), and the people: the same, at their desks again."""
+        player's urgency, which stays as it was (G4-4: and what the class
+        added, _to_class), and the people: the same, at their desks again."""
         player = self.player
         assert player is not None and player.class_number is not None
         rosters = self.school.rosters()
@@ -456,7 +502,9 @@ class SceneManager:
         self.character_session.attempts_started += 1
         self.attempt = Attempt(self.character_session.attempts_started)
         # P3-24: walking and running as fast as the player does on the big map.
-        self.urgency = UrgencySystem(UrgencySettings(walking_speed=LAYOUT_WALK_SPEED, running_speed=LAYOUT_RUN_SPEED))
+        self.urgency = UrgencySystem(urgency_settings(self.break_length_s))
+        self.rewards = Rewards()
+        self.sneaking = False
         gender = self.character_session.gender
         class_number = self.character_session.class_number
         player = Player(*classroom_spawn(class_number))

@@ -163,7 +163,8 @@ def test_blocked_running_does_not_apply_running_urgency_rates() -> None:
     manager.update(1, keys)
 
     assert manager.player.position.x <= x  # (B8: only the slide back, no further on)
-    assert manager.urgency.base_urgency == pytest.approx(30.15)
+    rate = manager.urgency.settings.base_rate  # (G4-4: from the break's length)
+    assert manager.urgency.base_urgency == pytest.approx(30 + rate)
     assert manager.urgency.temporary_urgency == 0
 
 
@@ -192,10 +193,10 @@ def test_actual_hallway_walking_and_running_set_matching_rates() -> None:
     assert UrgencySettings().walking_speed != WALK_SPEED  # (the defaults are not)
     walked = 1.0
     assert walking_manager.urgency.base_urgency == pytest.approx(
-        30 + settings.base_rate * settings.walking_base_multiplier
+        settings.base_rate * settings.walking_base_multiplier
     )
     assert running_manager.urgency.base_urgency == pytest.approx(
-        30 + settings.base_rate * settings.running_base_multiplier
+        settings.base_rate * settings.running_base_multiplier
     )
     assert walking_manager.urgency.temporary_urgency == pytest.approx(
         settings.walking_rate * walked
@@ -220,13 +221,13 @@ def test_pause_freezes_player_and_urgency_and_blocks_interaction() -> None:
 
     assert manager.state is GameState.PAUSED
     assert manager.player.position == position
-    assert urgency.base_urgency == 30
+    assert urgency.base_urgency == 0  # (G4-4: from nothing)
     assert isinstance(manager.current_scene, FloorScene)
 
     manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_ESCAPE}))
     manager.update(0.1, _empty_keys())
     assert manager.state is GameState.PLAYING
-    assert urgency.base_urgency == pytest.approx(30.015)
+    assert urgency.base_urgency == pytest.approx(0.1 * urgency.settings.base_rate)
 
 
 def test_start_scene_keyboard_selection_waits_for_enter() -> None:

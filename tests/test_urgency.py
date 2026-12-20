@@ -16,9 +16,10 @@ def update(
 def test_initial_urgency_values() -> None:
     system = UrgencySystem()
 
-    assert system.base_urgency == 30
+    # G4-4 (the user): from nothing (it was 30)
+    assert system.base_urgency == 0
     assert system.temporary_urgency == 0
-    assert system.total_urgency == 30
+    assert system.total_urgency == 0
     assert system.failed is False
 
 
@@ -27,7 +28,7 @@ def test_base_urgency_increases_while_idle() -> None:
 
     update(system, 2)
 
-    assert system.base_urgency == pytest.approx(30.3)
+    assert system.base_urgency == pytest.approx(0.3)
 
 
 def test_base_urgency_rate_increases_continuously_with_actual_speed() -> None:
@@ -39,9 +40,9 @@ def test_base_urgency_rate_increases_continuously_with_actual_speed() -> None:
     update(walking, 1, Activity.WALKING, 220)
     update(running, 1, Activity.RUNNING, 360)
 
-    assert idle.base_urgency == pytest.approx(30.15)
-    assert walking.base_urgency == pytest.approx(30.165)
-    assert running.base_urgency == pytest.approx(30.18)
+    assert idle.base_urgency == pytest.approx(0.15)
+    assert walking.base_urgency == pytest.approx(0.165)
+    assert running.base_urgency == pytest.approx(0.18)
     assert idle.base_urgency < walking.base_urgency < running.base_urgency
 
 
@@ -52,7 +53,7 @@ def test_running_then_stopping_restores_idle_base_rate() -> None:
     after_running = system.base_urgency
     update(system, 1, Activity.IDLE, 0)
 
-    assert after_running == pytest.approx(30.18)
+    assert after_running == pytest.approx(0.18)
     assert system.base_urgency - after_running == pytest.approx(0.15)
 
 
@@ -183,7 +184,7 @@ def test_stairs_activity_uses_reserved_multipliers() -> None:
     update(system, 1, Activity.STAIRS, 220)
 
     assert system.base_urgency == pytest.approx(
-        30 + settings.base_rate * settings.stairs_base_multiplier
+        settings.base_rate * settings.stairs_base_multiplier
     )
     assert system.temporary_urgency == pytest.approx(
         settings.walking_rate * settings.stairs_temporary_multiplier

@@ -14,7 +14,9 @@ class Activity(Enum):
 
 @dataclass(frozen=True)
 class UrgencySettings:
-    initial_base_urgency: float = 30.0
+    # G4-4 (the user): from nothing; the game sets base_rate from how long a
+    # break is (scenes.urgency_settings)
+    initial_base_urgency: float = 0.0
     base_rate: float = 0.15
     walking_rate: float = 0.25
     running_rate: float = 0.9
@@ -33,6 +35,8 @@ class UrgencySettings:
     # into a wall; less than into someone.
     wall_walking_penalty: float = 1.5
     wall_running_penalty: float = 4.0
+    # G4-4 (the user): lasting urgency a class adds
+    class_lasting: float = 10.0
 
 
 class UrgencySystem:
@@ -85,6 +89,18 @@ class UrgencySystem:
             self.settings.temporary_urgency_limit,
             self.temporary_urgency + amount,
         )
+
+    def add_lasting(self, amount: float) -> None:
+        """G4-4: lasting urgency added (a class), to 100 at most."""
+        if self.failed or not math.isfinite(amount) or amount <= 0:
+            return
+        self.base_urgency = min(100.0, self.base_urgency + amount)
+
+    def relieve(self, amount: float) -> None:
+        """G4-4: lasting urgency taken away (a reward), to 0 at least."""
+        if self.failed or not math.isfinite(amount) or amount <= 0:
+            return
+        self.base_urgency = max(0.0, self.base_urgency - amount)
 
     def check_failure(self) -> bool:
         if self.total_urgency >= 100.0:

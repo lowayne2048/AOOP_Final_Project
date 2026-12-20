@@ -341,7 +341,8 @@ def test_the_true_urgency_stands_top_right_with_the_overlay() -> None:
     urgency = frontend.manager.urgency
     urgency.base_urgency, urgency.temporary_urgency = 50.04, 12.3
     _show(frontend, tools, *parts)
-    assert _texts(view.true_bar) == ["實際 62.3%（永久 50.0＋暫時 12.3）"]
+    # G4-4: and the break's clock (the HUD has none)
+    assert sorted(_texts(view.true_bar)) == sorted(["實際 62.3%（永久 50.0＋暫時 12.3）", "第 1 節下課\u30003:00"])
     cards = {}
     for card in view.true_bar.findAllMatches("**/card"):
         low, high = card.getTightBounds(view.root)
@@ -352,7 +353,7 @@ def test_the_true_urgency_stands_top_right_with_the_overlay() -> None:
     assert x + width <= 1280 and TRUE_BAR[1] > 90  # top right, under the clock
     urgency.temporary_urgency = 0.0  # a while's gone: it is less
     _show(frontend, tools, *parts)
-    assert _texts(view.true_bar) == ["實際 50.0%（永久 50.0＋暫時 0.0）"]
+    assert "實際 50.0%（永久 50.0＋暫時 0.0）" in _texts(view.true_bar)
     tools.press("1", frontend.manager)
     _show(frontend, tools, *parts)
     assert view.root.isHidden()

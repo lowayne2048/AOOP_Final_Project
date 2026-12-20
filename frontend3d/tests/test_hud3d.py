@@ -183,7 +183,8 @@ def test_what_is_said_stands_in_the_font_and_goes_away() -> None:
 
     # M5-3b: and the break's clock (G4-2: no per cent: the gut is not the
     # true urgency).
-    shown = sorted(["2 樓", "第 1 節下課\u30003:00"])
+    # (G4-4: no longer how long it has left)
+    shown = sorted(["2 樓", "第 1 節下課"])
     assert texts() == shown
     scene._show_message("撞屁啊！")
     assert "撞屁啊！" in texts()

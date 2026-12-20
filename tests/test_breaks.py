@@ -135,7 +135,8 @@ def test_the_clock_and_the_dark_screen() -> None:
     assert break_clock(2, 59.2) == "第 2 節下課　1:00"
     assert break_clock(3, 0.0) == "第 3 節下課　0:00"
     manager = _game()
-    assert shade_of(manager) == 0 and hud_of(manager).clock == "第 1 節下課　0:02"
+    # G4-4 (the user): the HUD says which break, not how long it has left
+    assert shade_of(manager) == 0 and hud_of(manager).clock == "第 1 節下課"
     _run(manager, 2.0 + FRAME_S)
     assert manager.state is GameState.IN_CLASS and hud_of(manager).in_class
     _run(manager, FADE_S / 2)

@@ -80,7 +80,7 @@ class Hud:
     alarm: bool
     floor: str
     lines: tuple[tuple[str, str], ...]  # (what it is, text), the lowest last
-    clock: str = ""  # M5-3b: which break, how long it has left
+    clock: str = ""  # M5-3b: which break (G4-4: not how long it has left)
     shade: int = 0  # M5-3b: how dark the screen is, of SHADE_STEPS
     in_class: bool = False
 
@@ -96,8 +96,15 @@ def floor_name(floor: int) -> str:
     return "頂樓" if floor == ROOF else f"{floor} 樓"
 
 
+def break_name(number: int) -> str:
+    """G4-4 (the user): which break, not how long it has left: class is
+    near only as the crowds go back to their classrooms."""
+    return f"第 {number} 節下課"
+
+
 def break_clock(number: int, left_s: float) -> str:
-    """M5-3b: ``第 2 節下課　2:35`` (seconds rounded up)."""
+    """M5-3b: ``第 2 節下課　2:35`` (seconds rounded up); G4-4: in the
+    developer tools only (debug3d)."""
     from math import ceil
 
     seconds = ceil(max(0.0, left_s) - 1e-9)
@@ -146,7 +153,7 @@ def hud_of(manager) -> Hud | None:
     return Hud(
         fill, round(urgency.total_urgency), urgency.total_urgency >= WARNING_AT,
         floor_name(manager.floor), tuple(lines),
-        break_clock(manager.break_number, manager.break_left_s), shade_of(manager),
+        break_name(manager.break_number), shade_of(manager),
         manager.state is GameState.IN_CLASS,
     )
 

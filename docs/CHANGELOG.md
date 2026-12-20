@@ -1620,6 +1620,26 @@ Commit：419657f
 - 每幀成本：靜止約 0.18 ms、蠕動中約 0.28 ms、便意每幀改變時約 0.56 ms；建立約 20 ms（一次）。`replay` 兩條 digest 不變（`3fdc42ff`、`53fb4196`，含 `--panda --offscreen`）。
 - 測試：`test_colon3d` 新增 `test_out_of_the_anus_it_can_go_back_in`、`test_the_slime_is_as_wide_as_the_gut_round_it`（取代 `test_the_slime_stays_inside_the_gut`）、`test_one_pouch_after_another_swells_and_shrinks_and_the_gut_is_still_again`（含快一倍）、`test_a_new_wave_can_start_before_the_last_is_through`、`test_the_anus_opens_as_the_slime_comes_and_shuts_as_it_goes_back`、`test_inside_a_turn_the_gut_does_not_fold_over`、`test_running_the_gut_buzzes_as_a_phone_and_it_stops_after`；修改 `test_at_100_the_slime_is_out_of_the_anus_and_no_further` → `test_at_100_the_slime_bulges_out_of_the_anus_as_a_dome_and_no_further`（不再測水滴，改測圓頂）；其他 `test_colon3d` 測試改讀 `shape()`。`test_hud3d` 新增 `test_the_gut_moves_each_moment_and_shakes_as_the_player_runs`、`test_the_view_tells_running_from_walking_and_not_up_the_stairs`；修改 `test_the_slime_goes_further_along_the_gut_as_it_gets_worse_and_the_gut_is_made_once`（史萊姆頂點數固定了，改量史萊姆頭的位置；位置用 `to_screen`；節點建一次改比對節點清單），移除 `_corners`。
 
+### G4-4 真便意：從 0 開始、上課加、獎勵、取消倒數
+
+- 使用者：真便意從 0 算起；上課 +10%；增加率選 B（站著不動到第 6 節下課結束剛好 100，略少於總時長，讓獎勵有意義）；獎勵是減少便意：在異性廁所裡、隔間外連續 3 秒沒被發現 −8（下一次要 4 秒、再下一次 5 秒…，每次都 −8；待 7 秒是 −16，6 秒只有 −8、下次要待滿 4 秒），同一個隊伍堅持 60 秒 −5；取消畫面上的下課倒數，快上課只能從 NPC 大批回教室得知。
+- `urgency.py`：`initial_base_urgency` 30→0；`class_lasting` 10；`add_lasting`、`relieve`。
+- `scenes.py`：`FULL_AT_BREAK` 6、`urgency_settings(break_length_s)`（`base_rate` =（100 − 10×5）÷（6 × 下課秒數），180 秒時約 0.0463，舊版 0.15）；`_to_class` 加上課的便意，滿了在鐘響時失敗；`sneaking`（`_caught` 算）、`_line_stall()`、`rewards`。
+- `rewards.py`（新）：`Moment`、`Reward`、`Sneaking`、`Patience`、`Rewards`。獎勵不顯示。
+- `hud3d`：`break_name`「第 N 節下課」；`break_clock` 只給 `debug3d`，`true_urgency` 多回傳下課時鐘，畫在真便意條下方。
+- 失敗時間（用公式算；暫時便意的規則不變）：
+
+  | 情況 | 舊（開局 30、每秒 0.15、上課不加） | 新 |
+  |---|---|---|
+  | 站著不動 | 第 3 節下課 106.7 秒 | 第 6 節下課結束（下一次上課鐘） |
+  | 一直走路 | 第 1 節下課 168.7 秒 | 第 3 節下課 32.7 秒 |
+  | 一直跑 | 第 1 節下課 64.8 秒 | 第 3 節下課開頭 |
+
+- 排隊量測（2F 男廁、第 1 節下課、沒有隔間事件、種子 1～8；玩家加入最短的隊伍、跟著往前，到輪到自己）：第 30 秒到的等 0、31.7、30.1、22.7、8.6、22.2、78.6、148.3 秒（2/8 超過 60 秒）；第 60 秒到的 6/8 到鐘響都沒輪到（等滿 120 秒），另外兩個 59.8、72.1 秒。晚一點到的人多半拿得到排隊獎勵。
+- `replay` 兩條 digest 不變（`3fdc42ff`、`53fb4196`：不記便意，路線中沒有失敗）。
+- 測試：新增 `tests/test_rewards.py`（7 個）。修改 `test_urgency` 5 個（開局 30→0）、`test_scenes` 3 個（`test_blocked_running_does_not_apply_running_urgency_rates` 改用遊戲的 `base_rate`、`test_actual_hallway_walking_and_running_set_matching_rates` 與 `test_pause_freezes_player_and_urgency_and_blocks_interaction` 開局 0）、`test_breaks::test_the_clock_and_the_dark_screen`（畫面只有「第 1 節下課」）、`test_hud3d::test_what_is_said_stands_in_the_font_and_goes_away`（同）、`test_debug3d::test_the_true_urgency_stands_top_right_with_the_overlay`（多了下課時鐘）。
+- 規則（使用者）：舊版的對照數據一律從記錄中拿，只有使用者說「跑新舊對照」才重跑舊版（CLAUDE.md、`docs/AI_PROJECT_RULES.md`）。
+
 ### G5-1 基礎音效
 
 - `frontend3d/sound3d.py`：每幀比較前後兩個 `Snapshot`，得到要播的 `cues`。進上課、回到下課響鐘（合成的西敏寺鐘聲前兩句）；失敗那 2.5 秒的雞叫；成功時沖水加 approved；結算的不及格男女各一；隔間門開關的吱聲（三種隨機、音高略變）；門栓；NPC 用完隔間沖水（三段隨機）；選單換選項的輕點聲；確定與敲門由 `Game3D` 的按鍵、點擊直接播。

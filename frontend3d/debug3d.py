@@ -135,15 +135,18 @@ def remembered(lines: dict[int, int]) -> str:
     return "（記得 " + "、".join(f"{floor}F {line} 人" for floor, line in sorted(lines.items())) + "）"
 
 
-def true_urgency(manager) -> tuple[float, float] | None:
+def true_urgency(manager) -> tuple[float, float, str] | None:
     """G4-2: the urgency as it is (%: lasting, a while's; to 0.1), not
-    the HUD's gut; None: no one is being played."""
+    the HUD's gut; G4-4: and the break's clock (the HUD has none); None:
+    no one is being played."""
+    from frontend3d.hud3d import break_clock
     from scenes import StartScene
 
     urgency = manager.urgency
     if urgency is None or isinstance(manager.current_scene, StartScene):
         return None
-    return round(urgency.base_urgency, 1), round(urgency.temporary_urgency, 1)
+    clock = break_clock(manager.break_number, manager.break_left_s)
+    return round(urgency.base_urgency, 1), round(urgency.temporary_urgency, 1), clock
 
 
 def people_of(manager) -> list[Person]:
@@ -300,9 +303,9 @@ class DebugView(Layer):
         if self.map_view.on:
             self._draw_map(manager, people)
 
-    def _draw_true_urgency(self, true: tuple[float, float] | None) -> None:
-        """G4-2: the bar of ``true`` (lasting, a while's: %), drawn again
-        only when it changes."""
+    def _draw_true_urgency(self, true: tuple[float, float, str] | None) -> None:
+        """G4-2: the bar of ``true`` (lasting, a while's: %; the break's
+        clock), drawn again only when it changes."""
         if true == self._true:
             return
         self._true = true
@@ -311,7 +314,7 @@ class DebugView(Layer):
             return
         from frontend3d.hud3d import PALE, WARNING_AT
 
-        lasting, a_while = true
+        lasting, a_while, clock = true
         x, y, width, height = TRUE_BAR
         self.card((x - 2, y - 2, width + 4, height + 4), PALE, self.true_bar)
         self.card((x, y, width, height), (45, 50, 58), self.true_bar)
@@ -325,6 +328,7 @@ class DebugView(Layer):
             f"實際 {lasting + a_while:.1f}%（永久 {lasting:.1f}＋暫時 {a_while:.1f}）",
             x + width, y + height + 22, TRUE_TEXT_PX, WHITE, "right", DARK, into=self.true_bar,
         )
+        self.text(clock, x + width, y + height + 50, TRUE_TEXT_PX, WHITE, "right", DARK, into=self.true_bar)
 
     def _draw_panel(self, lines: list[str]) -> None:
         self.panel.getChildren().detach()
