@@ -80,6 +80,16 @@ def test_a_whiles_urgency_looks_the_same_as_the_lasting_kind() -> None:
     assert hud_of(manager) == a_while
 
 
+def _corners(node) -> int:
+    """How many corners the shapes under ``node`` have (the longer the
+    slime, the more)."""
+    return sum(
+        found.node().getGeom(i).getVertexData().getNumRows()
+        for found in node.findAllMatches("**/+GeomNode")
+        for i in range(found.node().getNumGeoms())
+    )
+
+
 def test_the_slime_goes_further_along_the_gut_as_it_gets_worse_and_the_gut_is_made_once() -> None:
     from frontend3d.colon3d import SIZE
     from frontend3d.hud3d import GUT_AT, GUT_SCALE
@@ -95,17 +105,24 @@ def test_the_slime_goes_further_along_the_gut_as_it_gets_worse_and_the_gut_is_ma
         assert not slime.isEmpty() and view.root.getChild(0) == gut and not gut.isHidden()
         low, high = slime.getTightBounds(view.root)
         # (screen px; y is down the screen, -z)
-        reach.append((high.x - low.x) * (high.z - low.z))
+        reach.append(_corners(slime))
         assert GUT_AT[0] - 1 <= low.x and high.x <= GUT_AT[0] + GUT_SCALE * SIZE[0] and -high.z >= GUT_AT[1] - 1
         assert -low.z <= GUT_AT[1] + GUT_SCALE * SIZE[1]
     assert reach == sorted(reach) and len(set(reach)) == 4
+    # G4-2 (the user): as a while's urgency goes, it goes back
+    manager.urgency.base_urgency, manager.urgency.temporary_urgency = 50.0, 0.0
+    view.show(hud_of(manager), SIZE)
+    assert _corners(view.root.find("slime")) < reach[-1]
     # G4-1.1 (the user): 1.2 times as large as it was drawn at first
     low, high = gut.getTightBounds(view.root)
     drawn_low, drawn_high = gut.getChild(0).getTightBounds(gut)
     assert high.x - low.x == pytest.approx(1.2 * (drawn_high.x - drawn_low.x), rel=1e-3) and low.x >= 36
+    # G4-2 (the user): at 0% it is already up to the top right corner
     manager.urgency.base_urgency = 0.0
     view.show(hud_of(manager), SIZE)
-    assert view.root.find("slime").isEmpty()
+    slime = view.root.find("slime")
+    low, high = slime.getTightBounds(view.root)
+    assert high.x > GUT_AT[0] + GUT_SCALE * 95 and 0 < _corners(slime) < reach[0]
 
 
 def test_what_is_said_stands_in_the_font_and_goes_away() -> None:
@@ -117,8 +134,9 @@ def test_what_is_said_stands_in_the_font_and_goes_away() -> None:
         view.show(hud_of(manager), SIZE)
         return sorted(node.node().getText() for node in view.root.findAllMatches("**/+TextNode"))
 
-    # M5-3b: and the break's clock.
-    shown = sorted(["2 樓", "便意 30%", "第 1 節下課\u30003:00"])
+    # M5-3b: and the break's clock (G4-2: no per cent: the gut is not the
+    # true urgency).
+    shown = sorted(["2 樓", "第 1 節下課\u30003:00"])
     assert texts() == shown
     scene._show_message("撞屁啊！")
     assert "撞屁啊！" in texts()

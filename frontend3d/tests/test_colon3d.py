@@ -20,13 +20,25 @@ def _fresh_gut():
 def test_at_100_the_slime_is_out_of_the_anus_and_no_further() -> None:
     """G4-1.1 (the user): at 100% past the anus."""
     gut_points, points = len(gut()[0]), len(colon3d.slime_line()[0])
-    assert colon3d.slime_reach(0.0) == 0
     assert colon3d.slime_reach(1.0) == points == colon3d.slime_reach(1.4)
     out = colon3d.slime_line()[0][-1]
     assert out[1] - gut()[0][-1][1] >= 8  # out, down (px)
     assert colon3d.slime_reach(0.9) < gut_points  # (not out before then)
     assert colon3d.slime_reach(0.25) < colon3d.slime_reach(0.5) < colon3d.slime_reach(0.75) < gut_points
-    assert abs(colon3d.slime_reach(0.5) - points / 2) <= 1
+    start = colon3d.slime_reach(0.0)
+    assert abs(colon3d.slime_reach(0.5) - (start + points) / 2) <= 1
+
+
+def test_at_0_the_slime_is_already_up_to_the_top_right_bend() -> None:
+    """G4-2 (the user): from where the transverse colon turns into the
+    descending colon (the top right corner), to keep the player on edge."""
+    line = colon3d.slime_line()[0]
+    filled = line[: colon3d.slime_reach(0.0)]
+    head = filled[-1]
+    assert head[0] > 95 and head[1] < 30  # the top right corner
+    assert len(filled) > 0.45 * len(line)  # (about half the gut already)
+    assert not any(x > 95 and y > 40 for x, y in filled)  # not down the descending colon
+    assert colon3d.slime_reach(0.05) > colon3d.slime_reach(0.0)
 
 
 def test_the_rectum_ends_in_a_thin_anal_canal() -> None:

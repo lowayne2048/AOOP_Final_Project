@@ -1,7 +1,11 @@
 """G4-1: how urgent it is, drawn as a large intestine (the user's pictures:
 the shape of a cartoon colon, a little lopsided, in a deeper rose pink)
 that water-blue slime fills, from the caecum on along the gut, and at 100%
-it is out of the anus (G4-1.1).
+it is out of the anus (G4-1.1). G4-2 (the user, to keep the player on
+edge): it is not the true urgency: at 0% the slime is already up to the
+bend from the transverse to the descending colon (``FLEXURE``), and goes
+on from there; as the urgency falls (a while's going) it goes back again.
+The true urgency is in the developer tools (debug3d).
 
 The gut is a line through the screen (``PATH``, px in a box ``SIZE``
 across, the caecum at the bottom left) with a half-width along it
@@ -31,6 +35,7 @@ CANAL_PX, NECK_PX, CANAL_HALF = 14.0, 5.0, 3.2  # the anal canal: long, narrowin
 # G4-1.1 (the user): at 100% the slime is past the anus, OVERFLOW_PX
 # out, a drop at its end.
 OVERFLOW_PX, DROP_PX = 10.0, 3.4
+FLEXURE = (103, 24)  # G4-2: on PATH, where the slime is at 0%
 # The half-width (px) as far along the path to the canal (0 to 1): the
 # caecum stout, the descending colon and the sigmoid slimmer, the rectum
 # fuller again.
@@ -155,11 +160,17 @@ def slime_line() -> tuple[tuple[tuple[float, float], ...], tuple[float, ...]]:
     return line + tuple(out), plain + (CANAL_HALF,) * len(out)
 
 
+def flexure() -> int:
+    """G4-2: which of the gut's points is at FLEXURE."""
+    line = gut()[0]
+    return min(range(len(line)), key=lambda i: hypot(line[i][0] - FLEXURE[0], line[i][1] - FLEXURE[1]))
+
+
 def slime_reach(fill: float) -> int:
     """How many of slime_line's points the slime is over at ``fill``
-    (0-1): at 1 out of the anus."""
-    line = slime_line()[0]
-    return round(max(0.0, min(1.0, fill)) * (len(line) - 1)) + 1 if fill > 0 else 0
+    (0-1): at 0 up to the flexure, at 1 out of the anus."""
+    start, last = flexure(), len(slime_line()[0]) - 1
+    return start + round(max(0.0, min(1.0, fill)) * (last - start)) + 1
 
 
 def draw(layer, x: float, y: float, into=None) -> object:
@@ -199,11 +210,8 @@ def slime_widths(reach: int) -> list[float]:
 
 
 def draw_slime(layer, x: float, y: float, fill: float, into=None):
-    """The slime ``fill`` (0-1) of the way along the gut drawn at (x, y);
-    None: none yet."""
+    """The slime at ``fill`` (0-1, slime_reach) in the gut drawn at (x, y)."""
     reach = slime_reach(fill)
-    if reach < 2:
-        return None
     node = (into or layer.root).attachNewNode("slime")
     line = slime_line()[0]
     at = [(x + px, y + py) for px, py in line[:reach]]

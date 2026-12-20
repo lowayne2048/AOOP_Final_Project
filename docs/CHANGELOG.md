@@ -1601,6 +1601,14 @@ Commit：419657f
 - `hud3d`：`Hud.base`、`temporary`（長條的 px）改成 `fill`（總便意的比例，`FILL_STEPS` 240 格）；左上角原本 300×24 的長條換成大腸（畫在 120×148 px 的框裡，`GUT_SCALE` 放大 1.2 倍，左上角 `GUT_AT` (40, 10)），「便意 N%」在右邊、「快忍不住了！」在它下方（大腸下方可能有滲出的史萊姆）；藍、橘、紅三色移除。腸子建一次（約 21 ms），史萊姆與文字改變時重建（約 3 ms）。
 - 測試：新增 `frontend3d/tests/test_colon3d.py`（5 個：100% 滲出肛門且不再更遠、肛管細、史萊姆在腸壁內、分節凸起而直腸沒有、左右不對稱）、`test_hud3d` 2 個（暫時與永久便意看起來一樣、史萊姆隨便意變長且腸子只建一次、放大 1.2 倍）；修改 `test_hud3d::test_the_bar_is_as_long_as_the_urgency_and_red_from_80` → `test_the_gut_fills_as_far_as_the_urgency_and_warns_from_80`（px 改成比例）、`test_what_is_said_stands_in_the_font_and_goes_away`（沒有 HUD 時只剩隱藏的腸子）。`replay --panda --offscreen` 的 digest 不變。
 
+### G4-2 大腸是假的進度條；真的放在除錯工具
+
+- 使用者：為了讓玩家保持緊張感，大腸是假的進度條，真的放在 `--debug` 的右上角；大腸的便意從橫結腸與降結腸的交界開始；史萊姆會退回去，代表肚子暫時沒這麼痛；拿掉便意數字，「快忍不住了！」照舊。
+- `colon3d`：`FLEXURE` (103, 24)、`flexure()`；`slime_reach` 在 0% 時已到轉角（約全長 53%），0～100% 從轉角等速走到滲出肛門；便意下降時跟著退回。`draw_slime` 一律畫（不再有「還沒有」）。
+- `hud3d`：拿掉「便意 N%」；「快忍不住了！」移到大腸右邊（`WARNING_PLACE`）；`Hud.fill`、`percent` 仍是實際便意（換算只在 `colon3d` 畫的時候）。
+- `debug3d`：`true_urgency`、`DebugView._draw_true_urgency`：右上角樓層與時間下方的 `TRUE_BAR`（300×20，藍色永久、橘色暫時，實際 80% 以上永久部分變紅），下方「實際 62.3%（永久 50.0＋暫時 12.3）」；跟其他除錯畫面一起按 1 開關，數值改變（到 0.1）才重畫。
+- 測試：新增 `test_colon3d::test_at_0_the_slime_is_already_up_to_the_top_right_bend`、`test_debug3d::test_the_true_urgency_stands_top_right_with_the_overlay`；修改 `test_colon3d::test_at_100_the_slime_is_out_of_the_anus_and_no_further`（0% 不再是 0、50% 在轉角與終點中間）、`test_hud3d::test_the_slime_goes_further_along_the_gut_as_it_gets_worse_and_the_gut_is_made_once`（長度改用頂點數；便意下降會退回；0% 時已到右上角，原本是沒有史萊姆）、`test_hud3d::test_what_is_said_stands_in_the_font_and_goes_away`（畫面文字拿掉「便意 30%」）。
+
 ### G5-1 基礎音效
 
 - `frontend3d/sound3d.py`：每幀比較前後兩個 `Snapshot`，得到要播的 `cues`。進上課、回到下課響鐘（合成的西敏寺鐘聲前兩句）；失敗那 2.5 秒的雞叫；成功時沖水加 approved；結算的不及格男女各一；隔間門開關的吱聲（三種隨機、音高略變）；門栓；NPC 用完隔間沖水（三段隨機）；選單換選項的輕點聲；確定與敲門由 `Game3D` 的按鍵、點擊直接播。

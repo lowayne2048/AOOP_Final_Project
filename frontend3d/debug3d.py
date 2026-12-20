@@ -51,6 +51,12 @@ ROUTE, FOUND_WAY, DETOUR, BLOCKED = (50, 100, 225), (160, 40, 200), (230, 120, 1
 BODY = {"male": (30, 60, 130), "female": (170, 40, 100)}
 
 TEXT_PX, LINE_PX, PANEL_X, PANEL_BOTTOM = 16, 23, 12, 708
+# G4-2: the true urgency (the gut of the HUD is not): a bar top right,
+# under the floor and the clock, the lasting part and a while's, red from
+# hud3d.WARNING_AT; the numbers under it.
+TRUE_BAR = (940, 104, 300, 20)
+TRUE_TEXT_PX = 18
+LASTING, A_WHILE, ALARM = (55, 125, 205), (235, 135, 45), (205, 50, 50)
 NAME_PX, NUMBER_PX = 15, 13  # over a head; on the map (its own px)
 OVER_HEAD_M = 0.12
 
@@ -127,6 +133,17 @@ def remembered(lines: dict[int, int]) -> str:
     if not lines:
         return ""
     return "（記得 " + "、".join(f"{floor}F {line} 人" for floor, line in sorted(lines.items())) + "）"
+
+
+def true_urgency(manager) -> tuple[float, float] | None:
+    """G4-2: the urgency as it is (%: lasting, a while's; to 0.1), not
+    the HUD's gut; None: no one is being played."""
+    from scenes import StartScene
+
+    urgency = manager.urgency
+    if urgency is None or isinstance(manager.current_scene, StartScene):
+        return None
+    return round(urgency.base_urgency, 1), round(urgency.temporary_urgency, 1)
 
 
 def people_of(manager) -> list[Person]:
@@ -260,6 +277,8 @@ class DebugView(Layer):
         self.drawn = None  # the map's lines, made anew each frame
         self.numbers = Texts(self.on_map.attachNewNode("numbers", 1), self.font, NUMBER_PX, (150, 20, 20))
         self._lines: list[str] = []
+        self.true_bar = self.root.attachNewNode("true urgency")
+        self._true: tuple | None = None
 
     def show(self, on: bool, manager, view, lens, lines: list[str], size: tuple[int, int]) -> None:
         """``view``: the View3D (whose people these are), ``lens``: its
@@ -275,10 +294,37 @@ class DebugView(Layer):
         if lines != self._lines:
             self._lines = lines
             self._draw_panel(lines)
+        self._draw_true_urgency(true_urgency(manager))
         people = people_of(manager)
         self.names.show(self.name_places(people, view, lens, size))
         if self.map_view.on:
             self._draw_map(manager, people)
+
+    def _draw_true_urgency(self, true: tuple[float, float] | None) -> None:
+        """G4-2: the bar of ``true`` (lasting, a while's: %), drawn again
+        only when it changes."""
+        if true == self._true:
+            return
+        self._true = true
+        self.true_bar.getChildren().detach()
+        if true is None:
+            return
+        from frontend3d.hud3d import PALE, WARNING_AT
+
+        lasting, a_while = true
+        x, y, width, height = TRUE_BAR
+        self.card((x - 2, y - 2, width + 4, height + 4), PALE, self.true_bar)
+        self.card((x, y, width, height), (45, 50, 58), self.true_bar)
+        lasting_px = round(width * min(lasting, 100.0) / 100)
+        while_px = round(width * min(a_while, max(0.0, 100.0 - lasting)) / 100)
+        if lasting_px:
+            self.card((x, y, lasting_px, height), ALARM if lasting + a_while >= WARNING_AT else LASTING, self.true_bar)
+        if while_px:
+            self.card((x + lasting_px, y, while_px, height), A_WHILE, self.true_bar)
+        self.text(
+            f"實際 {lasting + a_while:.1f}%（永久 {lasting:.1f}＋暫時 {a_while:.1f}）",
+            x + width, y + height + 22, TRUE_TEXT_PX, WHITE, "right", DARK, into=self.true_bar,
+        )
 
     def _draw_panel(self, lines: list[str]) -> None:
         self.panel.getChildren().detach()

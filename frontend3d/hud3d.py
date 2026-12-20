@@ -43,10 +43,10 @@ WARNING_AT = 80  # % (hud.UrgencyHUD)
 DARK = (20, 24, 30, 190)
 WHITE, PALE = (255, 255, 255), (220, 226, 234)
 # G4-1: the urgency is a gut slime fills (colon3d), its box's top left
-# here; the per cent beside it, the warning under that.
+# here; the warning beside it (G4-2: no per cent: the gut is not the true
+# urgency, which the developer tools show).
 GUT_AT, GUT_SCALE = (40, 10), 1.2  # G4-1.1: as large as drawn this many times
-PERCENT_AT = (GUT_AT[0] + round(130 * GUT_SCALE), GUT_AT[1] + round(60 * GUT_SCALE))
-WARNING_AT_Y = PERCENT_AT[1] + 44  # (under the per cent: the slime may be out under the gut)
+WARNING_PLACE = (GUT_AT[0] + round(130 * GUT_SCALE), GUT_AT[1] + round(60 * GUT_SCALE))
 
 # The small map: as large as the Pygame view's and as much of the place.
 MAP = (SCREEN_SIZE[0] - 248, SCREEN_SIZE[1] - 188, 240, 180)
@@ -74,8 +74,8 @@ IN_CLASS_TEXT = "上課中……"
 
 @dataclass(frozen=True)
 class Hud:
-    fill: float  # G4-1: how far along the gut the slime is (0-1, in colon3d.FILL_STEPS)
-    percent: int
+    fill: float  # G4-1: the true urgency (0-1, in colon3d.FILL_STEPS; colon3d puts it along the gut)
+    percent: int  # (G4-2: not shown: the developer tools show it, from the game)
     alarm: bool
     floor: str
     lines: tuple[tuple[str, str], ...]  # (what it is, text), the lowest last
@@ -187,11 +187,9 @@ class HudView(Layer):
             return
         self.fit(size)
         self.gut.show()
-        if hud.fill > 0:
-            draw_slime(self, 0, 0, hud.fill, self._gut_box("slime"))
-        self.text(f"便意 {hud.percent}%", *PERCENT_AT, 22, WHITE, "left", DARK)
+        draw_slime(self, 0, 0, hud.fill, self._gut_box("slime"))
         if hud.alarm:
-            self.text("快忍不住了！", PERCENT_AT[0], WARNING_AT_Y, 26, (255, 120, 110), "left", DARK)
+            self.text("快忍不住了！", *WARNING_PLACE, 26, (255, 120, 110), "left", DARK)
         top = 36  # (the floor and the clock, at the right)
         self.text(hud.floor, SCREEN_SIZE[0] - 40, top, 24, WHITE, "right", DARK)
         if hud.clock:

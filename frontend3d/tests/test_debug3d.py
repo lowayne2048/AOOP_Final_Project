@@ -332,6 +332,32 @@ def test_the_overlay_shows_everyone_on_a_larger_map_and_takes_them_away_again() 
     assert map_view.arrow.getX() == pytest.approx(MAP[0] + MAP[2] / 2)  # the player in the middle
 
 
+def test_the_true_urgency_stands_top_right_with_the_overlay() -> None:
+    """G4-2 (the user): the HUD's gut is not the true urgency; this is."""
+    from frontend3d.debug3d import A_WHILE, LASTING, TRUE_BAR
+
+    frontend, tools = _frontend(), DebugTools3D()
+    parts = view, map_view, _ = _view()
+    urgency = frontend.manager.urgency
+    urgency.base_urgency, urgency.temporary_urgency = 50.04, 12.3
+    _show(frontend, tools, *parts)
+    assert _texts(view.true_bar) == ["實際 62.3%（永久 50.0＋暫時 12.3）"]
+    cards = {}
+    for card in view.true_bar.findAllMatches("**/card"):
+        low, high = card.getTightBounds(view.root)
+        color = tuple(round(255 * card.getColor()[i]) for i in range(3))
+        cards[color] = round(high.x - low.x)
+    x, _, width, _ = TRUE_BAR
+    assert cards[LASTING] == round(0.5004 * width) and cards[A_WHILE] == round(0.123 * width)
+    assert x + width <= 1280 and TRUE_BAR[1] > 90  # top right, under the clock
+    urgency.temporary_urgency = 0.0  # a while's gone: it is less
+    _show(frontend, tools, *parts)
+    assert _texts(view.true_bar) == ["實際 50.0%（永久 50.0＋暫時 0.0）"]
+    tools.press("1", frontend.manager)
+    _show(frontend, tools, *parts)
+    assert view.root.isHidden()
+
+
 def test_the_overlay_changes_nothing_in_the_game_and_works_on_the_big_map() -> None:
     frontend, tools = _crowded()
     parts = _view()
