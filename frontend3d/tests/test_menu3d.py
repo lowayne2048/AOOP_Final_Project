@@ -282,3 +282,32 @@ def test_failing_the_view_trembles_looks_down_and_goes_dark() -> None:
     assert heights[-1] < heights[0]
     assert darkness(0.0) == (0.0, 0.0) and darkness(1.0) == (pytest.approx(0.9), 1.0)
     assert darkness(0.5)[0] > 0.3 and darkness(0.5)[1] == 0.0  # the edges first
+
+
+def test_caught_the_cry_is_heard_then_the_head_shakes_and_the_report_says_why() -> None:
+    """B5 (the user): caught in the other gender's restroom, the view stays
+    for the cry, then swings left and right (nothing else), then the
+    results say so."""
+    from scenes import CAUGHT_S, CAUGHT_SAY_S
+
+    game = _game()
+    frontend, manager = game.frontend, game.frontend.manager
+    frontend.step(1 / 60)
+    manager.finish_attempt(FailureReason.CAUGHT)
+    headings, pitches, shares = [], [], []
+    for _ in range(int(CAUGHT_S * 60) - 2):
+        frontend.step(1 / 60)
+        headings.append(frontend.view.camera.getH())
+        pitches.append(frontend.view.camera.getP())
+        shares.append(game.menu().extra[0])
+    saying = int(CAUGHT_SAY_S * 60) - 2
+    base = headings[0]
+    assert all(h == pytest.approx(base) for h in headings[:saying]) and not any(shares[:saying])
+    swings = [h - base for h in headings[saying:]]
+    assert max(swings) > 20 and min(swings) < -20  # both ways
+    assert max(pitches) - min(pitches) < 1e-6  # not looking down
+    assert shares[-1] > 0.9
+    manager.update(1.0, {})
+    assert manager.state is GameState.GAME_OVER
+    texts = [text for text, *_ in game.menu().texts]
+    assert "被當成變態了！" in texts

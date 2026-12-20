@@ -39,7 +39,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 - 環境：只有一個 `.venv`（`.venv/bin/pip install -r requirements.txt`，含 Panda3D）。上面的測試指令也包含 3D 版（`frontend3d/tests`）
 - Windows 測試副本：`tools/sync_windows.sh` 把 WSL 的版本單向覆蓋到 `C:\AOOP3D\code`；程式只在 WSL 改，不在副本改。執行（PowerShell）：`cd C:\AOOP3D\code; ..\.venv\Scripts\python.exe main.py --map`
 - 執行：`.venv/bin/python main.py`（開始畫面選男女，進大地圖；RF-2a 起只有 Panda3D 版，俯視版在 tag `before-rf2`）；`--mute` 不出聲；開發工具 `--debug`、`--seed N`、`--speed 1|2|4|8`、`--map [male|female]`（跳過開始畫面）、`--no-mouse-look`、`--mouse-speed X`。`--debug` 或 `--speed` 才有除錯工具（1 除錯顯示、2 暫停、3 逐幀、4／5 速度、6 凍結便意、7 陰影、8 逐像素光照、9 截圖）
-- 3D 逐幀比對：`frontend3d/replay`，兩條路線 `restroom`（2F 男廁）、`stairs`；改動不該影響遊戲時 digest 要不變：`7a086ac8`、`d2ef3bb3`（B3 起）。量每幀時間用 `game3d --report`
+- 3D 逐幀比對：`frontend3d/replay`，兩條路線 `restroom`（2F 男廁）、`stairs`；改動不該影響遊戲時 digest 要不變：`85e4d952`、`527928ec`（B4 起）。量每幀時間用 `game3d --report`
 
 ## 模組一覽
 
@@ -62,6 +62,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 | `outings.py`、`campus_walker.py`、`campus_sight.py` | 下課走出本棟的學生（M5-3：去處、先後上廁所、結伴、其他大樓的學生）；校園上的人怎麼走（會撞、不避讓）；模擬這邊玩家看不看得到校園（M5-4a：看不到就不互撞、其他大樓的學生不在場） |
 | `classroom_ways.py`、`player_sight.py`、`traffic_settings.py` | 教室與走廊路網、玩家視線、各樓層 NPC 設定 |
 | `stall.py`、`stall_door.py`、`stall_manager.py`、`stall_queue.py`、`stall_events.py` | 隔間、門物理、隔間管理、每間的隊伍；隨機事件（B3：馬桶阻塞、故障，跨節延續） |
+| `caught.py` | 進異性廁所被 NPC 看到就失敗（B5） |
 | `urgency.py`、`hud.py`、`game_session.py`、`leaderboard.py` | 便意、選單按鈕的位置與點擊（`menu3d` 畫）、每局紀錄、排行榜（G1，`saves/leaderboard.json`） |
 
 ## 主要陷阱

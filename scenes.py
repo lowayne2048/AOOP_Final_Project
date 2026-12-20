@@ -7,6 +7,7 @@ from random import Random
 import pygame
 
 from bumps import BUMP_STAGGER_S, Bumps
+from caught import CAUGHT_LINE, Watch
 from collision import Bodies
 from floor_scene import FloorScene, PlayScene
 from fp_camera import FP_PITCH_LIMIT_DEG
@@ -68,6 +69,11 @@ LAST_BREAK = 7
 # (a click or a key: at once).
 FAILING_S = 2.5
 RESULTS_S = 5.0
+# B5 (the user): caught in the other gender's restroom, the cry is heard
+# this long, then the player shakes their head this long (frontend3d).
+CAUGHT_SAY_S = 1.5
+CAUGHT_SHAKE_S = 1.5
+CAUGHT_S = CAUGHT_SAY_S + CAUGHT_SHAKE_S
 # G2: the loading screen's photos (frontend3d.intro3d), each this long; it
 # goes on once they are all seen, or skipped (only once the world is
 # built: ``world_ready``, which the front end sets); then the fly-in.
@@ -134,6 +140,10 @@ class SceneManager:
         self.stall_troubles = False
         # 07C-3: NPCs the player is walking into, and who spoke lately.
         self.bumps = Bumps()
+        # B5: who sees the player in the other gender's restroom; how long
+        # this failure is seen (CAUGHT_S when caught).
+        self.watch = Watch()
+        self.failing_s = FAILING_S
         # 07T-2a, debug only: the player's urgency stands still.
         self.urgency_frozen = False
         # 07B-3a.2: how long the player has stood where they are (NPCs wait
@@ -272,12 +282,42 @@ class SceneManager:
             self.player_still_s = 0.0
         activity = self._activity_for_speed(actual_speed)
         self._update_restrooms(dt)
+        if self._caught(dt):
+            return
         self._end_of_break()
         if self.urgency_frozen:
             return
         self.urgency.update_values(dt, activity, actual_speed)
         if self.urgency.check_failure():
             self.finish_attempt(FailureReason.URGENCY)
+
+    def _caught(self, dt: float) -> bool:
+        """B5: seen in the other gender's restroom (caught.Watch): the one
+        who saw cries out, and it is over."""
+        scene, player = self.current_scene, self.player
+        assert player is not None
+        trips = [trip for traffic in self.school.traffic.values() for trip in traffic.trips]
+        if not isinstance(scene, FloorScene):
+            self.watch.follow(trips)
+            return False
+        at = player.rect.center
+        room = next((room for room in scene.plan.npc_restrooms if _within(room.map.walkable_bounds, at)), None)
+        stall = scene.current_stall()
+        walls = [] if room is None else [pygame.Rect(wall) for wall in (*room.map.walls, *room.map.partitions)]
+        seen_by = self.watch.update(
+            dt,
+            player.gender,
+            None if room is None else room.room_id,
+            at,
+            stall is not None and stall.door.is_fully_closed,
+            trips,
+            walls,
+            lambda point: scene.stall_manager.stall_containing(point) is not None,
+        )
+        if seen_by is None:
+            return False
+        scene._show_message(CAUGHT_LINE)
+        return self.finish_attempt(FailureReason.CAUGHT)
 
     def _player_middle(self) -> pygame.Vector2:
         player = self.player
@@ -323,6 +363,7 @@ class SceneManager:
         if self.attempt is not None:
             self.attempt.breaks = self.break_number
         self.bumps.clear()
+        self.watch.clear()
         self.player_still_s = 0.0
         self.state = GameState.PLAYING
         self._start_at_desk(self.floor_plan)
@@ -415,6 +456,7 @@ class SceneManager:
         self.floor = HOME_FLOOR
         self.break_number, self.break_s, self.class_left_s = 1, 0.0, 0.0
         self.bumps.clear()
+        self.watch.clear()
         self.player_still_s = 0.0
         self.failure_reason = None
         self.ending_left_s = 0.0
@@ -475,7 +517,8 @@ class SceneManager:
         self.character_session.failures += 1
         self.failure_reason = reason
         self._keep_record(False, reason.value)
-        self.ending_left_s = FAILING_S
+        self.failing_s = CAUGHT_S if reason is FailureReason.CAUGHT else FAILING_S
+        self.ending_left_s = self.failing_s
         self.state = GameState.FAILING
         return True
 
@@ -615,6 +658,11 @@ class SceneManager:
         if isinstance(self.current_scene, PlayScene):
             return self.current_scene.stall_manager.restroom_id
         return None
+
+def _within(bounds, point) -> bool:
+    x, y, width, height = bounds
+    return x <= point[0] < x + width and y <= point[1] < y + height
+
 
 # 07A-2, M4-4.1 (the user: boys in 2-3, girls in 2-4): each gender's class.
 START_CLASSES = {"male": 3, "female": 4}

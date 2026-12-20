@@ -24,15 +24,22 @@ VIEW_MARGIN_DEG = 15.0
 PERSON_REACH = 16
 
 
-def sees(eye: Point, yaw_deg: float, person: Point, walls: Iterable[RectData | pygame.Rect]) -> bool:
+def sees(
+    eye: Point,
+    yaw_deg: float,
+    person: Point,
+    walls: Iterable[RectData | pygame.Rect],
+    half_deg: float | None = None,
+) -> bool:
     """Whether someone at ``eye`` looking along ``yaw_deg`` sees any of a
-    person standing at ``person``."""
+    person standing at ``person`` (B5: within ``half_deg`` of the middle of
+    the view; the player's view and its margin unless given)."""
     x, y = person
     reach = PERSON_REACH
     spots = [(x, y), (x - reach, y), (x + reach, y), (x, y - reach), (x, y + reach)]
     if math.dist(eye, person) <= 2 * reach:
         return True
-    half = DEFAULT_FOV_DEG / 2 + VIEW_MARGIN_DEG
+    half = DEFAULT_FOV_DEG / 2 + VIEW_MARGIN_DEG if half_deg is None else half_deg
     spots = [spot for spot in spots if _off(eye, yaw_deg, spot) <= half]
     if not spots:
         return False

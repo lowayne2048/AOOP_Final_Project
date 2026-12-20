@@ -5,6 +5,7 @@ from enum import Enum
 class FailureReason(Enum):
     URGENCY = "urgency"
     GIVE_UP = "give_up"
+    CAUGHT = "caught"  # B5: seen in the other gender's restroom
 
 
 @dataclass

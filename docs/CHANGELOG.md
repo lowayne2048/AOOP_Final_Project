@@ -1630,6 +1630,20 @@ Commit：419657f
 - replay `restroom` 開頭多等 0.5 秒（930 幀）：長時間占用的時間改了，玩家原本一開始走就撞到正要出去的孤僻學生、卡住到最後；多等半秒後事件與以前相同（上鎖、「要先解鎖」、成功）。digest：`restroom` `7a086ac8`、`stairs` `d2ef3bb3`。
 - 測試：新增 `tests/test_stall_events.py`（7 個）、`test_toilet_use` 的阻塞、`frontend3d/tests/test_restroom3d.py` 的告示與大便、`test_npc` 的長時間占用台詞。修改：`test_npc_traffic`、`test_stall`、`test_stall_interactions`、`test_toilet_use`、`test_npc`、`test_npc_gender`、`test_stall_queue`、`test_floors` 改用 `LongUseBehavior` 與故障取代清潔中、敲門台詞改為「自己的或 `KNOCK_LINES` 之一」；`test_restroom3d` 的假隔間補上新屬性。移除：清潔中專用的 `test_cleaning_snaps_door_fully_open_and_keeps_it_open`、`test_cleaning_door_cannot_be_closed`、`test_cleaning_stall_starts_with_its_door_open`、`test_door_returns_to_normal_auto_close_after_cleaning_ends`、`test_debug_cleaning_door_stays_open_whatever_the_player_does`、`test_cleaning_door_stays_open_with_a_solid_panel`，線索專用的 `test_behavior_clues_come_from_the_occupant`，1F 不准抽菸的 `test_nobody_smokes_on_the_first_floor`；`test_npc_behaviors_produce_different_knock_and_door_reactions` 改寫成 `test_a_long_use_takes_the_npcs_own_lines`。
 
+### B4 樓梯口排成一列；座位人形測試挑座位
+
+- `outings.Outings._pace`：在要排成一列的地方（樓梯口與樓梯上、廁所門口），跟班放慢到真的落後 `FILE_PX`（40 px）才恢復原速；原本容許少 `PACE_SLACK`（25 px），比隊長快、從並排進來的跟班就停在落後 15 px、旁邊 30 px，看起來斜斜並排（B3 改了亂數順序，`test_outings` 的種子 7 換成這樣的一組才發現；B3 前種子 3 已是 24%）。樓梯口並排的比例（`test_a_group_side_by_side...` 的量法，2F，種子 1～10）：種子 3 24% → 10%、6 16% → 6%、7 40% → 10%、9 19% → 7%，其他 0～8% 一樣或更低；走廊上並排的比例不變。
+- 測試修改：`frontend3d/tests/test_desks3d.py::test_whoever_is_gone_from_another_class_and_the_last_game_are_let_go` 改挑這節不出去的學生的座位（原本的座位 B3 後剛好是排定出去、還沒出發的人，畫面保留他的人形是對的）；要測的不變（關掉 `let_go` 仍會失敗）。
+- digest：`restroom` `85e4d952`、`stairs` `527928ec`。
+
+### B5 進異性廁所：被看到就失敗
+
+- 使用者：沒人看到就沒有懲罰；被看到 NPC 說「啊啊啊！有變態～」，視野左右晃動模擬搖頭，然後結算。原本完全沒有懲罰（還能在異性廁所過關）。
+- `caught.py`（`Watch`）：同一間廁所、不在隔間裡的 NPC，前方 120 度（走動看行進方向、排隊看隊伍的隔間門、沒看過他移動的看四周），牆與隔板擋視線，連續 1 秒；玩家在門關著的隔間裡看不到。`player_sight.sees` 加 `half_deg`（預設不變）。
+- `scenes`：`SceneManager._caught`、`FailureReason.CAUGHT`（`caught`）、`failing_s`（被抓到 `CAUGHT_S` 3 秒：說話 1.5 秒、搖頭 1.5 秒）。`frontend3d`：`failing3d.shake_head`、`game3d` 依失敗原因選鏡頭、`menu3d` 搖頭時才變暗、原因「被當成變態了！」。
+- 測試：新增 `tests/test_caught.py`（10 個：朝向、排隊的朝向、沒看過移動、牆與隔板、隔間裡與別的地方的人、1 秒寬限與只在異性廁所；遊戲裡被看到 1 秒失敗與台詞、男廁沒事、關門的隔間裡沒人看到且可過關）、`test_menu3d::test_caught_the_cry_is_heard_then_the_head_shakes_and_the_report_says_why`。
+- 不取亂數，replay digest 不變（`85e4d952`、`527928ec`）。
+
 ## 已處理或不再處理的待辦
 
 編號是 `NOTES.md` 待辦的原編號，程式註解與固定情境會引用。V0 是原本的正式廁所，不再開發。

@@ -78,7 +78,7 @@ def _buttons(rects, labels, chosen=None) -> tuple[Button, ...]:
     return tuple(Button(tuple(rect), *labels[action], action, action == chosen) for action, rect in rects.items())
 
 
-REASONS = {"urgency": "忍不住了！", "give_up": "兜不住洗。"}
+REASONS = {"urgency": "忍不住了！", "give_up": "兜不住洗。", "caught": "被當成變態了！"}
 INK = (52, 58, 68)  # G1: on the cover's soft white
 SOFT_WHITE = (234, 240, 246, 255)  # G1.1 (the user): a cool white
 QUIET = (146, 153, 164)  # G3: the lesser words on white and paper
@@ -97,7 +97,8 @@ def record_line(place: int, record) -> str:
 def menu_of(manager, fullscreen: bool = False) -> Menu | None:
     """The menu the game is showing now (None: it is being played)."""
     from hud import PauseMenuAction
-    from scenes import FAILING_S, RESULTS_S, GameState, StartScene
+    from game_session import FailureReason
+    from scenes import CAUGHT_SAY_S, CAUGHT_SHAKE_S, RESULTS_S, GameState, StartScene
 
     if manager.state is GameState.COVER:  # G1; G3: drawn as the user said
         return Menu(
@@ -119,7 +120,10 @@ def menu_of(manager, fullscreen: bool = False) -> Menu | None:
             shade=(10, 14, 18, 170), style="blackboard",
         )
     if manager.state is GameState.FAILING:  # G3: the edges go dark, then all of it
-        share = 1.0 - manager.ending_left_s / FAILING_S
+        gone = manager.failing_s - manager.ending_left_s
+        share = gone / manager.failing_s
+        if manager.failure_reason is FailureReason.CAUGHT:  # B5: dark only as the head is shaken
+            share = max(0.0, (gone - CAUGHT_SAY_S) / CAUGHT_SHAKE_S)
         return Menu((), (), shade=(0, 0, 0, 0), style="failing", extra=(round(share, 3),))
     attempt = manager.attempt
     if manager.state in (GameState.GAME_OVER, GameState.SUCCESS) and attempt is not None:
