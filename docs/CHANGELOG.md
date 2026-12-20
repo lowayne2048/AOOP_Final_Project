@@ -1594,6 +1594,13 @@ Commit：419657f
 - 測試：新增 `frontend3d/tests/test_failing3d.py`（拿掉換算時失敗）。
 - 廁所牌的小人（選角色的門與大地圖共用 `pictogram.restroom_figure`）兩腿合成一塊、中間沒有空隙（使用者）。
 
+### G4-1 便意的大腸
+
+- 使用者：便意進度條改成粉色大腸（配色如參考圖一、彩度再高；造型如參考圖二、稍微不對稱），進度用水藍色史萊姆；不讓玩家知道是暫時還是永久的便意，80% 以上也不變色。看過截圖後（G4-1 內）：放大 1.2 倍、右移一點，畫出肛門那段細的腸子，100% 時超過肛門。
+- `frontend3d/colon3d.py`（新）：中心線、沿線半寬與分節凸起、闌尾、肛管（最後 `CANAL_PX` 14 px 收窄到半寬 `CANAL_HALF` 3.2 px）、外框與反光；史萊姆從盲腸沿腸道填（`slime_line` 是腸道再往外 `OVERFLOW_PX` 10 px），約 97% 到肛門口，100% 時滲出肛門、末端一滴（`DROP_PX`）。
+- `hud3d`：`Hud.base`、`temporary`（長條的 px）改成 `fill`（總便意的比例，`FILL_STEPS` 240 格）；左上角原本 300×24 的長條換成大腸（畫在 120×148 px 的框裡，`GUT_SCALE` 放大 1.2 倍，左上角 `GUT_AT` (40, 10)），「便意 N%」在右邊、「快忍不住了！」在它下方（大腸下方可能有滲出的史萊姆）；藍、橘、紅三色移除。腸子建一次（約 21 ms），史萊姆與文字改變時重建（約 3 ms）。
+- 測試：新增 `frontend3d/tests/test_colon3d.py`（5 個：100% 滲出肛門且不再更遠、肛管細、史萊姆在腸壁內、分節凸起而直腸沒有、左右不對稱）、`test_hud3d` 2 個（暫時與永久便意看起來一樣、史萊姆隨便意變長且腸子只建一次、放大 1.2 倍）；修改 `test_hud3d::test_the_bar_is_as_long_as_the_urgency_and_red_from_80` → `test_the_gut_fills_as_far_as_the_urgency_and_warns_from_80`（px 改成比例）、`test_what_is_said_stands_in_the_font_and_goes_away`（沒有 HUD 時只剩隱藏的腸子）。`replay --panda --offscreen` 的 digest 不變。
+
 ### G5-1 基礎音效
 
 - `frontend3d/sound3d.py`：每幀比較前後兩個 `Snapshot`，得到要播的 `cues`。進上課、回到下課響鐘（合成的西敏寺鐘聲前兩句）；失敗那 2.5 秒的雞叫；成功時沖水加 approved；結算的不及格男女各一；隔間門開關的吱聲（三種隨機、音高略變）；門栓；NPC 用完隔間沖水（三段隨機）；選單換選項的輕點聲；確定與敲門由 `Game3D` 的按鍵、點擊直接播。

@@ -56,19 +56,56 @@ def test_the_keys_are_put_into_chinese_one_by_one() -> None:
     assert chinese("E: Use Toilet  |  L: Unlock  |  P: Open Door") == "E：使用馬桶　　L：解鎖　　P：開門"  # B6
 
 
-def test_the_bar_is_as_long_as_the_urgency_and_red_from_80() -> None:
+def test_the_gut_fills_as_far_as_the_urgency_and_warns_from_80() -> None:
     manager = replay.start_route("restroom")
     urgency = manager.urgency
     urgency.base_urgency, urgency.temporary_urgency = 50.0, 20.0
     hud = hud_of(manager)
-    assert (hud.base, hud.temporary, hud.percent, hud.alarm, hud.floor) == (150, 60, 70, False, "2 樓")
+    assert (hud.fill, hud.percent, hud.alarm, hud.floor) == (0.7, 70, False, "2 樓")
     urgency.base_urgency, urgency.temporary_urgency = 79.0, 1.0
     assert hud_of(manager).alarm
     urgency.base_urgency, urgency.temporary_urgency = 95.0, 20.0
-    hud = hud_of(manager)
-    assert hud.base + hud.temporary == 300  # not past its end
+    assert hud_of(manager).fill == 1.0  # not past its end
     manager.change_character()
     assert hud_of(manager) is None
+
+
+def test_a_whiles_urgency_looks_the_same_as_the_lasting_kind() -> None:
+    """G4-1 (the user): the player is not to know which it is."""
+    manager = replay.start_route("restroom")
+    urgency = manager.urgency
+    urgency.base_urgency, urgency.temporary_urgency = 40.0, 25.0
+    a_while = hud_of(manager)
+    urgency.base_urgency, urgency.temporary_urgency = 65.0, 0.0
+    assert hud_of(manager) == a_while
+
+
+def test_the_slime_goes_further_along_the_gut_as_it_gets_worse_and_the_gut_is_made_once() -> None:
+    from frontend3d.colon3d import SIZE
+    from frontend3d.hud3d import GUT_AT, GUT_SCALE
+
+    manager = replay.start_route("restroom")
+    view = HudView(NodePath("render2d"))
+    gut = view.gut
+    reach = []
+    for total in (5.0, 40.0, 75.0, 100.0):
+        manager.urgency.base_urgency, manager.urgency.temporary_urgency = total, 0.0
+        view.show(hud_of(manager), SIZE)
+        slime = view.root.find("slime")
+        assert not slime.isEmpty() and view.root.getChild(0) == gut and not gut.isHidden()
+        low, high = slime.getTightBounds(view.root)
+        # (screen px; y is down the screen, -z)
+        reach.append((high.x - low.x) * (high.z - low.z))
+        assert GUT_AT[0] - 1 <= low.x and high.x <= GUT_AT[0] + GUT_SCALE * SIZE[0] and -high.z >= GUT_AT[1] - 1
+        assert -low.z <= GUT_AT[1] + GUT_SCALE * SIZE[1]
+    assert reach == sorted(reach) and len(set(reach)) == 4
+    # G4-1.1 (the user): 1.2 times as large as it was drawn at first
+    low, high = gut.getTightBounds(view.root)
+    drawn_low, drawn_high = gut.getChild(0).getTightBounds(gut)
+    assert high.x - low.x == pytest.approx(1.2 * (drawn_high.x - drawn_low.x), rel=1e-3) and low.x >= 36
+    manager.urgency.base_urgency = 0.0
+    view.show(hud_of(manager), SIZE)
+    assert view.root.find("slime").isEmpty()
 
 
 def test_what_is_said_stands_in_the_font_and_goes_away() -> None:
@@ -96,7 +133,7 @@ def test_what_is_said_stands_in_the_font_and_goes_away() -> None:
             assert all(view.font.getGlyph(ord(letter)) is not None for letter in line)
     assert texts() and view.root.getNumChildren() > 0
     view.show(None, SIZE)
-    assert view.root.getNumChildren() == 0
+    assert [child for child in view.root.getChildren() if not child.isHidden()] == []  # G4-1: the gut stays, hidden
 
 
 def test_the_small_map_turns_and_moves_with_the_player_and_m_hides_it() -> None:

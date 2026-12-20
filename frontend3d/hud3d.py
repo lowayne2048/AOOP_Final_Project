@@ -42,8 +42,11 @@ WARNING_AT = 80  # % (hud.UrgencyHUD)
 
 DARK = (20, 24, 30, 190)
 WHITE, PALE = (255, 255, 255), (220, 226, 234)
-BAR = (28, 24, 300, 24)  # hud.UrgencyHUD.BAR_RECT
-BASE, TEMPORARY, ALARM = (55, 125, 205), (235, 135, 45), (205, 50, 50)
+# G4-1: the urgency is a gut slime fills (colon3d), its box's top left
+# here; the per cent beside it, the warning under that.
+GUT_AT, GUT_SCALE = (40, 10), 1.2  # G4-1.1: as large as drawn this many times
+PERCENT_AT = (GUT_AT[0] + round(130 * GUT_SCALE), GUT_AT[1] + round(60 * GUT_SCALE))
+WARNING_AT_Y = PERCENT_AT[1] + 44  # (under the per cent: the slime may be out under the gut)
 
 # The small map: as large as the Pygame view's and as much of the place.
 MAP = (SCREEN_SIZE[0] - 248, SCREEN_SIZE[1] - 188, 240, 180)
@@ -71,8 +74,7 @@ IN_CLASS_TEXT = "上課中……"
 
 @dataclass(frozen=True)
 class Hud:
-    base: int  # px of the bar
-    temporary: int
+    fill: float  # G4-1: how far along the gut the slime is (0-1, in colon3d.FILL_STEPS)
     percent: int
     alarm: bool
     floor: str
@@ -135,12 +137,13 @@ def hud_of(manager) -> Hud | None:
             lines.append(("keys", chinese(hint)))
     else:
         lines.append(("said", NO_VIEW))
-    base = round(BAR[2] * min(urgency.base_urgency, 100.0) / 100)
-    temporary = round(BAR[2] * min(urgency.temporary_urgency, max(0.0, 100.0 - urgency.base_urgency)) / 100)
+    # G4-1 (the user): the lasting urgency and a while's are one slime
+    from frontend3d.colon3d import FILL_STEPS
     from scenes import GameState
 
+    fill = round(FILL_STEPS * max(0.0, min(urgency.total_urgency, 100.0)) / 100) / FILL_STEPS
     return Hud(
-        base, temporary, round(urgency.total_urgency), urgency.total_urgency >= WARNING_AT,
+        fill, round(urgency.total_urgency), urgency.total_urgency >= WARNING_AT,
         floor_name(manager.floor), tuple(lines),
         break_clock(manager.break_number, manager.break_left_s), shade_of(manager),
         manager.state is GameState.IN_CLASS,
@@ -156,27 +159,43 @@ class HudView(Layer):
     def __init__(self, render2d, font=None) -> None:
         super().__init__(render2d, "hud", 40, font)
         self._shown: tuple | None = None
+        # G4-1: the gut is made once, first (under all the rest)
+        from frontend3d.colon3d import draw
+
+        self.gut = self._gut_box("gut")
+        draw(self, 0, 0, self.gut)
+        self.gut.hide()
+
+    def _gut_box(self, name: str):
+        """A node the gut, or its slime, is drawn under (at 0, 0)."""
+        box = self.root.attachNewNode(name)
+        box.setPos(GUT_AT[0], 0, -GUT_AT[1])
+        box.setScale(GUT_SCALE)
+        return box
 
     def show(self, hud: Hud | None, size: tuple[int, int]) -> None:
+        from frontend3d.colon3d import draw_slime
+
         if (hud, size) == self._shown:
             return
         self._shown = (hud, size)
-        self.root.getChildren().detach()
+        for child in self.root.getChildren():
+            if child != self.gut:
+                child.detachNode()
         if hud is None or min(size) <= 0:
+            self.gut.hide()
             return
         self.fit(size)
-        x, y, width, height = BAR
-        self.framed((x - 2, y - 2, width + 4, height + 4), (45, 50, 58), PALE, EDGE_PX)
-        if hud.base:
-            self.card((x, y, hud.base, height), ALARM if hud.alarm else BASE)
-        if hud.temporary:
-            self.card((x + hud.base, y, hud.temporary, height), TEMPORARY)
-        self.text(f"便意 {hud.percent}%", x + width + 24, y + height / 2, 22, WHITE, "left", DARK)
+        self.gut.show()
+        if hud.fill > 0:
+            draw_slime(self, 0, 0, hud.fill, self._gut_box("slime"))
+        self.text(f"便意 {hud.percent}%", *PERCENT_AT, 22, WHITE, "left", DARK)
         if hud.alarm:
-            self.text("快忍不住了！", x + 10, y + height + 28, 26, (255, 120, 110), "left", DARK)
-        self.text(hud.floor, SCREEN_SIZE[0] - 40, y + height / 2, 24, WHITE, "right", DARK)
+            self.text("快忍不住了！", PERCENT_AT[0], WARNING_AT_Y, 26, (255, 120, 110), "left", DARK)
+        top = 36  # (the floor and the clock, at the right)
+        self.text(hud.floor, SCREEN_SIZE[0] - 40, top, 24, WHITE, "right", DARK)
         if hud.clock:
-            self.text(hud.clock, SCREEN_SIZE[0] - 40, y + height / 2 + 40, 22, PALE, "right", DARK)
+            self.text(hud.clock, SCREEN_SIZE[0] - 40, top + 40, 22, PALE, "right", DARK)
         for kind, text in hud.lines:
             middle, high = self.LINES[kind]
             self.text(text, SCREEN_SIZE[0] / 2, middle, high, WHITE if kind == "said" else PALE, behind=DARK)
