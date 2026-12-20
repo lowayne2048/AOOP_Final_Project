@@ -1659,6 +1659,15 @@ Commit：419657f
 - 數據（真實視窗，WSL）：第二局載入接手那幀 11 秒 → 約 0.27 秒；第一局接手那幀 3.5 秒 → 約 0.36 秒；封面與載入照片其他幀最慢由 0.3～0.76 秒降到約 0.1 秒；建造最大一塊 419 ms → 40 ms（沒開視窗）。代價：一開封面就立刻開局時，可略過照片的時間由 6.3 秒變 9.3 秒（每幀只建 12 ms，原本一塊就超過一幀）。
 - 新增測試：`test_intro3d::test_behind_the_photos_the_building_goes_in_a_piece_a_frame_and_those_who_sit_are_made_first`、`test_intro3d::test_the_next_game_takes_the_same_building_up_again_with_its_own_doors`、`test_building3d::test_the_building_is_built_ahead_in_small_pieces`。沒有修改或移除測試。
 
+### B8 撞人撞物倒退、NPC 推門停頓與補鎖
+
+- 使用者：撞到人或其他東西，走路倒退 20 cm、0.5 秒失去走路控制，跑步 40 cm、1 秒；沒鎖門的 NPC 被推開門後，門關上 2 秒鎖門；NPC 推開門後停 1 秒再離開（有沒有人都一樣），推不開 0.5 秒。三點補充一起做：滑退、冷卻期間照樣倒退、停頓每人略有差異；空隔間不停。
+- `player.Player.knock_back`、`_slide_back`（`RECOIL_S` 0.15 秒減速滑退，擋住就停、不推門）、`heading`；`bumps.KNOCK_BACK_WALKING`、`KNOCK_BACK_RUNNING`（取代 `BUMP_STAGGER_S` 0.3 秒）、`Bumps.new_wall_contact`；`SceneManager._knock_back`，`player_bumped` 每次新接觸都倒退、`player_hit_wall` 新撞上就倒退；倒退期間便意當成站著。
+- `restroom_traffic`：`_try_door` 回傳 `free`／`locked`／`opened`，不成時 `trip.paused_at`、`door_pause_s`（`door_pause`、`DOOR_PAUSE_S`），停完才 `_found_taken`；`_lock_again`、`RELOCK_AFTER_S`；`NPC.door_pushed_open`。
+- 數據（`SceneManager` 整節下課 180 秒、玩家坐在教室、種子 3、7、9、11、13、15、17、19 合計，修改前 → 後）：卡超過 5 秒 0 → 0；回到教室（離開廁所交通）588 → 581；NPC 重疊幀數 154 → 244；穿過次數 28 → 52；每節約 40 人次在門口停頓。增加的重疊與穿過都在走廊（去廁所與回教室的人交會），不在停頓的人旁邊：停頓讓廁所看起來較擠，改去別層的人變多（種子 7：6 → 10 次，17：12 → 15 次）。只關掉停頓時數字回到修改前左右（種子 7、13、17 重疊 24、5、27，穿過 3、2、3），補鎖沒有影響。
+- digest：`restroom` `3fdc42ff`、`stairs` `53fb4196`（遊戲迴圈與 `--panda --offscreen` 相同）。
+- 測試修改：`test_bumping::test_player_reels_for_a_moment_after_a_bump`（0.3 → 0.5 秒）；`test_campus_ground::test_out_of_the_building_between_the_planters_and_across_the_campus`、`test_walking_into_a_wall_head_on_costs_urgency_once_running_more`（`hits[-1]` 改 `any(hits)`；後者「冷卻內再撞」改成被彈開後立刻再撞）；`test_character_collision::test_hallway_and_restroom_npcs_block_the_player`（與 NPC 的間距容許加上倒退的 10 px）；`test_fp_controls::test_in_first_person_the_restroom_moves_by_the_facing`（取走最遠的那幀：俯視時會撞到前面的課桌被彈開）；`test_scenes::test_blocked_running_does_not_apply_running_urgency_rates`（位置只會往後退，不再完全不動）。新增：`test_player` 2 個、`test_bumping` 3 個（含參數化）、`test_campus_ground::test_walking_into_a_wall_knocks_the_player_back`（走、跑）、`test_restroom_traffic` 4 個（門口停頓（推開、推不開）、空隔間不停、補鎖）。
+
 ## 已處理或不再處理的待辦
 
 編號是 `NOTES.md` 待辦的原編號，程式註解與固定情境會引用。V0 是原本的正式廁所，不再開發。

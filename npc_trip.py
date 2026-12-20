@@ -101,6 +101,12 @@ class NPCTrip:
         self.known_clogged: set[Stall] = set()
         self.out_of_clogged = False
         self.lock_pending = False
+        # B8: a door it pushed (it did not give, or someone was in): how
+        # long it still stands there, and which stall's (RestroomTraffic).
+        self.door_pause_s = 0.0
+        self.paused_at: Stall | None = None
+        # B8: how long its own door has been shut since it was pushed open.
+        self.shut_s = 0.0
         # 07B-3a.1: how long the head of a line has waited for the player
         # to clear the way to the stall door.
         self.waiting_for_player_s = 0.0

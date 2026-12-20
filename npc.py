@@ -88,6 +88,9 @@ class NPC:
         self._name = name
         self._patience = patience
         self._knocks = 0  # B3-3: which of the knock lines (its own numbers)
+        # B8: its stall door was pushed open on it (RestroomTraffic locks it
+        # again, once shut, if it had not locked it).
+        self.door_pushed_open = False
         self._traits = frozenset(traits) | self.DEFAULT_TRAITS
         self._current_stall: Stall | None = None
         self._remaining_use_s: float | None = None
@@ -313,6 +316,7 @@ class NPC:
         return NPCReaction(reaction.result_code, said)
 
     def on_door_opened(self) -> NPCReaction:
+        self.door_pushed_open = True
         reaction = self._current_behavior.on_door_opened(self)
         return self._apply_personality("door_opened", reaction)
 

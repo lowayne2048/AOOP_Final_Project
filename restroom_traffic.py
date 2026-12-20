@@ -58,6 +58,21 @@ from stall_manager import StallManager
 from stall_queue import PLAYER, StallQueue
 from traffic_settings import DEFAULT_TRAFFIC_SETTINGS, TrafficSettings
 
+# B8 (the user): an NPC that pushed a door stands there a moment: one that
+# swung open on a stall not to be had (someone in it, or someone's turn),
+# about 1 s; one that did not give (locked), about 0.5 s (its own numbers).
+DOOR_PAUSE_S = {"opened": (0.8, 1.2), "locked": (0.4, 0.6)}
+# B8 (the user): one that had not locked its door, pushed open on it, locks
+# it this long after it has shut again.
+RELOCK_AFTER_S = 2.0
+
+
+def door_pause(npc: NPC, stall: Stall, tried: str) -> float:
+    """B8: how long ``npc`` stands at ``stall``'s door it ``tried``
+    ("opened" or "locked"): its own numbers, not the game's."""
+    low, high = DOOR_PAUSE_S[tried]
+    return Random(f"door pause {npc.npc_id} {stall.stall_id}").uniform(low, high)
+
 StallFilter = Callable[[Stall], bool]
 TripStep = Callable[[NPCTrip, float, StallFilter], None]
 
@@ -462,6 +477,15 @@ class RestroomTraffic:
         self._wait_in_line(trip, dt, is_reserved)
 
     def _step_to_stall(self, trip: NPCTrip, dt: float, is_reserved: StallFilter) -> None:
+        if trip.paused_at is not None:  # B8: at the door it pushed, a moment
+            if trip.paused_at is not trip.stall:  # (sent elsewhere meanwhile)
+                trip.paused_at, trip.door_pause_s = None, 0.0
+            else:
+                trip.door_pause_s -= dt
+                if trip.door_pause_s <= 0:
+                    trip.paused_at, trip.door_pause_s = None, 0.0
+                    self._found_taken(trip, trip.stall, is_reserved)
+                return
         if self.line_walking.must_wait_to_cross(trip, self._bodies):
             return
         assert trip.stall is not None
@@ -493,6 +517,7 @@ class RestroomTraffic:
         npc = trip.npc
         npc.update_behavior(dt)
         self._try_lock(trip)
+        self._lock_again(trip, dt)
         if npc.is_done_using:
             if self.on_used is not None and trip.stall is not None:
                 place = self.lines.player_place()
@@ -709,10 +734,13 @@ class RestroomTraffic:
     def _reach_door(self, trip: NPCTrip, is_reserved: StallFilter) -> None:
         stall = trip.stall
         assert stall is not None
-        if not trip.has_turn and not self._try_door(trip, stall, is_reserved):
-            trip.known_taken.add(stall)
-            self._found_taken(trip, stall, is_reserved)
-            return
+        if not trip.has_turn:
+            tried = self._try_door(trip, stall, is_reserved)
+            if tried != "free":
+                # B8 (the user): it stands there a moment before it goes on.
+                trip.known_taken.add(stall)
+                trip.paused_at, trip.door_pause_s = stall, door_pause(trip.npc, stall, tried)
+                return
         # From here on the stall is this NPC's, even before it is inside.
         if not self._stall_manager.enter_stall(trip.npc, stall).success:
             self._head_for_a_stall(trip, is_reserved)
@@ -759,21 +787,23 @@ class RestroomTraffic:
             return
         self._head_for_a_stall(trip, is_reserved)
 
-    def _try_door(self, trip: NPCTrip, stall: Stall, is_reserved: StallFilter) -> bool:
-        """Push the door of a stall that might be free; True if it is.
+    def _try_door(self, trip: NPCTrip, stall: Stall, is_reserved: StallFilter) -> str:
+        """Push the door of a stall that might be free: "free" if it is,
+        "locked" if it does not give, "opened" if it swung open on a stall
+        not to be had.
 
         A locked door does not give. An unlocked one swings open on whoever
         is inside (an NPC reacts; a hidden player is told), and the NPC backs
         off. Only an empty stall lets the NPC in.
         """
         if stall.lock_state is LockState.LOCKED:
-            return False
+            return "locked"
         if stall.occupant is None and not is_reserved(stall):
-            return True
+            return "free"
         stall.push_door()
         if self.lines.player_position is not None and stall.is_inside(self.lines.player_position):
             self._player_notices.append("有人推開了門！")
-        return False
+        return "opened"
 
     @staticmethod
     def _door_ready(trip: NPCTrip) -> bool:
@@ -795,6 +825,7 @@ class RestroomTraffic:
         behavior = npc.choose_behavior(context, self._rng)
         npc.change_behavior(behavior, context)
         npc.begin_stall_use(behavior.get_duration(npc, self._rng))
+        npc.door_pushed_open, trip.shut_s = False, 0.0  # (B8: pushed on its way in: not yet its own)
         trip.lock_pending = npc.decides_to_lock(self._rng)
         trip.enter(TripPhase.USING)
 
@@ -822,10 +853,29 @@ class RestroomTraffic:
             trip.lock_pending = False
 
     @staticmethod
+    def _lock_again(trip: NPCTrip, dt: float) -> None:
+        """B8 (the user): one that had not locked its door, pushed open on
+        it, locks it RELOCK_AFTER_S after it has shut again."""
+        npc, stall = trip.npc, trip.stall
+        if not npc.door_pushed_open or stall is None:
+            return
+        if stall.lock_state is LockState.LOCKED:
+            npc.door_pushed_open, trip.shut_s = False, 0.0
+            return
+        if stall.door_state is not DoorState.CLOSED:
+            trip.shut_s = 0.0
+            return
+        trip.shut_s += dt
+        if trip.shut_s >= RELOCK_AFTER_S:
+            stall.lock_door()
+            npc.door_pushed_open, trip.shut_s = False, 0.0
+
+    @staticmethod
     def _start_leaving(trip: NPCTrip) -> None:
         stall = trip.stall
         assert stall is not None
         trip.lock_pending = False
+        trip.npc.door_pushed_open, trip.shut_s = False, 0.0
         trip.npc.finish_stall_use()
         stall.unlock_door()
         stall.open_door()

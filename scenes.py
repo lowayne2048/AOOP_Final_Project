@@ -6,7 +6,7 @@ from random import Random
 
 import pygame
 
-from bumps import BUMP_STAGGER_S, Bumps
+from bumps import KNOCK_BACK_RUNNING, KNOCK_BACK_WALKING, Bumps
 from caught import CAUGHT_LINE, Watch
 from collision import Bodies
 from floor_scene import FloorScene, PlayScene
@@ -14,6 +14,7 @@ from fp_camera import FP_PITCH_LIMIT_DEG
 from game_session import Attempt, CharacterSession, FailureReason
 from layout_prototypes import RUN_SPEED as LAYOUT_RUN_SPEED
 from layout_prototypes import BODIES as LAYOUT_BODIES
+from layout_prototypes import PX_PER_M as LAYOUT_PX_PER_M
 from layout_prototypes import WALK_SPEED as LAYOUT_WALK_SPEED
 from floor_plan import FloorPlan, floor_plan
 from hud import PauseMenu, PauseMenuAction, ResultsPanel
@@ -279,6 +280,9 @@ class SceneManager:
         self.bumps.cool_down(dt)
         # P3-22: how far its middle went (turning, the body's corner moves).
         previous_middle = self._player_middle()
+        # B8: knocked back, the keys waiting: as far as urgency goes, the
+        # player stands (the slide back is not walking).
+        reeling = self.player is not None and self.player.stagger_s > 0
         self.current_scene.update(dt, pressed_keys)
         distance = self._player_middle().distance_to(previous_middle)
         actual_speed = distance / dt if dt > 0 else 0.0
@@ -286,6 +290,8 @@ class SceneManager:
             self.player_still_s += max(0.0, dt)
         else:
             self.player_still_s = 0.0
+        if reeling:
+            actual_speed = 0.0
         activity = self._activity_for_speed(actual_speed)
         self._update_restrooms(dt)
         if self._caught(dt):
@@ -636,27 +642,36 @@ class SceneManager:
         more, and an NPC that just reacted lets it go for a moment.
         """
         lines = [npc.BUMP_LINE for npc in self.bumps.react(npcs)]
-        if lines:
-            if self.urgency is not None:
-                settings = self.urgency.settings
-                self.urgency.add_temporary(
-                    settings.bump_running_penalty
-                    if running
-                    else settings.bump_walking_penalty
-                )
-            if self.player is not None:
-                self.player.stagger(BUMP_STAGGER_S)
+        if lines and self.urgency is not None:
+            settings = self.urgency.settings
+            self.urgency.add_temporary(
+                settings.bump_running_penalty
+                if running
+                else settings.bump_walking_penalty
+            )
+        if npcs:  # B8: every new bump, cool-down or not
+            self._knock_back(running)
         return lines
 
     def player_hit_wall(self, hitting: bool, *, running: bool = False) -> bool:
         """M1c-7b (the user): the player walking into a wall (``hitting``,
         Player.hit_wall) adds temporary urgency, more when running; only a
         new hit counts (Bumps.hit_wall). Returns whether it did."""
+        new = self.bumps.new_wall_contact(hitting)
         counts = self.bumps.hit_wall(hitting)
         if counts and self.urgency is not None:
             settings = self.urgency.settings
             self.urgency.add_temporary(settings.wall_running_penalty if running else settings.wall_walking_penalty)
+        if new:  # B8: every new hit, cool-down or not
+            self._knock_back(running)
         return counts
+
+    def _knock_back(self, running: bool) -> None:
+        """B8 (the user): pushed back, the keys not moving the player for a
+        moment (KNOCK_BACK_*)."""
+        if self.player is not None:
+            metres, seconds = KNOCK_BACK_RUNNING if running else KNOCK_BACK_WALKING
+            self.player.knock_back(metres * LAYOUT_PX_PER_M, seconds)
 
     def player_location(self) -> str | None:
         if self.player is None:

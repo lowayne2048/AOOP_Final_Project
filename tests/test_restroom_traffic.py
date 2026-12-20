@@ -1279,3 +1279,81 @@ def test_head_of_the_line_waits_for_the_player_to_leave_the_door() -> None:
     run.player = None
     assert _until(run, lambda: head.phase is TripPhase.USING, 10)
     assert stall.occupant is head.npc
+
+
+# --- B8: a moment at a door it pushed; locking again -----------------------------------------
+
+
+def _every_stall_taken(locked: bool):
+    """Every stall taken, its door shut, (not) locked; an NPC sent in."""
+    run = _Run(3, populate=False)
+    traffic = run.traffic
+    traffic.stop_arrivals()
+    for index in range(3):
+        trip = traffic.place_in_stall(run.stall(index), 300)
+        trip.lock_pending = False
+        if locked:
+            run.stall(index).lock_door()
+        else:
+            run.stall(index).unlock_door()
+    for _ in range(60):
+        run.step()
+    return run, traffic.send_in()
+
+
+@pytest.mark.parametrize("locked", [False, True])
+def test_an_npc_stands_a_moment_at_a_door_it_pushed_before_it_goes_on(locked) -> None:
+    """B8 (the user): about 1 s at one that swung open on someone, about
+    0.5 s at one that did not give."""
+    from restroom_traffic import door_pause
+
+    run, trip = _every_stall_taken(locked)
+    assert _until(run, lambda: trip.paused_at is not None, 20)
+    stall, at = trip.stall, _here(trip)
+    tried = "locked" if locked else "opened"
+    if not locked:
+        assert stall.occupant.door_pushed_open  # (it swung open on them)
+    frames = 0
+    while trip.paused_at is not None:
+        run.step()
+        frames += 1
+        assert _here(trip) == at and frames < 120
+    low, high = (0.4, 0.6) if locked else (0.8, 1.2)  # (each its own, about 0.5 s and 1 s)
+    assert low * 60 - 1 <= frames <= high * 60 + 1
+    assert frames == pytest.approx(door_pause(trip.npc, stall, tried) * 60, abs=1)
+    assert trip.stall is not stall or trip.queue is not None  # (then on: another door, or a line)
+
+
+def test_an_empty_stall_it_goes_into_without_standing_at_its_door() -> None:
+    run = _Run(3, populate=False)
+    run.traffic.stop_arrivals()
+    trip = run.traffic.send_in()
+    paused = []
+    assert _until(run, lambda: trip.phase is TripPhase.USING, 20, lambda: paused.append(trip.paused_at))
+    assert not any(paused)
+
+
+def test_one_that_had_not_locked_locks_its_door_2_s_after_it_was_pushed_open_and_shut() -> None:
+    """B8 (the user)."""
+    from restroom_traffic import RELOCK_AFTER_S
+    from stall import DoorState, LockState
+
+    run = _Run(3, populate=False)
+    traffic = run.traffic
+    traffic.stop_arrivals()
+    pushed, left = run.stall(0), run.stall(1)
+    for stall in (pushed, left):
+        traffic.place_in_stall(stall, 300).lock_pending = False
+        stall.unlock_door()
+    for _ in range(30):
+        run.step()
+    pushed.push_door()
+    assert pushed.door_state is not DoorState.CLOSED
+    assert _until(run, lambda: pushed.door_state is DoorState.CLOSED, 10)
+    shut = 0
+    while pushed.lock_state is not LockState.LOCKED:
+        run.step()
+        shut += 1
+        assert shut < 300
+    assert shut == pytest.approx(RELOCK_AFTER_S * 60, abs=2)
+    assert left.lock_state is LockState.UNLOCKED  # (nobody pushed theirs)
