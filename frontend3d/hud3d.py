@@ -13,6 +13,7 @@ they draw the NPCs on it.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import hypot
 
 from frontend3d.screen2d import EDGE_PX, Layer
 from map_data import RESTROOM_VIEW_SIZE, SCREEN_SIZE
@@ -150,6 +151,28 @@ def hud_of(manager) -> Hud | None:
     )
 
 
+class Pace:
+    """G4-3: whether the player is running, from how far they went in the
+    break's time since the last look (the game keeps no such thing: the
+    view only reads it). Up or down the stairs, a new break: not."""
+
+    def __init__(self) -> None:
+        self._last: tuple | None = None
+
+    def running(self, manager) -> bool:
+        player, urgency = manager.player, manager.urgency
+        if player is None or urgency is None:
+            self._last = None
+            return False
+        middle = (player.position.x + player.width / 2, player.position.y + player.height / 2)
+        now = (manager.floor, manager.break_number, manager.break_s, middle)
+        last, self._last = self._last, now
+        if last is None or last[:2] != now[:2] or now[2] <= last[2]:
+            return False
+        speed = hypot(middle[0] - last[3][0], middle[1] - last[3][1]) / (now[2] - last[2])
+        return speed > (urgency.settings.walking_speed + urgency.settings.running_speed) / 2
+
+
 class HudView(Layer):
     """Draws a Hud over the 3D view; built again only when it changes."""
 
@@ -159,23 +182,20 @@ class HudView(Layer):
     def __init__(self, render2d, font=None) -> None:
         super().__init__(render2d, "hud", 40, font)
         self._shown: tuple | None = None
-        # G4-1: the gut is made once, first (under all the rest)
-        from frontend3d.colon3d import draw
+        # G4-1: the gut is made once, first (under all the rest); G4-3: it
+        # moves each moment (tick)
+        from frontend3d.colon3d import ColonView
 
-        self.gut = self._gut_box("gut")
-        draw(self, 0, 0, self.gut)
+        self.colon = ColonView(self, GUT_AT, GUT_SCALE)
+        self.gut = self.colon.box
         self.gut.hide()
 
-    def _gut_box(self, name: str):
-        """A node the gut, or its slime, is drawn under (at 0, 0)."""
-        box = self.root.attachNewNode(name)
-        box.setPos(GUT_AT[0], 0, -GUT_AT[1])
-        box.setScale(GUT_SCALE)
-        return box
+    def tick(self, dt: float, running: bool) -> None:
+        """G4-3: the gut squeezing, its anus, shaking as the player runs."""
+        if not self.gut.isHidden():
+            self.colon.tick(dt, running)
 
     def show(self, hud: Hud | None, size: tuple[int, int]) -> None:
-        from frontend3d.colon3d import draw_slime
-
         if (hud, size) == self._shown:
             return
         self._shown = (hud, size)
@@ -187,7 +207,7 @@ class HudView(Layer):
             return
         self.fit(size)
         self.gut.show()
-        draw_slime(self, 0, 0, hud.fill, self._gut_box("slime"))
+        self.colon.show(hud.fill)
         if hud.alarm:
             self.text("快忍不住了！", *WARNING_PLACE, 26, (255, 120, 110), "left", DARK)
         top = 36  # (the floor and the clock, at the right)

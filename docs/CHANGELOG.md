@@ -1609,6 +1609,17 @@ Commit：419657f
 - `debug3d`：`true_urgency`、`DebugView._draw_true_urgency`：右上角樓層與時間下方的 `TRUE_BAR`（300×20，藍色永久、橘色暫時，實際 80% 以上永久部分變紅），下方「實際 62.3%（永久 50.0＋暫時 12.3）」；跟其他除錯畫面一起按 1 開關，數值改變（到 0.1）才重畫。
 - 測試：新增 `test_colon3d::test_at_0_the_slime_is_already_up_to_the_top_right_bend`、`test_debug3d::test_the_true_urgency_stands_top_right_with_the_overlay`；修改 `test_colon3d::test_at_100_the_slime_is_out_of_the_anus_and_no_further`（0% 不再是 0、50% 在轉角與終點中間）、`test_hud3d::test_the_slime_goes_further_along_the_gut_as_it_gets_worse_and_the_gut_is_made_once`（長度改用頂點數；便意下降會退回；0% 時已到右上角，原本是沒有史萊姆）、`test_hud3d::test_what_is_said_stands_in_the_font_and_goes_away`（畫面文字拿掉「便意 30%」）。
 
+### G4-3 大腸會動：蠕動、括約肌、跑步晃動
+
+- 使用者：史萊姆滴出來太噁心，改成括約肌會擴張、超出肛門也能縮回去；加上大腸蠕動（結腸袋變大後縮小，同時換下一截變大，之後會用到）；史萊姆的粗細跟著腸壁；跑步時腸子整體晃動，與蠕動各自獨立，座標不寫死。G4-3 手測後（使用者）：蠕動加快一倍；前一波還沒到底就可以開始新一波，代表劇烈腹痛；跑步的晃動改成像手機震動，不是搖來搖去。
+- `colon3d` 改成純計算（`GutShape`、`walls`、`pose`／`Pose`、`Peristalsis`、`Sphincter`、`Shake`）與畫面 `ColonView` 兩層；取代 `gut()`、`slime_line()`、`draw()`、`draw_slime()`、`slime_widths()`、`DROP_PX`、`SLIME`、`SLIME_LUMP`、`HEAD_PX`。
+- 數字：每個袋子 0.3 秒鼓起再縮回、相鄰錯開 0.15 秒（原計畫 0.6、0.3，使用者要快一倍）、最多寬 35%；一波約 3 秒（19 個袋子），可同時有好幾波（同一個袋子取較大的），這階段每 8 秒自動一波；史萊姆含邊是腸壁半寬的 0.7；出肛門最多 6 px（`OVERFLOW_PX` 10→6），是比長還寬的圓頂；括約肌 0.3 秒開到半寬 6 px；跑步時像手機震動：橫向 23 Hz、縱向 31 Hz、±1.2 px、不傾斜（原計畫上下彈跳加左右擺動與傾斜，使用者改），0.05 秒到滿、停下 0.1 秒內靜止。
+- 腸道轉彎內側最多到彎的半徑 0.7 倍（`GutShape.room`）：原本靜止時就有 9 處內側邊緣倒退（尖角），袋子鼓起時更明顯，現在沒有。
+- 肛門口不再畫圓頭，改成開口兩側的肌肉（`LIP_PX`），跟著括約肌張開。
+- `hud3d`：`HudView.colon`（`ColonView`）、`tick(dt, running)`；`Pace` 判斷是否在跑。`game3d._frame` 每幀呼叫 `hud_view.tick`。
+- 每幀成本：靜止約 0.18 ms、蠕動中約 0.28 ms、便意每幀改變時約 0.56 ms；建立約 20 ms（一次）。`replay` 兩條 digest 不變（`3fdc42ff`、`53fb4196`，含 `--panda --offscreen`）。
+- 測試：`test_colon3d` 新增 `test_out_of_the_anus_it_can_go_back_in`、`test_the_slime_is_as_wide_as_the_gut_round_it`（取代 `test_the_slime_stays_inside_the_gut`）、`test_one_pouch_after_another_swells_and_shrinks_and_the_gut_is_still_again`（含快一倍）、`test_a_new_wave_can_start_before_the_last_is_through`、`test_the_anus_opens_as_the_slime_comes_and_shuts_as_it_goes_back`、`test_inside_a_turn_the_gut_does_not_fold_over`、`test_running_the_gut_buzzes_as_a_phone_and_it_stops_after`；修改 `test_at_100_the_slime_is_out_of_the_anus_and_no_further` → `test_at_100_the_slime_bulges_out_of_the_anus_as_a_dome_and_no_further`（不再測水滴，改測圓頂）；其他 `test_colon3d` 測試改讀 `shape()`。`test_hud3d` 新增 `test_the_gut_moves_each_moment_and_shakes_as_the_player_runs`、`test_the_view_tells_running_from_walking_and_not_up_the_stairs`；修改 `test_the_slime_goes_further_along_the_gut_as_it_gets_worse_and_the_gut_is_made_once`（史萊姆頂點數固定了，改量史萊姆頭的位置；位置用 `to_screen`；節點建一次改比對節點清單），移除 `_corners`。
+
 ### G5-1 基礎音效
 
 - `frontend3d/sound3d.py`：每幀比較前後兩個 `Snapshot`，得到要播的 `cues`。進上課、回到下課響鐘（合成的西敏寺鐘聲前兩句）；失敗那 2.5 秒的雞叫；成功時沖水加 approved；結算的不及格男女各一；隔間門開關的吱聲（三種隨機、音高略變）；門栓；NPC 用完隔間沖水（三段隨機）；選單換選項的輕點聲；確定與敲門由 `Game3D` 的按鍵、點擊直接播。

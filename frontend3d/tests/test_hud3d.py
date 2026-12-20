@@ -80,14 +80,8 @@ def test_a_whiles_urgency_looks_the_same_as_the_lasting_kind() -> None:
     assert hud_of(manager) == a_while
 
 
-def _corners(node) -> int:
-    """How many corners the shapes under ``node`` have (the longer the
-    slime, the more)."""
-    return sum(
-        found.node().getGeom(i).getVertexData().getNumRows()
-        for found in node.findAllMatches("**/+GeomNode")
-        for i in range(found.node().getNumGeoms())
-    )
+def _nodes(node) -> list:
+    return list(node.findAllMatches("**"))
 
 
 def test_the_slime_goes_further_along_the_gut_as_it_gets_worse_and_the_gut_is_made_once() -> None:
@@ -97,32 +91,85 @@ def test_the_slime_goes_further_along_the_gut_as_it_gets_worse_and_the_gut_is_ma
     manager = replay.start_route("restroom")
     view = HudView(NodePath("render2d"))
     gut = view.gut
+    made = _nodes(gut)
     reach = []
     for total in (5.0, 40.0, 75.0, 100.0):
         manager.urgency.base_urgency, manager.urgency.temporary_urgency = total, 0.0
         view.show(hud_of(manager), SIZE)
-        slime = view.root.find("slime")
-        assert not slime.isEmpty() and view.root.getChild(0) == gut and not gut.isHidden()
-        low, high = slime.getTightBounds(view.root)
+        view.tick(0.5, False)  # (the anus opening as the slime comes)
+        assert view.root.getChild(0) == gut and not gut.isHidden() and _nodes(gut) == made
+        now = view.colon.now
+        reach.append(now.head + now.out_px)
+        # G4-3: where the gut is on the screen, from the view (it shakes)
+        corner, far = view.colon.to_screen((0, 0)), view.colon.to_screen(SIZE)
+        assert corner == pytest.approx(GUT_AT) and far == pytest.approx((GUT_AT[0] + GUT_SCALE * SIZE[0], GUT_AT[1] + GUT_SCALE * SIZE[1]))
+        low, high = gut.getTightBounds(view.root)
         # (screen px; y is down the screen, -z)
-        reach.append(_corners(slime))
-        assert GUT_AT[0] - 1 <= low.x and high.x <= GUT_AT[0] + GUT_SCALE * SIZE[0] and -high.z >= GUT_AT[1] - 1
-        assert -low.z <= GUT_AT[1] + GUT_SCALE * SIZE[1]
-    assert reach == sorted(reach) and len(set(reach)) == 4
-    # G4-2 (the user): as a while's urgency goes, it goes back
+        assert corner[0] - 1 <= low.x and high.x <= far[0] and -high.z >= corner[1] - 1 and -low.z <= far[1]
+    assert reach == sorted(reach) and len(set(reach)) == 4 and view.colon.now.out_px > 0
+    # G4-2 (the user): as a while's urgency goes, it goes back (G4-3: in
+    # at the anus again)
     manager.urgency.base_urgency, manager.urgency.temporary_urgency = 50.0, 0.0
     view.show(hud_of(manager), SIZE)
-    assert _corners(view.root.find("slime")) < reach[-1]
+    assert view.colon.now.head < reach[-1] and view.colon.now.out_px == 0
     # G4-1.1 (the user): 1.2 times as large as it was drawn at first
-    low, high = gut.getTightBounds(view.root)
-    drawn_low, drawn_high = gut.getChild(0).getTightBounds(gut)
-    assert high.x - low.x == pytest.approx(1.2 * (drawn_high.x - drawn_low.x), rel=1e-3) and low.x >= 36
+    assert GUT_SCALE == 1.2 and gut.getScale().x == pytest.approx(1.2) and GUT_AT[0] >= 36
     # G4-2 (the user): at 0% it is already up to the top right corner
     manager.urgency.base_urgency = 0.0
     view.show(hud_of(manager), SIZE)
-    slime = view.root.find("slime")
-    low, high = slime.getTightBounds(view.root)
-    assert high.x > GUT_AT[0] + GUT_SCALE * 95 and 0 < _corners(slime) < reach[0]
+    head = view.colon.to_screen(view.colon.gut.line[view.colon.now.head])
+    assert head[0] > GUT_AT[0] + GUT_SCALE * 95 and view.colon.now.head < reach[0]
+
+
+def test_the_gut_moves_each_moment_and_shakes_as_the_player_runs() -> None:
+    """G4-3 (the user): the gut squeezes the slime on; running, all of it
+    shakes, the anchor staying where it is."""
+    from frontend3d.colon3d import BUZZ_PX, SETTLE_S, WAVE_EVERY_S
+    from frontend3d.hud3d import GUT_AT
+
+    manager = replay.start_route("restroom")
+    view = HudView(NodePath("render2d"))
+    view.show(hud_of(manager), SIZE)
+    made, texts = _nodes(view.root), sorted(n.node().getText() for n in view.root.findAllMatches("**/+TextNode"))
+    view.tick(WAVE_EVERY_S + 0.5, False)
+    assert view.colon.peristalsis.swells() and view.colon.to_screen((0, 0)) == pytest.approx(GUT_AT)
+    places = []
+    for _ in range(30):
+        view.tick(1 / 60, True)
+        places.append(view.colon.to_screen((0, 0)))
+    assert len(set(places)) > 15
+    assert all(abs(y - GUT_AT[1]) <= BUZZ_PX + 1e-6 and abs(x - GUT_AT[0]) <= BUZZ_PX + 1e-6 for x, y in places)
+    for _ in range(round(SETTLE_S * 60) + 1):
+        view.tick(1 / 60, False)
+    assert view.colon.to_screen((0, 0)) == pytest.approx(GUT_AT)
+    assert _nodes(view.root) == made  # (nothing made again)
+    assert sorted(n.node().getText() for n in view.root.findAllMatches("**/+TextNode")) == texts
+    view.show(None, SIZE)
+    view.tick(1.0, True)  # (hidden: still)
+    assert view.colon.to_screen((0, 0)) == pytest.approx(GUT_AT)
+
+
+def test_the_view_tells_running_from_walking_and_not_up_the_stairs() -> None:
+    """G4-3: from how far the player went in the break's time."""
+    from frontend3d.hud3d import Pace
+
+    manager = replay.start_route("restroom")
+    player, settings = manager.player, manager.urgency.settings
+    pace = Pace()
+    assert not pace.running(manager)  # (nothing to go by yet)
+
+    def go(speed: float, dt: float = 0.1) -> bool:
+        manager.break_s += dt
+        player.position.x += speed * dt
+        return pace.running(manager)
+
+    assert not go(settings.walking_speed)
+    assert go(settings.running_speed)
+    assert not go(0.0)
+    manager.floor += 1  # (up the stairs: far, but not running)
+    assert not go(settings.running_speed * 10)
+    assert go(settings.running_speed)
+    assert not go(settings.running_speed, dt=0.0)  # (paused)
 
 
 def test_what_is_said_stands_in_the_font_and_goes_away() -> None:

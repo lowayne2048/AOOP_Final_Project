@@ -1,25 +1,42 @@
 """G4-1: how urgent it is, drawn as a large intestine (the user's pictures:
 the shape of a cartoon colon, a little lopsided, in a deeper rose pink)
-that water-blue slime fills, from the caecum on along the gut, and at 100%
-it is out of the anus (G4-1.1). G4-2 (the user, to keep the player on
-edge): it is not the true urgency: at 0% the slime is already up to the
-bend from the transverse to the descending colon (``FLEXURE``), and goes
-on from there; as the urgency falls (a while's going) it goes back again.
-The true urgency is in the developer tools (debug3d).
+that water-blue slime fills, from the caecum on along the gut. G4-2 (the
+user, to keep the player on edge): it is not the true urgency: at 0% the
+slime is already up to the bend from the transverse to the descending
+colon (``FLEXURE``), and goes on from there; as the urgency falls (a
+while's going) it goes back again. The true urgency is in the developer
+tools (debug3d).
+
+G4-3 (the user): the gut moves.
+- It squeezes the slime on (``Peristalsis``): one pouch swells and
+  shrinks again as the next one swells, a wave from the caecum to the
+  rectum; a new one can start before the last is through (a bad cramp).
+  For now one every WAVE_EVERY_S; later the urgency shown will say when.
+- The anus is a ring of muscle (``Sphincter``): it opens as the slime
+  comes to it, the slime bulges out of it (at 100%, OVERFLOW_PX) and can
+  go back in, and it shuts again (no dripping: the user).
+- The slime is as wide as the gut round it (SLIME_FILL of it), fatter in
+  the pouches, thinner between them and in the anal canal.
+- Running, the whole of it buzzes as a phone does (``Shake``), on its
+  own, the wave or no wave: what is on the screen asks ``ColonView.to_screen`` where the gut
+  is, never GUT_AT.
 
 The gut is a line through the screen (``PATH``, px in a box ``SIZE``
 across, the caecum at the bottom left) with a half-width along it
-(``WIDTHS``), bulging in pouches (``POUCH_PX`` long) as a colon does; the
-slime is a narrower band inside it, as far along as the urgency. It does
-not tell a while's urgency from the lasting kind, nor change at 80% (the
-user: the player is not to know).
+(``WIDTHS``), bulging in pouches (``POUCH_PX`` long). Everything that
+works out a shape is here and plain Python (``GutShape``, ``pose``); the
+drawing (``ColonView``) is built once and only moves its corners after.
+It does not tell a while's urgency from the lasting kind, nor change at
+80% (the user: the player is not to know).
 """
 
 from __future__ import annotations
 
+from array import array
 from bisect import bisect_left
+from dataclasses import dataclass
 from functools import lru_cache
-from math import ceil, hypot, pi, sin
+from math import atan2, ceil, cos, hypot, inf, pi, sin
 
 SIZE = (120, 148)  # px across and down the box the gut is drawn in (and the slime out of it)
 # Through the middle of the gut, from the caecum (bottom left) up the
@@ -31,10 +48,7 @@ PATH = (
     (66, 25), (80, 16), (95, 13), (103, 24), (102, 46), (101, 68), (98, 86),
     (86, 96), (70, 94), (59, 99), (57, 109), (58, 118), (58, 125), (58, 132),
 )
-CANAL_PX, NECK_PX, CANAL_HALF = 14.0, 5.0, 3.2  # the anal canal: long, narrowing over, half-width
-# G4-1.1 (the user): at 100% the slime is past the anus, OVERFLOW_PX
-# out, a drop at its end.
-OVERFLOW_PX, DROP_PX = 10.0, 3.4
+CANAL_PX, NECK_PX, CANAL_HALF = 14.0, 5.0, 3.2  # the anal canal: long, narrowing over, half-width (shut)
 FLEXURE = (103, 24)  # G4-2: on PATH, where the slime is at 0%
 # The half-width (px) as far along the path to the canal (0 to 1): the
 # caecum stout, the descending colon and the sigmoid slimmer, the rectum
@@ -46,12 +60,28 @@ SMOOTH_FROM = 0.92  # (along) the rectum has no pouches
 APPENDIX = ((13, 104), (9, 110), (8, 116))  # hangs from the caecum
 APPENDIX_PX = 3.0  # its half-width
 RIM_PX = 2.6  # the dark edge round the gut
-SLIME = 0.52  # of the gut's half-width
-SLIME_LUMP, SLIME_LUMP_PX = 0.08, 13.0  # how lumpy the slime is, and how long a lump
-HEAD_PX = 6.0  # its rounder head
-BUBBLE_EVERY = 26  # points along the gut between its bubbles
 STEP_PX = 1.5  # between the points along the gut
 FILL_STEPS = 240  # the slime moves on in steps this fine (Hud.fill)
+TURN_SPAN, ROOM = 3, 0.7  # G4-3: (GutShape.room) points each way the turn is measured over
+
+# G4-3: the wave: each pouch swells (at most SWELL wider than it is) and
+# shrinks again in POUCH_S, the next starting LAG_S after it.
+POUCH_S, LAG_S, SWELL = 0.3, 0.15, 0.35  # (G4-3.1: twice as fast)
+WAVE_EVERY_S = 8.0  # (G4-3: for now; G4-4 is to say when)
+# The anus: open, the canal this wide (half, px); it opens or shuts in
+# OPEN_S, opening as the slime's head comes within NEAR_PX of the canal.
+OPEN_HALF, OPEN_S, NEAR_PX = 6.0, 0.3, 4.0
+OVERFLOW_PX = 6.0  # at 100% the slime bulges this far out of the anus
+DOME_MIDDLE, DOME_WIDER = 0.45, 0.3  # the dome's middle (of how far out), how much wider than in the canal
+LIP_PX = 1.9  # the ring of muscle at the anus, each side
+SLIME_FILL = 0.7  # of the gut's half-width round it
+SLIME_EDGE_PX = 1.4
+BUBBLE_EVERY = 26  # points along the gut between the slime's bubbles
+# Running: it buzzes as a phone does, BUZZ_PX each way, across and down
+# at BUZZ_HZ; at full in RISE_S, still again in SETTLE_S.
+BUZZ_PX, BUZZ_HZ = 1.2, (23.0, 31.0)
+RISE_S, SETTLE_S = 0.05, 0.1
+PIVOT = (SIZE[0] / 2, SIZE[1] / 2)  # (it tilts about the box's middle)
 
 GUT = (240, 150, 162)  # (the user's first picture, deeper)
 RIM = (198, 92, 108)
@@ -112,28 +142,434 @@ def _width(along: float) -> float:
     return WIDTHS[-1][1]
 
 
+@dataclass(frozen=True)
+class GutShape:
+    """The gut as it is drawn, still: worked out once (``shape``)."""
+
+    line: tuple[tuple[float, float], ...]  # the gut's middle, and on out of the anus (OVERFLOW_PX)
+    normals: tuple[tuple[float, float], ...]  # (each of line's, to its left)
+    gut: int  # how many of line's points are in the gut (the rest: out of the anus)
+    plain: tuple[float, ...]  # the gut's half-width, no pouches (the anal canal shut)
+    rest: tuple[float, ...]  # with its pouches, still
+    lift: tuple[float, ...]  # how much of a pouch's swelling each point gets (0-1)
+    pouch: tuple[int, ...]  # which pouch each point is in (-1: none, the rectum on)
+    spans: tuple[tuple[int, int], ...]  # each pouch's points (start, stop)
+    canal: int  # the first point of the anal canal
+    # G4-3: how far each point's band may go to its left and its right:
+    # inside a turn no further than the turn's middle (else it folds over)
+    room: tuple[tuple[float, float], ...]
+
+
 @lru_cache(maxsize=1)
-def gut() -> tuple[tuple[tuple[float, float], ...], tuple[float, ...], tuple[float, ...]]:
-    """The gut: points along its middle (px in the box), their half-width
-    with the pouches, and the same without."""
+def shape() -> GutShape:
     line = _spaced(_curve(PATH), STEP_PX)
     length = STEP_PX * (len(line) - 1) - CANAL_PX
-    plain, pouched = [], []
+    plain, rest, lift, pouch = [], [], [], []
+    canal = len(line)
     for i in range(len(line)):
         along = min(1.0, i * STEP_PX / length)
         width = _width(along)
         if i * STEP_PX > length:  # into the anal canal
+            canal = min(canal, i)
             narrow = min(1.0, (i * STEP_PX - length) / NECK_PX)
             width += (CANAL_HALF - width) * narrow * narrow * (3 - 2 * narrow)
         plain.append(width)
         if along >= SMOOTH_FROM:
-            pouched.append(width)
+            rest.append(width)
+            lift.append(0.0)
+            pouch.append(-1)
             continue
         # round pouches with a pinch between them, fading into the rectum
-        swell = sin(pi * ((i * STEP_PX) % POUCH_PX) / POUCH_PX) ** 0.7
+        part = ((i * STEP_PX) % POUCH_PX) / POUCH_PX
         fade = min(1.0, (SMOOTH_FROM - along) * length / POUCH_PX)
-        pouched.append(width * (1 + POUCH * (swell - 0.5) * 2 * fade))
-    return tuple(line), tuple(pouched), tuple(plain)
+        rest.append(width * (1 + POUCH * (sin(pi * part) ** 0.7 - 0.5) * 2 * fade))
+        lift.append(sin(pi * part) ** 0.5 * fade)  # (round, as a balloon)
+        pouch.append(int(i * STEP_PX // POUCH_PX))
+    spans = []
+    for k in range(max(pouch) + 1):
+        points = [i for i, p in enumerate(pouch) if p == k]
+        spans.append((points[0], points[-1] + 1))
+    (ax, ay), (bx, by) = line[-2], line[-1]
+    way = ((bx - ax) / STEP_PX, (by - ay) / STEP_PX)
+    out = [(bx + way[0] * STEP_PX * k, by + way[1] * STEP_PX * k) for k in range(1, round(OVERFLOW_PX / STEP_PX) + 1)]
+    everywhere = line + out
+    normals = _normals(everywhere)
+    return GutShape(
+        tuple(everywhere), tuple(normals), len(line), tuple(plain), tuple(rest),
+        tuple(lift), tuple(pouch), tuple(spans), canal, _room(everywhere, normals),
+    )
+
+
+def _room(line, normals) -> tuple[tuple[float, float], ...]:
+    """G4-3: (left, right) each point's band may reach: inside a turn
+    ROOM of how far off the turn's middle is."""
+    out = []
+    for i in range(len(line)):
+        a, b = max(0, i - TURN_SPAN), min(len(line) - 1, i + TURN_SPAN)
+        (ax, ay), (bx, by) = normals[a], normals[b]
+        turned = abs(atan2(ax * by - ay * bx, ax * bx + ay * by))
+        if turned < 1e-6:
+            out.append((inf, inf))
+            continue
+        radius = ROOM * (b - a) * STEP_PX / turned
+        # (the way on turning towards the left: the left is the inside;
+        # the way on is a normal turned back: (y, -x))
+        inside_left = (by - ay) * normals[i][0] - (bx - ax) * normals[i][1] > 0
+        out.append((radius, inf) if inside_left else (inf, radius))
+    return tuple(out)
+
+
+def flexure() -> int:
+    """G4-2: which of the gut's points is at FLEXURE."""
+    line = shape().line[: shape().gut]
+    return min(range(len(line)), key=lambda i: hypot(line[i][0] - FLEXURE[0], line[i][1] - FLEXURE[1]))
+
+
+def slime_reach(fill: float) -> int:
+    """How many of shape().line's points the slime is over at ``fill``
+    (0-1): at 0 up to the flexure, at 1 out of the anus."""
+    start, last = flexure(), len(shape().line) - 1
+    return start + round(max(0.0, min(1.0, fill)) * (last - start)) + 1
+
+
+def walls(gut: GutShape, swells=(), opening: float = 0.0) -> list[float]:
+    """G4-3: the gut's half-width at each point, its pouches ``swells``
+    (0-1 each, Peristalsis) and the anus ``opening`` (0-1, Sphincter)."""
+    out = list(gut.rest)
+    for k, swell in enumerate(swells):
+        if swell > 0:
+            for i in range(*gut.spans[k]):
+                out[i] *= 1 + SWELL * swell * gut.lift[i]
+    if opening > 0:
+        for i in range(gut.canal, gut.gut):
+            out[i] = gut.plain[i] + opening * max(0.0, OPEN_HALF - gut.plain[i])
+    return out
+
+
+@dataclass(frozen=True)
+class Pose:
+    """G4-3: the gut and the slime as they are this moment."""
+
+    walls: list[float]  # the gut's half-width at each of its points
+    slime: list[float]  # the slime's (0: not as far)
+    head: int  # the last gut point the slime is over
+    ahead_px: float  # how far its round head goes on past that (along the gut)
+    out_px: float  # how far it is out of the anus (0: not out)
+
+    def head_blob(self, gut: GutShape) -> tuple[float, float, float, float, float, float]:
+        """The slime's head: (x, y, along x, along y, half across, half
+        along). Out of the anus a round dome, wider as it comes further."""
+        (x, y), (nx, ny) = gut.line[self.head], gut.normals[self.head]
+        ux, uy = ny, -nx  # (on along the gut)
+        width = self.slime[self.head]
+        if not self.out_px:
+            return x, y, ux, uy, width, self.ahead_px
+        middle = DOME_MIDDLE * self.out_px
+        return (x + ux * middle, y + uy * middle, ux, uy,
+                width * (1 + DOME_WIDER * self.out_px / OVERFLOW_PX), self.out_px - middle)
+
+
+def pose(gut: GutShape, fill: float, swells=(), opening: float = 0.0) -> Pose:
+    reach = slime_reach(fill)
+    wall = walls(gut, swells, opening)
+    inside = min(reach, gut.gut)
+    slime = [SLIME_FILL * w for w in wall[:inside]] + [0.0] * (gut.gut - inside)
+    head = inside - 1
+    out_px = max(0, reach - gut.gut) * STEP_PX
+    # (its head round, but not out of the anus before it is out)
+    ahead = out_px if out_px else min(slime[head], (gut.gut - 1 - head) * STEP_PX)
+    return Pose(wall, slime, head, ahead, out_px)
+
+
+class Peristalsis:
+    """G4-3: waves squeezing the slime on: each pouch swells and shrinks in
+    ``pouch_s``, the next one starting ``lag_s`` after it. A new wave can
+    start before the last is through (the user: a bad cramp)."""
+
+    def __init__(self, pouches: int, every_s: float | None = WAVE_EVERY_S) -> None:
+        self.pouches = pouches
+        self.every_s = every_s  # (None: only when told, ``wave``)
+        self.pouch_s, self.lag_s = POUCH_S, LAG_S  # (a wave's, unless it is told)
+        self.waves: list[list[float]] = []  # each going: [since it started, strength, pouch_s, lag_s]
+        self._next_s = every_s
+
+    def wave(self, strength: float = 1.0, pouch_s: float | None = None, lag_s: float | None = None) -> None:
+        self.waves.append([0.0, strength, pouch_s or self.pouch_s, lag_s or self.lag_s])
+
+    @property
+    def active(self) -> bool:
+        return bool(self.waves)
+
+    def length_s(self, pouch_s: float | None = None, lag_s: float | None = None) -> float:
+        """How long a wave takes, the caecum to the rectum."""
+        return (self.pouches - 1) * (lag_s or self.lag_s) + (pouch_s or self.pouch_s)
+
+    def tick(self, dt: float) -> None:
+        for wave in self.waves:
+            wave[0] += dt
+        self.waves = [w for w in self.waves if w[0] < self.length_s(w[2], w[3])]
+        if self.every_s is not None:
+            self._next_s -= dt
+            if self._next_s <= 0:
+                self._next_s += self.every_s
+                self.wave()
+
+    def swells(self) -> tuple[float, ...]:
+        """How much each pouch is swollen (0-1; of two waves, the more)."""
+        if not self.waves:
+            return ()
+        out = [0.0] * self.pouches
+        for since, strength, pouch_s, lag_s in self.waves:
+            for k in range(self.pouches):
+                part = (since - k * lag_s) / pouch_s
+                if 0 < part < 1:
+                    out[k] = max(out[k], strength * sin(pi * part))
+        return tuple(out)
+
+
+class Sphincter:
+    """G4-3: the anus, opening (0-1) as the slime's head comes to the anal
+    canal, shutting as it goes back, OPEN_S for all the way."""
+
+    def __init__(self) -> None:
+        self.opening = 0.0
+
+    @staticmethod
+    def wanted(gut: GutShape, head: int) -> float:
+        near = NEAR_PX / STEP_PX
+        return max(0.0, min(1.0, (head - (gut.canal - near)) / near))
+
+    def tick(self, dt: float, gut: GutShape, head: int) -> float:
+        wanted, most = self.wanted(gut, head), max(0.0, dt) / OPEN_S
+        self.opening += max(-most, min(most, wanted - self.opening))
+        return self.opening
+
+
+class Shake:
+    """G4-3: running, the gut buzzes as a phone does (the user: not
+    swinging): (across, down px, tilt degrees) each moment; on its own,
+    whatever else the gut does."""
+
+    def __init__(self) -> None:
+        self.amount = 0.0  # (0-1)
+        self.time_s = 0.0
+
+    def tick(self, dt: float, running: bool) -> tuple[float, float, float]:
+        dt = max(0.0, dt)
+        if running:
+            self.amount = min(1.0, self.amount + dt / RISE_S)
+        else:
+            self.amount = max(0.0, self.amount - dt / SETTLE_S)
+        if self.amount < 1e-9:  # (still; not a sliver left over)
+            self.amount = 0.0
+            self.time_s = 0.0
+            return 0.0, 0.0, 0.0
+        self.time_s += dt
+        # (two quick shudders, across and down, never quite in step)
+        buzz = self.amount * BUZZ_PX
+        return buzz * sin(2 * pi * BUZZ_HZ[0] * self.time_s), buzz * sin(2 * pi * BUZZ_HZ[1] * self.time_s + 1.3), 0.0
+
+
+class _Band:
+    """A strip along some of the gut's points (``parts``: (start, stop)
+    each), as wide as it is told each time; only what changed is moved."""
+
+    def __init__(self, into, gut: GutShape, parts, color, scale: float = 1.0, grow: float = 0.0, side: float = 0.0):
+        from panda3d.core import Geom, GeomNode, GeomTriangles, GeomVertexData, GeomVertexFormat
+
+        self.points = [i for start, stop in parts for i in range(start, stop)]
+        self.frame = [(*gut.line[i], *gut.normals[i]) for i in self.points]
+        self.room = [gut.room[i] if side == 0 else (inf, inf) for i in self.points]
+        self.scale, self.grow, self.side = scale, grow, side
+        self.data = GeomVertexData("band", GeomVertexFormat.getV3(), Geom.UHDynamic)
+        self.data.setNumRows(2 * len(self.points))
+        drawn = GeomTriangles(Geom.UHStatic)
+        first = 0
+        for start, stop in parts:
+            for j in range(stop - start - 1):
+                a = 2 * (first + j)
+                drawn.addVertices(a, a + 1, a + 3)
+                drawn.addVertices(a, a + 3, a + 2)
+            first += stop - start
+        geom = Geom(self.data)
+        geom.addPrimitive(drawn)
+        node = GeomNode("band")
+        node.addGeom(geom)
+        self.node = into.attachNewNode(node)
+        self.node.setColor(*(c / 255 for c in (*color, 255)[:4]))
+        self._last: list[float | None] = [None] * len(self.points)
+
+    def set(self, widths) -> None:
+        scale, grow = self.scale, self.grow
+        new = [max(0.0, scale * widths[i] + grow) if widths[i] > 0 else 0.0 for i in self.points]
+        last = self._last
+        changed = [j for j in range(len(new)) if new[j] != last[j]]
+        if not changed:
+            return
+        low, high = changed[0], changed[-1] + 1
+        floats = array("f")
+        side = self.side
+        for (x, y, nx, ny), (left, right), w in zip(self.frame[low:high], self.room[low:high], new[low:high]):
+            mx, my = x + nx * w * side, y + ny * w * side
+            left, right = min(w, left), min(w, right)
+            floats.extend((mx + nx * left, 0.0, -(my + ny * left), mx - nx * right, 0.0, -(my - ny * right)))
+        corners = memoryview(self.data.modifyArray(0)).cast("B").cast("f")
+        corners[6 * low : 6 * high] = floats
+        self._last = new
+
+
+class _Blobs:
+    """Ellipses, each (x, y, along x, along y, half across, half along) as
+    it is told each time (0 wide: not there)."""
+
+    SIDES = 24
+
+    def __init__(self, into, count: int, color):
+        from panda3d.core import Geom, GeomNode, GeomTriangles, GeomVertexData, GeomVertexFormat
+
+        self.count = count
+        self.data = GeomVertexData("blobs", GeomVertexFormat.getV3(), Geom.UHDynamic)
+        self.data.setNumRows(count * (self.SIDES + 1))
+        drawn = GeomTriangles(Geom.UHStatic)
+        for k in range(count):
+            middle = k * (self.SIDES + 1)
+            for i in range(self.SIDES):
+                drawn.addVertices(middle, middle + 1 + i, middle + 1 + (i + 1) % self.SIDES)
+        geom = Geom(self.data)
+        geom.addPrimitive(drawn)
+        node = GeomNode("blobs")
+        node.addGeom(geom)
+        self.node = into.attachNewNode(node)
+        self.node.setColor(*(c / 255 for c in (*color, 255)[:4]))
+        self._turns = [(cos(2 * pi * i / self.SIDES), sin(2 * pi * i / self.SIDES)) for i in range(self.SIDES)]
+        self._last = None
+
+    def set(self, blobs) -> None:
+        blobs = tuple(blobs)
+        if blobs == self._last:
+            return
+        self._last = blobs
+        floats = array("f")
+        for x, y, ux, uy, across, along in blobs:
+            floats.extend((x, 0.0, -y))
+            for c, s in self._turns:
+                # (across: to the left of the way along)
+                px, py = x + ux * along * c - uy * across * s, y + uy * along * c + ux * across * s
+                floats.extend((px, 0.0, -py))
+        corners = memoryview(self.data.modifyArray(0)).cast("B").cast("f")
+        corners[:] = floats
+
+
+class ColonView:
+    """G4-3: the gut and its slime over the view: made once, then each
+    moment (``tick``) as the wave, the anus and the running have them.
+    ``box`` is laid at ``at`` (screen px, its top left) ``scale`` times as
+    large, shaking about it."""
+
+    def __init__(self, layer, at: tuple[float, float], scale: float, every_s: float | None = WAVE_EVERY_S) -> None:
+        self.at, self.scale = at, scale
+        self.gut = shape()
+        self.peristalsis = Peristalsis(len(self.gut.spans), every_s)
+        self.sphincter = Sphincter()
+        self.shake = Shake()
+        self.fill = 0.0
+        self.offset = (0.0, 0.0, 0.0)  # (Shake's)
+        self.box = layer.root.attachNewNode("gut")
+        self.box.setScale(scale)
+        self.inner = self.box.attachNewNode("colon")
+        self.inner.setPos(-PIVOT[0], 0, PIVOT[1])
+        self._place()
+        self._build(layer)
+        self.now: Pose | None = None
+        self.draw()
+
+    def _build(self, layer) -> None:
+        gut, inner = self.gut, self.inner
+        whole = [(0, gut.gut)]
+        tail = _spaced(_curve(APPENDIX), STEP_PX)
+        tail_widths = [APPENDIX_PX * (1 - 0.25 * i / max(1, len(tail) - 1)) for i in range(len(tail))]
+        self.walls, self.caps = [], []
+        for grow, color in ((RIM_PX, RIM), (0.0, GUT)):  # (the appendix: still)
+            points, triangles = band(tail, [w + grow for w in tail_widths])
+            layer.mesh(points, [color] * len(points), triangles, inner)
+            layer.ellipse(*tail[-1], tail_widths[-1] + grow, tail_widths[-1] + grow, color, into=inner)
+            self.walls.append(_Band(inner, gut, whole, color, grow=grow))
+            self.caps.append((_Blobs(inner, 1, color), grow))  # (the caecum's end; the anus is open)
+        # a short gleam on each pouch, nearer the outside of the turn
+        each = max(2, round(POUCH_PX / STEP_PX))
+        last = round(SMOOTH_FROM * (gut.gut - 1))
+        parts = [(start, start + each // 2 + 1) for start in range(each // 4, last - each // 2, each)]
+        self.gleam = _Band(inner, gut, parts, SHINE, scale=0.11, side=4.6)
+        # (SLIME_FILL of the gut to its edge's outside)
+        self.slime_edge = _Band(inner, gut, whole, SLIME_EDGE)
+        self.slime_edge_ends = _Blobs(inner, 2, SLIME_EDGE)
+        self.slime = _Band(inner, gut, whole, SLIME_BLUE, grow=-SLIME_EDGE_PX)
+        self.slime_ends = _Blobs(inner, 2, SLIME_BLUE)
+        self.slime_shine = _Band(inner, gut, whole, SLIME_SHINE, scale=0.2, side=2.2)
+        self.bubble_at = list(range(BUBBLE_EVERY // 2, gut.gut, BUBBLE_EVERY))
+        self.bubbles = _Blobs(inner, len(self.bubble_at) + 1, BUBBLE)  # (and the gleam on its head)
+        self.lips = _Blobs(inner, 2, RIM)
+
+    def _place(self) -> None:
+        dx, dy, tilt = self.offset
+        x, y = self.at[0] + PIVOT[0] * self.scale + dx, self.at[1] + PIVOT[1] * self.scale + dy
+        self.box.setPos(x, 0, -y)
+        self.box.setR(tilt)
+
+    def show(self, fill: float) -> None:
+        if fill != self.fill:
+            self.fill = fill
+            self.draw()
+
+    def tick(self, dt: float, running: bool) -> None:
+        self.peristalsis.tick(dt)
+        self.offset = self.shake.tick(dt, running)
+        self._place()
+        self.draw(dt)
+
+    def to_screen(self, point: tuple[float, float]) -> tuple[float, float]:
+        """Where a point of the gut's box (px) is on the screen, now."""
+        from panda3d.core import Point3
+
+        found = self.box.getParent().getRelativePoint(self.inner, Point3(point[0], 0, -point[1]))
+        return found.x, -found.z
+
+    def draw(self, dt: float = 0.0) -> None:
+        gut = self.gut
+        head = min(slime_reach(self.fill), gut.gut) - 1
+        opening = self.sphincter.tick(dt, gut, head)
+        now = self.now = pose(gut, self.fill, self.peristalsis.swells(), opening)
+        line, normals, wall, slime = gut.line, gut.normals, now.walls, now.slime
+        for band in (*self.walls, self.gleam):
+            band.set(wall)
+        x, y = line[0]
+        for blobs, grow in self.caps:
+            blobs.set([(x, y, 1.0, 0.0, wall[0] + grow, wall[0] + grow)])
+        for band in (self.slime_edge, self.slime, self.slime_shine):
+            band.set(slime)
+        # its two ends: round at the caecum, its head round (out of the
+        # anus: as far out as it is)
+        hx, hy, ux, uy, across, along = now.head_blob(gut)
+        for blobs, grow in ((self.slime_edge_ends, 0.0), (self.slime_ends, -SLIME_EDGE_PX)):
+            ahead = max(0.0, along + grow)
+            blobs.set([
+                (x, y, 1.0, 0.0, slime[0] + grow, slime[0] + grow),
+                (hx, hy, ux, uy, max(0.0, across + grow), ahead),
+            ])
+        bubbles = []
+        for k, i in enumerate(self.bubble_at):
+            if i < now.head - BUBBLE_EVERY // 3:
+                (px, py), (nx, ny), width = line[i], normals[i], slime[i]
+                side = -0.35 if k % 2 else 0.1
+                bubbles.append((px + nx * width * side, py + ny * width * side, 1.0, 0.0, 0.2 * width, 0.2 * width))
+            else:
+                bubbles.append((0.0, 0.0, 1.0, 0.0, 0.0, 0.0))
+        (nx, ny), width = normals[now.head], slime[now.head]
+        bubbles.append((hx + nx * 0.45 * width, hy + ny * 0.45 * width, 1.0, 0.0, 0.24 * width, 0.24 * width))
+        self.bubbles.set(bubbles)
+        # the ring of muscle round the anus, as wide open as it is
+        (ax, ay), (nx, ny), width = line[gut.gut - 1], normals[gut.gut - 1], wall[gut.gut - 1] + RIM_PX / 2
+        self.lips.set([(ax + nx * width * s, ay + ny * width * s, 1.0, 0.0, LIP_PX, LIP_PX) for s in (1, -1)])
 
 
 def band(line, widths, side: float = 0.0) -> tuple[list, list]:
@@ -147,90 +583,3 @@ def band(line, widths, side: float = 0.0) -> tuple[list, list]:
         a = 2 * i
         triangles += [(a, a + 1, a + 3), (a, a + 3, a + 2)]
     return points, triangles
-
-
-@lru_cache(maxsize=1)
-def slime_line() -> tuple[tuple[tuple[float, float], ...], tuple[float, ...]]:
-    """Where the slime can go (the gut, and out of the anus OVERFLOW_PX
-    on), and the gut's plain half-width there."""
-    line, _, plain = gut()
-    (ax, ay), (bx, by) = line[-2], line[-1]
-    way = ((bx - ax) / STEP_PX, (by - ay) / STEP_PX)
-    out = [(bx + way[0] * STEP_PX * k, by + way[1] * STEP_PX * k) for k in range(1, round(OVERFLOW_PX / STEP_PX) + 1)]
-    return line + tuple(out), plain + (CANAL_HALF,) * len(out)
-
-
-def flexure() -> int:
-    """G4-2: which of the gut's points is at FLEXURE."""
-    line = gut()[0]
-    return min(range(len(line)), key=lambda i: hypot(line[i][0] - FLEXURE[0], line[i][1] - FLEXURE[1]))
-
-
-def slime_reach(fill: float) -> int:
-    """How many of slime_line's points the slime is over at ``fill``
-    (0-1): at 0 up to the flexure, at 1 out of the anus."""
-    start, last = flexure(), len(slime_line()[0]) - 1
-    return start + round(max(0.0, min(1.0, fill)) * (last - start)) + 1
-
-
-def draw(layer, x: float, y: float, into=None) -> object:
-    """The gut, empty, its box's top left at (x, y)."""
-
-    node = (into or layer.root).attachNewNode("colon")
-    line, pouched, _ = gut()
-    at = [(x + px, y + py) for px, py in line]
-    tail = [(x + px, y + py) for px, py in _spaced(_curve(APPENDIX), STEP_PX)]
-    tail_widths = [APPENDIX_PX * (1 - 0.25 * i / max(1, len(tail) - 1)) for i in range(len(tail))]
-    for grow, color in ((RIM_PX, RIM), (0.0, GUT)):
-        for points, widths in ((tail, tail_widths), (at, pouched)):
-            shape = band(points, [w + grow for w in widths])
-            layer.mesh(shape[0], [color] * len(shape[0]), shape[1], node)
-            for end, width in ((points[0], widths[0]), (points[-1], widths[-1])):
-                layer.ellipse(end[0], end[1], width + grow, width + grow, color, into=node)
-    # a short gleam on each pouch, nearer the outside of the turn
-    each = max(2, round(POUCH_PX / STEP_PX))
-    last = round(SMOOTH_FROM * (len(at) - 1))
-    for start in range(each // 4, last - each // 2, each):
-        stretch = slice(start, start + each // 2 + 1)
-        shape = band(at[stretch], [0.11 * w for w in pouched[stretch]], side=4.6)
-        layer.mesh(shape[0], [SHINE] * len(shape[0]), shape[1], node)
-    return node
-
-
-def slime_widths(reach: int) -> list[float]:
-    """The slime's half-width at each of its ``reach`` points: a little
-    lumpy, its head rounder."""
-    plain = slime_line()[1]
-    out = []
-    for i in range(reach):
-        lump = 1 + SLIME_LUMP * sin(2 * pi * i * STEP_PX / SLIME_LUMP_PX)
-        head = 1 + 0.18 * max(0.0, 1 - (reach - 1 - i) * STEP_PX / HEAD_PX)
-        out.append(SLIME * plain[i] * lump * head)
-    return out
-
-
-def draw_slime(layer, x: float, y: float, fill: float, into=None):
-    """The slime at ``fill`` (0-1, slime_reach) in the gut drawn at (x, y)."""
-    reach = slime_reach(fill)
-    node = (into or layer.root).attachNewNode("slime")
-    line = slime_line()[0]
-    at = [(x + px, y + py) for px, py in line[:reach]]
-    inner = slime_widths(reach)
-    out = reach > len(gut()[0])  # (out of the anus: a drop at its end)
-    for grow, color in ((1.4, SLIME_EDGE), (0.0, SLIME_BLUE)):
-        widths = [w + grow for w in inner]
-        shape = band(at, widths)
-        layer.mesh(shape[0], [color] * len(shape[0]), shape[1], node)
-        head = max(widths[-1], DROP_PX + grow) if out else widths[-1]
-        for end, width in ((at[0], widths[0]), (at[-1], head)):
-            layer.ellipse(end[0], end[1], width, width, color, into=node)
-    shine = band(at, [0.2 * w for w in inner], side=2.2)
-    layer.mesh(shine[0], [SLIME_SHINE] * len(shine[0]), shine[1], node)
-    normals = _normals(at)
-    for i in range(BUBBLE_EVERY // 2, reach - BUBBLE_EVERY // 3, BUBBLE_EVERY):
-        (px, py), (nx, ny), width = at[i], normals[i], inner[i]
-        side = -0.35 if (i // BUBBLE_EVERY) % 2 else 0.1
-        layer.ellipse(px + nx * width * side, py + ny * width * side, 0.2 * width, 0.2 * width, BUBBLE, into=node)
-    (px, py), (nx, ny), width = at[-1], normals[-1], inner[-1]
-    layer.ellipse(px + nx * 0.45 * width, py + ny * 0.45 * width, 0.24 * width, 0.24 * width, SLIME_SHINE, into=node)
-    return node

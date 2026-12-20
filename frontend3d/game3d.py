@@ -174,7 +174,7 @@ class Game3D:
 
         from frontend3d.camera3d import setup_lens
 
-        from frontend3d.hud3d import HudView, MapView
+        from frontend3d.hud3d import HudView, MapView, Pace
         from frontend3d.menu3d import MenuView
         from frontend3d.mouse_look import MouseLook
 
@@ -209,6 +209,7 @@ class Game3D:
             base.accept(alt, self.toggle_fullscreen)
         self.menu_view = MenuView(base.render2d)
         self.hud_view = HudView(base.render2d, self.menu_view.font)
+        self.pace = Pace()  # G4-3: whether the player runs (the gut shakes)
         self.map_view = MapView(base.render2d, self.menu_view.font)
         from frontend3d.intro3d import IntroView
 
@@ -370,6 +371,7 @@ class Game3D:
         manager = self.frontend.manager
         intro = manager.state in (GameState.LOADING, GameState.FLY_IN)
         self.hud_view.show(None if intro else hud_of(manager), self._window_size())
+        self.hud_view.tick(dt, self.pace.running(manager))
         self.intro_view.show(manager, self._window_size())
         if self.tools is not None:
             self._show_tools()
