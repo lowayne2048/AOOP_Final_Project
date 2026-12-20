@@ -426,7 +426,8 @@ class FloorJourney(Outside):
         if trip in self._judged or not lines or any(len(queue) < settings.full_line for queue in lines):
             return None
         self._judged.add(trip)
-        wait_here = min(len(queue) for queue in lines) * settings.mean_use_s
+        shortest = min(len(queue) for queue in lines)
+        wait_here = shortest * settings.mean_use_s
         recalled = {
             floor: self.memory.recall(who, there._host.restroom_id, now, settings)
             for floor, there in self.other_floors.items()
@@ -434,7 +435,7 @@ class FloorJourney(Outside):
         elsewhere = {} if self.memory.moves(who) >= settings.max_moves else {
             floor: self.walk_s(trip, floor) + wait_there_s(recalled[floor], settings) for floor in self.other_floors
         }
-        choice = when_full(self._motives(trip), trip.npc.CUT_IN_CHANCE, wait_here, elsewhere, settings)
+        choice = when_full(self._motives(trip), trip.npc.CUT_IN_CHANCE, wait_here, elsewhere, settings, shortest)
         for there in self.other_floors.values():  # (what it did last is what counts)
             there.full_choices.pop(trip, None)
             there.full_memory.pop(trip, None)

@@ -41,7 +41,7 @@ def test_cutting_in_comes_first_as_likely_as_ever() -> None:
 
 def test_not_in_a_hurry_one_goes_back_to_class() -> None:
     calm = Motives(nearest=0.0, cut_in=0.99, urgency=0.3, faster_floor=0.9, risk=0.9)
-    assert when_full(calm, 0.05, 90, {3: 30}, SETTINGS) is GO_BACK
+    assert when_full(calm, 0.05, 90, {3: 30}, SETTINGS, line=3) is GO_BACK  # (B2: 0.35 with 3)
     assert when_full(calm, 0.05, 90, {3: 30}, ChoiceSettings(urgent_above=0.2)) == TryAnotherFloor(3)
 
 
@@ -61,6 +61,20 @@ def test_in_a_hurry_one_goes_where_it_is_sooner_and_one_dares() -> None:
     assert when_full(HURRIED, 0.05, 90, elsewhere, ChoiceSettings(risk_above=1.0)) is WAIT
     labels = [choice.label for choice in (CUT_IN, GO_BACK, WAIT, TryAnotherFloor(3))]
     assert labels == ["插隊", "回教室", "排隊", "改去 3F"]
+
+
+def test_with_two_in_line_one_leans_to_waiting_with_three_to_leaving() -> None:
+    """B2 (the user): the thresholds go by the shortest line."""
+    elsewhere = {3: 30.0}
+    torn = Motives(nearest=0.0, cut_in=0.99, urgency=0.9, faster_floor=0.9, risk=0.55)
+    assert when_full(torn, 0.05, 90, elsewhere, SETTINGS, line=2) is WAIT
+    assert when_full(torn, 0.05, 90, elsewhere, SETTINGS, line=3) == TryAnotherFloor(3)
+    assert when_full(torn, 0.05, 120, elsewhere, SETTINGS, line=4) == TryAnotherFloor(3)  # (more: as 3)
+    calm = Motives(nearest=0.0, cut_in=0.99, urgency=0.3, faster_floor=0.9, risk=0.9)
+    assert when_full(calm, 0.05, 90, elsewhere, SETTINGS, line=2) == TryAnotherFloor(3)
+    assert when_full(calm, 0.05, 90, elsewhere, SETTINGS, line=3) is GO_BACK
+    # One number: any line.
+    assert ChoiceSettings(risk_above=0.5).at_line(0.5, 3) == 0.5
 
 
 def test_a_restroom_not_seen_is_reckoned_with_nobody_in_line_and_someone_inside() -> None:
@@ -113,10 +127,10 @@ def test_each_does_what_its_motives_say_and_the_counts_add_up() -> None:
     for (trip, _), (room_id, choice, motives) in found.items():
         if motives.cut_in < trip.npc.CUT_IN_CHANCE:
             assert isinstance(choice, CutIn)
-        elif motives.urgency <= SETTINGS.urgent_above:
+        elif motives.urgency <= min(SETTINGS.urgent_above):  # (B2: by the line, from 2 on)
             assert isinstance(choice, GoBackToClass)
         elif isinstance(choice, TryAnotherFloor):
-            assert motives.risk > SETTINGS.risk_above and choice.floor != floor_of(room_id)
+            assert motives.risk > min(SETTINGS.risk_above) and choice.floor != floor_of(room_id)
     counts = sum((traffic.outside.full_counts for traffic in manager.school.traffic.values()), Counter())
     assert sum(counts.values()) == len(found)
 

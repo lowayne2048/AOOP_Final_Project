@@ -31,6 +31,11 @@ M5-2c-1, finding every line of a restroom ``full_line`` long or longer
    line but someone in the stall, half ``mean_use_s``): there is sooner and
    ``risk`` is over ``risk_above``, one goes; else waits in line.
 
+B2 (the user): the two thresholds go by how many are in the shortest line
+(``urgent_above``, ``risk_above``: one for ``full_line`` people, the next for
+one more, the last for any more): with 2, one leans a little to waiting;
+with 3, a little to leaving.
+
 M5-2c-2, a pupil's own memory (``RestroomMemory``; the user chose to let one
 move on any number of times, what one saw counting for ``memory_s``): at
 every restroom one comes to, the shortest line one sees there is remembered.
@@ -61,12 +66,14 @@ class ChoiceSettings:
     down_above: float = 0.5
     # M5-2c-1: every line this long or longer, a restroom is full.
     full_line: int = 2
-    # M5-2c-1: not over this, one is not in a hurry (back to class).
-    urgent_above: float = 0.3
+    # M5-2c-1: not over this, one is not in a hurry (back to class); B2: by
+    # the shortest line, from ``full_line`` on (one number: any line).
+    urgent_above: float | tuple[float, ...] = (0.25, 0.35)
     # M5-2c-1: over this, the fastest other floor's restroom, else the next.
     faster_floor_above: float = 0.3
-    # M5-2c-1: over this, one takes the risk of going there.
-    risk_above: float = 0.5
+    # M5-2c-1: over this, one takes the risk of going there; B2: by the
+    # shortest line, as ``urgent_above``.
+    risk_above: float | tuple[float, ...] = (0.7, 0.4)
     # M5-2c-1: how long one is in a stall, as people reckon (s); it may
     # change with the length of the break.
     mean_use_s: float = sum(NormalUseBehavior.DURATION_RANGE_S) / 2
@@ -74,6 +81,14 @@ class ChoiceSettings:
     memory_s: float = 90.0
     # M5-2c-2: one moves on to another floor's restroom this often at most.
     max_moves: int = 3
+
+    def at_line(self, threshold: float | tuple[float, ...], line: int | None) -> float:
+        """B2: ``threshold`` for a shortest line of ``line`` (None: of
+        ``full_line``)."""
+        if isinstance(threshold, (int, float)):
+            return float(threshold)
+        index = 0 if line is None else max(0, line - self.full_line)
+        return threshold[min(index, len(threshold) - 1)]
 
 
 SETTINGS = ChoiceSettings()
@@ -222,20 +237,22 @@ def when_full(
     wait_here_s: float,
     elsewhere_s: Mapping[int, float],
     settings: ChoiceSettings | None = None,
+    line: int | None = None,
 ) -> WhenFull:
     """What someone of ``motives`` does at a full restroom: waiting there
     ``wait_here_s``, or ``elsewhere_s`` getting to and waiting at each other
-    floor's (floor: s; none: no other to go to)."""
+    floor's (floor: s; none: no other to go to); B2: ``line`` in the
+    shortest line (None: ``full_line``)."""
     settings = settings or SETTINGS
     if motives.cut_in < cut_in_chance:
         return CUT_IN
-    if motives.urgency <= settings.urgent_above:
+    if motives.urgency <= settings.at_line(settings.urgent_above, line):
         return GO_BACK
     if not elsewhere_s:
         return WAIT
     ranked = sorted(elsewhere_s, key=lambda floor: (elsewhere_s[floor], floor))
     floor = ranked[0] if motives.faster_floor > settings.faster_floor_above or len(ranked) == 1 else ranked[1]
-    if elsewhere_s[floor] < wait_here_s and motives.risk > settings.risk_above:
+    if elsewhere_s[floor] < wait_here_s and motives.risk > settings.at_line(settings.risk_above, line):
         return TryAnotherFloor(floor)
     return WAIT
 
