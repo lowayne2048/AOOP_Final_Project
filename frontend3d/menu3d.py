@@ -78,7 +78,8 @@ def _buttons(rects, labels, chosen=None) -> tuple[Button, ...]:
     return tuple(Button(tuple(rect), *labels[action], action, action == chosen) for action, rect in rects.items())
 
 
-REASONS = {"urgency": "忍不住了！", "give_up": "兜不住洗。", "caught": "被當成變態了！"}
+REASONS = {"urgency": "忍不住了！", "give_up": "兜不住洗。", "caught": "被當成變態了！",
+           "late": "上課鐘響時還在異性廁所"}
 INK = (52, 58, 68)  # G1: on the cover's soft white
 SOFT_WHITE = (234, 240, 246, 255)  # G1.1 (the user): a cool white
 QUIET = (146, 153, 164)  # G3: the lesser words on white and paper

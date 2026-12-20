@@ -52,7 +52,10 @@ TRANSITIONS: dict[TripPhase, frozenset[TripPhase]] = {
         TripPhase.QUEUED,        # choose again
         TripPhase.TO_EXIT,
     }),
-    TripPhase.OPENING_DOOR: frozenset({TripPhase.ENTERING}),
+    TripPhase.OPENING_DOOR: frozenset({
+        TripPhase.ENTERING,
+        TripPhase.TO_EXIT,       # G4-5b: the restroom cleared out
+    }),
     TripPhase.ENTERING: frozenset({
         TripPhase.USING,
         TripPhase.OPENING_TO_LEAVE,  # B3-1: found the toilet clogged

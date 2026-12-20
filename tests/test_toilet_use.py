@@ -332,6 +332,10 @@ def test_using_the_other_restroom_still_counts() -> None:
     _press(manager, pygame.K_l)
 
     get_it_out(manager)
+    # G4-5b: done in the other's restroom, a success once out of it
+    assert manager.state is GameState.PLAYING
+    _stand_at(manager, (3925, 560))
+    manager.update(1 / 60, _keys())
 
     assert manager.state is GameState.SUCCESS
 

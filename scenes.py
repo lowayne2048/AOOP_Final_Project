@@ -92,6 +92,10 @@ RESULTS_S = 5.0
 CAUGHT_SAY_S = 1.5
 CAUGHT_SHAKE_S = 1.5
 CAUGHT_S = CAUGHT_SAY_S + CAUGHT_SHAKE_S
+# G4-5b (the user): hidden in a stall of the other gender's restroom this
+# long before the bell, everyone else leaves it (RestroomTraffic.clear_out).
+CLEAR_OUT_S = 20.0
+DONE_THERE_LINE = "拉完了！趁上課前溜出去，別被看到。"
 # G2: the loading screen's photos (frontend3d.intro3d), each this long; it
 # goes on once they are all seen, or skipped (only once the world is
 # built: ``world_ready``, which the front end sets); then the fly-in.
@@ -169,6 +173,9 @@ class SceneManager:
         self.sneaking = False
         # G4-5a: sitting on a toilet, getting it out (None: not)
         self.defecation: Defecation | None = None
+        # G4-5b: done in the other gender's restroom, it is a success only
+        # once out of it (its id; None: not so)
+        self.sneak_out_of: str | None = None
         # 07T-2a, debug only: the player's urgency stands still.
         self.urgency_frozen = False
         # 07B-3a.2: how long the player has stood where they are (NPCs wait
@@ -317,8 +324,11 @@ class SceneManager:
         if reeling:
             actual_speed = 0.0
         activity = self._activity_for_speed(actual_speed)
+        self._clear_out()
         self._update_restrooms(dt)
         if self._caught(dt):
+            return
+        if self._sneaked_out():
             return
         self._end_of_break()
         if self.urgency_frozen or self.defecation is not None:  # (G4-5a: sitting, it grows no more)
@@ -342,7 +352,13 @@ class SceneManager:
         counted = sitting.push(self.break_s, self.urgency)
         if sitting.done:
             self.defecation = None
-            self.complete_attempt()
+            if self._other_kinds(sitting.stall.restroom_id):
+                # G4-5b (the user): out of there unseen before the bell first
+                self.sneak_out_of = sitting.stall.restroom_id
+                if isinstance(self.current_scene, FloorScene):
+                    self.current_scene._show_message(DONE_THERE_LINE)
+            else:
+                self.complete_attempt()
         return counted
 
     def stand_up(self) -> None:
@@ -360,6 +376,46 @@ class SceneManager:
                 return place[0]
         return None
 
+    def _other_kinds(self, room_id: str) -> bool:
+        """Whether ``room_id`` is a restroom of the other gender's."""
+        player = self.player
+        return player is not None and restroom_kind(room_id) == other_kind(player.gender)
+
+    def _restroom_here(self):
+        """The restroom (FloorRestroom) the player is in on this floor, if
+        any."""
+        scene, player = self.current_scene, self.player
+        if not isinstance(scene, FloorScene) or player is None:
+            return None
+        at = player.rect.center
+        return next((room for room in scene.plan.npc_restrooms if _within(room.map.walkable_bounds, at)), None)
+
+    def _clear_out(self) -> None:
+        """G4-5b (the user): hidden in a stall of the other gender's restroom
+        in the last CLEAR_OUT_S of the break, everyone but those in its
+        stalls leaves it, and nobody else comes in."""
+        scene = self.current_scene
+        if not isinstance(scene, FloorScene) or self.break_left_s > CLEAR_OUT_S:
+            return
+        stall = scene.current_stall()
+        if stall is None or not self._other_kinds(stall.restroom_id):
+            return
+        traffic = self.school.traffic.get(stall.restroom_id)
+        if traffic is not None:
+            traffic.clear_out()
+
+    def _sneaked_out(self) -> bool:
+        """G4-5b: done in the other gender's restroom and out of it now (not
+        seen: _caught first): a success."""
+        room_id = self.sneak_out_of
+        if room_id is None:
+            return False
+        room = self._restroom_here()
+        if room is not None and room.room_id == room_id:
+            return False
+        self.sneak_out_of = None
+        return self.complete_attempt()
+
     def _caught(self, dt: float) -> bool:
         """B5: seen in the other gender's restroom (caught.Watch): the one
         who saw cries out, and it is over."""
@@ -371,7 +427,7 @@ class SceneManager:
             self.watch.follow(trips)
             return False
         at = player.rect.center
-        room = next((room for room in scene.plan.npc_restrooms if _within(room.map.walkable_bounds, at)), None)
+        room = self._restroom_here()
         stall = scene.current_stall()
         walls = [] if room is None else [pygame.Rect(wall) for wall in (*room.map.walls, *room.map.partitions)]
         seen_by = self.watch.update(
@@ -412,13 +468,21 @@ class SceneManager:
 
     def _to_class(self) -> None:
         """M5-3b: class, and then the next break; G1: after the last
-        break, none (urgency would be full: a failure)."""
+        break, none (urgency would be full: a failure). G4-5b (the user):
+        done in the other gender's restroom and still in there, a failure;
+        not done in there, the class adds more."""
+        if self.sneak_out_of is not None:
+            self.finish_attempt(FailureReason.LATE)
+            return
         if self.break_number >= LAST_BREAK:
             self.finish_attempt(FailureReason.URGENCY)
             return
         # G4-4 (the user): a class adds to the lasting urgency (full: over
         # at the bell)
         if self.urgency is not None and not self.urgency_frozen:
+            room = self._restroom_here()
+            if room is not None and self._other_kinds(room.room_id):
+                self.urgency.add_lasting(self.urgency.settings.caught_short_lasting)
             self.urgency.add_lasting(self.urgency.settings.class_lasting)
             if self.urgency.check_failure():
                 self.finish_attempt(FailureReason.URGENCY)
@@ -531,6 +595,7 @@ class SceneManager:
         self.rewards = Rewards()
         self.sneaking = False
         self.defecation = None
+        self.sneak_out_of = None
         gender = self.character_session.gender
         class_number = self.character_session.class_number
         player = Player(*classroom_spawn(class_number))
@@ -646,6 +711,7 @@ class SceneManager:
         self.floor = HOME_FLOOR
         self.urgency = None
         self.defecation = None
+        self.sneak_out_of = None
         self.mouse_position = (-1, -1)
         self.current_scene = StartScene(self)
         self.state = GameState.START

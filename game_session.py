@@ -6,6 +6,7 @@ class FailureReason(Enum):
     URGENCY = "urgency"
     GIVE_UP = "give_up"
     CAUGHT = "caught"  # B5: seen in the other gender's restroom
+    LATE = "late"  # G4-5b: still in the other gender's restroom at the bell
 
 
 @dataclass

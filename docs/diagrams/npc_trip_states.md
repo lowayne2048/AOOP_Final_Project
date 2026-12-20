@@ -22,6 +22,7 @@ stateDiagram-v2
     TO_STALL --> TO_EXIT: 重選後每條隊都滿
 
     OPENING_DOOR --> ENTERING: 門全開
+    OPENING_DOOR --> TO_EXIT: G4-5b 清場（玩家躲在異性廁所的隔間，鐘響前 20 秒）
     ENTERING --> USING: 走到隔間內
     ENTERING --> OPENING_TO_LEAVE: B3-1 馬桶阻塞，出去另選
     USING --> OPENING_TO_LEAVE: 使用完畢，開鎖開門
@@ -47,6 +48,8 @@ stateDiagram-v2
 | `STEPPING_OUT` | 走出門口（擋住門不讓它關） | 不繞路 |
 | `TO_EXIT` | 沿走道走到廁所出口 | 可繞路 |
 | `TO_CLASSROOM` | 沿走廊走回教室（走較近的門；被擋在門口時直接進去） | 可繞路 |
+
+G4-5b 清場（`RestroomTraffic.clear_out()`）：在 `TO_RESTROOM`（已進廁所）、`QUEUED`、`TO_STALL`、`OPENING_DOOR` 的人直接轉 `TO_EXIT`（沿用上表既有的轉移，只有 `OPENING_DOOR --> TO_EXIT` 是新的）；在隔間裡的（`ENTERING` 到 `STEPPING_OUT`）照常。之後這節下課才走到門口的人一進門就轉 `TO_EXIT`（`_arrive`），之後要重選隔間的人也一律 `TO_EXIT`（`_head_for_a_stall`）。
 
 移動本身（前瞻繞行、讓路、穿過保險、被玩家擋住的判斷）由 `npc_walker.py` 的 `NPCWalker` 負責，與狀態無關。
 

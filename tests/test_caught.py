@@ -174,4 +174,5 @@ def test_unseen_in_a_shut_stall_of_the_womens_a_boy_may_use_the_toilet() -> None
     _run(manager, 2.0)
     assert manager.state is GameState.PLAYING
     get_it_out(manager)  # (G4-5a: sitting, then pushing it all out)
-    assert manager.state is GameState.SUCCESS
+    # (G4-5b: done, out of there before it is a success: tests/test_sneak_out.py)
+    assert manager.state is GameState.PLAYING and manager.sneak_out_of == "womens"

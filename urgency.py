@@ -37,6 +37,9 @@ class UrgencySettings:
     wall_running_penalty: float = 4.0
     # G4-4 (the user): lasting urgency a class adds
     class_lasting: float = 10.0
+    # G4-5b (the user): what the class adds over that, the bell catching
+    # the player in the other gender's restroom not done
+    caught_short_lasting: float = 15.0
 
 
 class UrgencySystem:

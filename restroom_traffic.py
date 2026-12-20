@@ -152,6 +152,9 @@ class RestroomTraffic:
         self._bodies: Bodies | None = None
         # Times an NPC had to pass through other NPCs (a jam), for checks.
         self.pass_throughs = 0
+        # G4-5b: cleared out for the player hiding here (clear_out): nobody
+        # else goes in this break.
+        self.cleared = False
         # What a trip does each frame, by its phase.
         self._steps: dict[TripPhase, TripStep] = {
             TripPhase.TO_RESTROOM: self._step_to_restroom,
@@ -431,6 +434,33 @@ class RestroomTraffic:
             walker.excused = True
             self._player_notices.append(trip.npc.EXCUSE_LINE)
 
+    # --- G4-5b: cleared out ----------------------------------------------------
+
+    def clear_out(self) -> None:
+        """G4-5b (the user): the player hiding in one of its stalls near the
+        bell, everyone leaves but those in the stalls (ENTERING, USING,
+        OPENING_TO_LEAVE, STEPPING_OUT: they go on as ever); those in line,
+        on their way to a stall or at its door go out, and for the rest of
+        the break nobody else comes in (those on their way turn back at the
+        door, ``_arrive``)."""
+        if self.cleared:
+            return
+        self.cleared = True
+        self.arrivals.stop()
+        for trip in list(self._trips):
+            phase = trip.phase
+            if phase is TripPhase.TO_RESTROOM and trip.npc.location != self.restroom_id:
+                continue  # (not in yet)
+            if phase is TripPhase.QUEUED and trip.queue is not None:
+                trip.queue.remove(trip.npc)
+            elif phase is TripPhase.OPENING_DOOR and trip.stall is not None:
+                self._stall_manager.leave_stall(trip.npc, trip.stall)
+            elif phase not in (TripPhase.TO_RESTROOM, TripPhase.TO_STALL):
+                continue
+            trip.queue, trip.stall, trip.has_turn = None, None, False
+            trip.paused_at, trip.door_pause_s = None, 0.0
+            self._head_for_exit(trip)
+
     # --- Getting past a line (07B-3a) ----------------------------------------
 
     def place_if_free(self, trip: NPCTrip, location: str, point: Point) -> bool:
@@ -468,7 +498,11 @@ class RestroomTraffic:
 
     def _arrive(self, trip: NPCTrip, is_reserved: StallFilter) -> None:
         """In at the entry: round the wall to the look point first (the
-        stalls cannot be seen before)."""
+        stalls cannot be seen before). G4-5b: cleared out, straight out
+        again."""
+        if self.cleared:
+            self._head_for_exit(trip)
+            return
         trip.waypoints = self.routes.way_in()
 
     def _step_queued(self, trip: NPCTrip, dt: float, is_reserved: StallFilter) -> None:
@@ -578,7 +612,12 @@ class RestroomTraffic:
         With neither, line up for one known to be taken; with every line
         full, go back. M5-1: outside may send it elsewhere instead (M5-2c-1:
         or back to class, or have it cut in or wait in line, when_full).
+        G4-5b: cleared out, it goes.
         """
+        if self.cleared:
+            trip.queue = None
+            self._head_for_exit(trip)
+            return
         choice = self.outside.when_full(trip)
         if isinstance(choice, (GoBackToClass, TryAnotherFloor)):
             self._head_for_exit(trip)

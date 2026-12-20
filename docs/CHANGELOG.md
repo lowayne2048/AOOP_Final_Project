@@ -1649,6 +1649,29 @@ Commit：419657f
 - 測試：新增 `tests/test_defecation.py`（6 個），`tests/big_map.get_it_out`（坐下後每 0.1 秒按一次 E 到拉完）。修改：`test_toilet_use` 的 `test_every_stall_can_be_used_to_win`、`test_using_the_other_restroom_still_counts`、`_win`（用 `get_it_out`），`test_success_freezes_the_game_and_records_the_attempt`（多一下，6.0→6.1 秒；最後便意 0），`test_use_requires_the_door_locked` → `test_use_needs_the_door_shut_not_locked`，`test_e_with_door_closed_but_unlocked_asks_to_lock_it` → `test_e_with_the_door_shut_but_unlocked_sits_down`；`test_caught::test_unseen_in_a_shut_stall_of_the_womens_a_boy_may_use_the_toilet`、`test_layout_prototypes::test_the_player_can_push_in_shut_lock_and_use_every_stall`、`test_floor_plan::test_walking_from_the_desk_into_a_stall_and_using_it_wins`、`test_stairs::test_going_up_a_floor_to_a_restroom_there_and_using_it_wins`（用 `get_it_out`）；`test_hud3d::test_the_keys_are_put_into_chinese_one_by_one`（「E：坐上馬桶」）。
 - 已知（未修）：`test_floor_plan::test_walking_from_the_desk_into_a_stall_and_using_it_wins` 從 B8（fb16319）起卡在走廊（2173, 489），前一個 commit 06949ac 通過；推測是 B8 的撞到倒退，與 G4-5a 無關。
 
+### G4-5b 異性廁所的收尾
+
+- 使用者：在異性廁所拉完，要在上課前走出那間廁所且不被當成變態才過關，否則失敗；沒拉完就上課有額外懲罰（永久 +15%）；玩家在異性廁所的隔間裡時，鐘響前 20 秒，除了正在用隔間的 NPC，其他人都離開那間廁所（正在用的照常）。
+- `scenes.py`：`push()` 拉完時，隔間在異性廁所（`_other_kinds`）就不過關，記下 `sneak_out_of`，字幕 `DONE_THERE_LINE`「拉完了！趁上課前溜出去，別被看到。」；`update` 在 `_caught` 之後跑 `_sneaked_out()`：人已不在那間廁所的 `walkable_bounds`（含門口）就 `complete_attempt()`。沿途被看到照 B5 失敗。`_to_class`：`sneak_out_of` 還在 → `finish_attempt(FailureReason.LATE)`（比最後一節的「忍不住」優先）；人在異性廁所裡（沒拉完）→ 先加 `caught_short_lasting` 15 再加上課的 10。`_clear_out()`：`break_left_s` ≤ `CLEAR_OUT_S` 20 秒且玩家在異性廁所的隔間裡 → 那間的 `RestroomTraffic.clear_out()`。`_restroom_here()` 從 `_caught` 拆出（行為不變）。
+- `game_session.FailureReason.LATE`（`"late"`），`menu3d.REASONS` 「上課鐘響時還在異性廁所」；失敗鏡頭沿用 `falter`。`UrgencySettings.caught_short_lasting` 15。
+- `restroom_traffic.py`：`clear_out()`（一次，`cleared`）：停止新來的人（`arrivals.stop()`）；已進廁所的 `TO_RESTROOM`、`QUEUED`（離開隊伍）、`TO_STALL`、`OPENING_DOOR`（交還隔間，門自己關回去）轉 `TO_EXIT`；`ENTERING`、`USING`、`OPENING_TO_LEAVE`、`STEPPING_OUT` 照常。之後才走到門口的人一進門就出去（`_arrive`），要重選隔間的人（例如從阻塞的隔間出來）也出去（`_head_for_a_stall`）。`npc_trip.TRANSITIONS` 新增 `OPENING_DOOR → TO_EXIT`，`docs/diagrams/npc_trip_states.md` 同步。換節時交通重建，`cleared` 自然歸零。
+- 數據（只跑新版，舊版沒有這個行為；2F 女廁，男生玩家開局就躲進一間空隔間並鎖門，種子 1～8，整節 180 秒，第 160 秒清場；腳本在 scratchpad `g45b/clear_probe.py`，約 2 分 20 秒）：
+
+  | 種子 | 清場時隔間外的人（含本來就在往外走的） | 留在隔間的人 | 之後在門口折返 | 隔間外的人走光（秒） | 清場期間重疊幀 | 穿過 |
+  |---|---|---|---|---|---|---|
+  | 1 | 13 | 4 | 0 | 9.5 | 65 | 8 |
+  | 2 | 9 | 4 | 1 | 8.1 | 3 | 4 |
+  | 3 | 16 | 4 | 0 | 13.2 | 34 | 5 |
+  | 4 | 8 | 4 | 1 | 8.1 | 4 | 1 |
+  | 5 | 8 | 4 | 0 | 5.3 | 0 | 0 |
+  | 6 | 15 | 4 | 2 | 12.4 | 12 | 7 |
+  | 7 | 4 | 3 | 0 | 4.4 | 0 | 0 |
+  | 8 | 14 | 4 | 0 | 8.3 | 6 | 2 |
+
+  隔間外的人都在鐘響前走光（4.4～13.2 秒）；廁所從沒完全空過，因為在隔間裡的人照常用（鐘響時還有 1～4 人在用或剛出來）。人多時一起擠向出口，重疊較多（種子 1：65 幀、種子 3：34 幀）。
+- `replay` digest 不變（`6115777d`、`53fb4196`）。
+- 測試：新增 `tests/test_sneak_out.py`（13 個）。修改：`test_caught::test_unseen_in_a_shut_stall_of_the_womens_a_boy_may_use_the_toilet`（拉完後仍在進行中、`sneak_out_of` 是 `womens`）、`test_toilet_use::test_using_the_other_restroom_still_counts`（拉完後走到女廁門外才成功）。
+
 ### G5-1 基礎音效
 
 - `frontend3d/sound3d.py`：每幀比較前後兩個 `Snapshot`，得到要播的 `cues`。進上課、回到下課響鐘（合成的西敏寺鐘聲前兩句）；失敗那 2.5 秒的雞叫；成功時沖水加 approved；結算的不及格男女各一；隔間門開關的吱聲（三種隨機、音高略變）；門栓；NPC 用完隔間沖水（三段隨機）；選單換選項的輕點聲；確定與敲門由 `Game3D` 的按鍵、點擊直接播。
