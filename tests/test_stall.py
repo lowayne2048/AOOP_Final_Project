@@ -2,13 +2,12 @@ from dataclasses import replace
 
 import pytest
 
-from behavior import EatingBehavior, SmokingBehavior
+from behavior import LongUseBehavior
 from map_data import MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP
-from npc import MaleDelinquentStudent, MaleLonerStudent, MaleNPC
+from npc import KNOCK_LINES, MaleDelinquentStudent, MaleLonerStudent, MaleNPC
 from stall import (
     Availability,
     DoorState,
-    EventCode,
     LockState,
     NPCReactionCode,
     ResultCode,
@@ -92,9 +91,8 @@ def test_empty_knock_does_not_change_stall_state_or_open_door() -> None:
 def test_unavailable_stalls_cannot_be_used() -> None:
     stall = next(iter(StallManager.from_map_data(MENS_RESTROOM_MAP).stalls.values()))
 
-    for availability in (Availability.OUT_OF_ORDER, Availability.CLEANING):
-        stall.set_availability(availability)
-        assert stall.can_use() is False
+    stall.set_availability(Availability.OUT_OF_ORDER)
+    assert stall.can_use() is False
 
 
 def test_empty_available_unlocked_stall_can_be_used() -> None:
@@ -118,7 +116,7 @@ def test_stall_state_changes_do_not_affect_another_stall() -> None:
     first, second = list(StallManager.from_map_data(MENS_RESTROOM_MAP).stalls.values())[:2]
 
     first.pull_door()
-    first.set_availability(Availability.CLEANING)
+    first.set_availability(Availability.OUT_OF_ORDER)
 
     assert second.door_state is DoorState.CLOSED
     assert second.availability is Availability.AVAILABLE
@@ -143,7 +141,7 @@ def test_managers_from_same_map_have_independent_mutable_stalls() -> None:
     second_manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
     stall_id = next(iter(first_manager.stalls))
 
-    first_manager.get_stall(stall_id).set_availability(Availability.CLEANING)
+    first_manager.get_stall(stall_id).set_availability(Availability.OUT_OF_ORDER)
 
     assert first_manager.get_stall(stall_id) is not second_manager.get_stall(stall_id)
     assert second_manager.get_stall(stall_id).availability is Availability.AVAILABLE
@@ -220,7 +218,7 @@ def test_manager_entry_keeps_npc_and_stall_relationships_consistent() -> None:
 
 @pytest.mark.parametrize(
     "availability",
-    [Availability.OUT_OF_ORDER, Availability.CLEANING],
+    [Availability.OUT_OF_ORDER],
 )
 def test_unavailable_stalls_reject_npc_entry_without_mutating_either_side(
     availability: Availability,
@@ -283,20 +281,22 @@ def test_failed_entry_does_not_leave_relationships_inconsistent() -> None:
     assert second.occupant is None
 
 
-def test_npc_behaviors_produce_distinct_knock_reactions_and_event_codes() -> None:
+def test_npc_behaviors_produce_distinct_knock_reactions() -> None:
+    """B3-3: the personality's lines whatever one does in there (long use
+    too), or one of KNOCK_LINES; no clues to what it is."""
     manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
     first, second = list(manager.stalls.values())[:2]
     delinquent = MaleDelinquentStudent(
         "npc-delinquent",
         "Delinquent",
-        behavior=SmokingBehavior(),
-        behavior_context={"smoking_allowed": True},
+        behavior=LongUseBehavior(),
+        behavior_context={"long_use_allowed": True},
     )
     loner = MaleLonerStudent(
         "npc-loner",
         "Loner",
-        behavior=EatingBehavior(),
-        behavior_context={"eating_allowed": True},
+        behavior=LongUseBehavior(),
+        behavior_context={"long_use_allowed": True},
     )
     manager.enter_stall(delinquent, first)
     manager.enter_stall(loner, second)
@@ -309,9 +309,9 @@ def test_npc_behaviors_produce_distinct_knock_reactions_and_event_codes() -> Non
     assert first_response.npc_reaction is not None
     assert second_response.npc_reaction is not None
     assert first_response.npc_reaction.result_code is NPCReactionCode.STARTLED
-    assert first_response.npc_reaction.event_codes == (EventCode.SMOKE,)
-    assert second_response.npc_reaction.event_codes == (EventCode.EATING,)
-    assert first_response.message != second_response.message
+    assert second_response.npc_reaction.result_code is NPCReactionCode.ACKNOWLEDGED
+    assert first_response.message in ("催什麼催？", *KNOCK_LINES)
+    assert second_response.message in ("……有人。", *KNOCK_LINES)
     assert first.door_state is DoorState.CLOSED
 
 
@@ -319,10 +319,10 @@ def test_opening_occupied_unlocked_stall_notifies_npc_and_keeps_occupant() -> No
     manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
     stall = next(iter(manager.stalls.values()))
     npc = MaleDelinquentStudent(
-        "npc-smoking",
-        "Smoking NPC",
-        behavior=SmokingBehavior(),
-        behavior_context={"smoking_allowed": True},
+        "npc-long",
+        "Long stayer",
+        behavior=LongUseBehavior(),
+        behavior_context={"long_use_allowed": True},
     )
     manager.enter_stall(npc, stall)
 
@@ -332,63 +332,11 @@ def test_opening_occupied_unlocked_stall_notifies_npc_and_keeps_occupant() -> No
     assert result.result_code is ResultCode.DOOR_OPENED
     assert result.npc_reaction is not None
     assert result.npc_reaction.result_code is NPCReactionCode.DISTURBED
-    assert result.npc_reaction.event_codes == (EventCode.SMOKE,)
     assert stall.occupant is npc
     assert npc.current_stall is stall
 
 
-# --- Task 04D-1.2: cleaning doors and inside interaction -----------------
-
-
-def test_cleaning_snaps_door_fully_open_and_keeps_it_open() -> None:
-    stall = StallManager.from_map_data(WOMENS_RESTROOM_MAP).get_stall("womens-3")
-
-    stall.set_availability(Availability.CLEANING)
-    assert stall.door.is_fully_open
-    assert stall.door_state is DoorState.OPEN
-
-    for _ in range(600):
-        stall.update_door(1 / 60)
-    stall.update_door(5.0, blocked=True)
-    stall.update_door(5.0)
-
-    assert stall.door.is_fully_open
-    assert stall.door_state is DoorState.OPEN
-    assert not stall.can_use()
-
-
-def test_cleaning_door_cannot_be_closed() -> None:
-    stall = StallManager.from_map_data(WOMENS_RESTROOM_MAP).get_stall("womens-3")
-    stall.set_availability(Availability.CLEANING)
-
-    result = stall.close_door()
-    stall.update_door(3.0)
-
-    assert result.success is False
-    assert result.result_code is ResultCode.STALL_UNAVAILABLE
-    assert stall.door.is_fully_open
-
-
-def test_cleaning_stall_starts_with_its_door_open() -> None:
-    from stall import Stall
-
-    stall = Stall(WOMENS_RESTROOM_MAP.stalls[0], availability=Availability.CLEANING)
-    stall.update_door(5.0)
-
-    assert stall.door.is_fully_open
-
-
-def test_door_returns_to_normal_auto_close_after_cleaning_ends() -> None:
-    stall = StallManager.from_map_data(WOMENS_RESTROOM_MAP).get_stall("womens-3")
-    stall.set_availability(Availability.CLEANING)
-    stall.update_door(10.0)
-
-    stall.set_availability(Availability.AVAILABLE)
-    stall.update_door(3.0)
-
-    assert stall.door.is_fully_closed
-    assert stall.door_state is DoorState.CLOSED
-    assert stall.can_use()
+# --- Task 04D-1.2: inside interaction ---------------------------------------
 
 
 @pytest.mark.parametrize("map_data", [MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP])

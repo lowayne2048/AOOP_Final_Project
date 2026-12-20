@@ -10,7 +10,8 @@ collides. Turning shows over a moment (TURN_DEG_S).
 
 B1: whoever waits in a line for a stall (``waiting_way``, by its state)
 faces the stall door when it stands, and backs into its place within the
-line; else it faces the way it walks.
+line; else it faces the way it walks. Facing the door it is not turned to
+its body's axis (a body lying across would face sideways).
 
 NPC-3: whoever is using a stall sits on its toilet (``stall_seat``), facing
 the door. In the game they stand before it all the while; only the view
@@ -60,7 +61,7 @@ def waiting_way(trip, restroom_id: str) -> Waiting | None:
     (``QUEUED``) in the restroom ``restroom_id``, it faces its line's stall
     door, or with no line yet the door of its stall; None: it does not wait."""
     npc = trip.npc
-    if trip.phase is not TripPhase.QUEUED or getattr(npc, "body", None) is None or npc.location != restroom_id:
+    if getattr(trip, "phase", None) is not TripPhase.QUEUED or getattr(npc, "body", None) is None or npc.location != restroom_id:
         return None
     queue = getattr(trip, "queue", None)
     if queue is not None:
@@ -114,6 +115,7 @@ class Facing:
         """``out``: the way it faces on its seat, if it is to sit; ``waits``:
         the way to its stall door, if it waits in a line (B1)."""
         wanted = self.target
+        to_door = False  # B1: facing its stall door, whichever way its body lies
         faces = getattr(walker, "faces", None) if walker is not None else None
         velocity = getattr(walker, "velocity", None) if walker is not None else None
         if out is not None:
@@ -126,12 +128,13 @@ class Facing:
             or waits.in_line and _backs(velocity, waits.way)
         ):
             wanted = math.degrees(math.atan2(waits.way[1], waits.way[0]))
+            to_door = True
         elif velocity is not None and velocity.length() >= STILL_PX_S:
             wanted = math.degrees(math.atan2(velocity.y, velocity.x))
         across = npc.lies_across if getattr(npc, "body", None) is not None else None
         if wanted is None:
             wanted = 0.0 if across else -90.0  # nothing yet: along the body
-        self.target = snap_to_body(wanted, across, self.target)
+        self.target = wanted if to_door else snap_to_body(wanted, across, self.target)
         if self.shown is None:
             self.shown = self.target
         else:

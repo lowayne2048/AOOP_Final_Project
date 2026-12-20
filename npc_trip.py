@@ -53,10 +53,17 @@ TRANSITIONS: dict[TripPhase, frozenset[TripPhase]] = {
         TripPhase.TO_EXIT,
     }),
     TripPhase.OPENING_DOOR: frozenset({TripPhase.ENTERING}),
-    TripPhase.ENTERING: frozenset({TripPhase.USING}),
+    TripPhase.ENTERING: frozenset({
+        TripPhase.USING,
+        TripPhase.OPENING_TO_LEAVE,  # B3-1: found the toilet clogged
+    }),
     TripPhase.USING: frozenset({TripPhase.OPENING_TO_LEAVE}),
     TripPhase.OPENING_TO_LEAVE: frozenset({TripPhase.STEPPING_OUT}),
-    TripPhase.STEPPING_OUT: frozenset({TripPhase.TO_EXIT}),
+    TripPhase.STEPPING_OUT: frozenset({
+        TripPhase.TO_EXIT,
+        TripPhase.TO_STALL,          # B3-1: out of a clogged one,
+        TripPhase.QUEUED,            # choose again
+    }),
     # M5-1: out of one restroom and on to another floor's.
     TripPhase.TO_EXIT: frozenset({TripPhase.TO_CLASSROOM, TripPhase.TO_RESTROOM}),
     TripPhase.TO_CLASSROOM: frozenset(),
@@ -89,6 +96,10 @@ class NPCTrip:
         self.has_turn = False
         # Stalls this NPC found taken by trying their doors.
         self.known_taken: set[Stall] = set()
+        # B3-1: stalls this NPC found clogged (it went in), and whether it
+        # is on its way out of one (to choose again).
+        self.known_clogged: set[Stall] = set()
+        self.out_of_clogged = False
         self.lock_pending = False
         # 07B-3a.1: how long the head of a line has waited for the player
         # to clear the way to the stall door.

@@ -39,6 +39,7 @@ from restroom_choice import RestroomMemory
 from restroom_traffic import RestroomTraffic, StallFilter
 from routing_walker import SearchBudget
 from stall import Stall
+from stall_events import StallEvents
 from stall_manager import StallManager
 from traffic_settings import traffic_settings
 
@@ -80,6 +81,8 @@ class School:
         self.floor_ways: dict[int, FloorWays] = {}
         # M4-2: what is in the way in each floor's hallway and classrooms.
         self._grounds: dict[str, FloorGround] = {}
+        # B3-1: which stalls are out of use (None: none, as in tests).
+        self.stall_events: StallEvents | None = None
         # M5-3c: the pupils out of the building this break (None: nobody
         # goes out, as before).
         self.outings: Outings | None = None
@@ -159,6 +162,9 @@ class School:
                     outside=journey,
                 )
                 traffic.router.budget = self.searches  # M5-3c
+                if self.stall_events is not None:  # B3-1: before anyone is in them
+                    self.stall_events.set_up(room.room_id, part.stalls.values())
+                    traffic.on_used = self.stall_events.used
                 traffic.populate_initial()
                 for trip in traffic.trips:  # M5-2a: someone of a class
                     journey.here_at_the_bell(trip)

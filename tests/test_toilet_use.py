@@ -11,7 +11,7 @@ from floor_scene import PlayScene
 from scenes import RESULTS_S, GameState, SceneManager
 from stall import Availability, LockState, ResultCode
 from stall_manager import StallManager
-from behavior import SmokingBehavior
+from behavior import LongUseBehavior
 from tests.big_map import go_into, start_in_restroom
 
 
@@ -125,7 +125,7 @@ def test_use_requires_being_inside_the_stall() -> None:
     assert result.result_code is ResultCode.NOT_INSIDE_STALL
 
 
-@pytest.mark.parametrize("availability", [Availability.CLEANING, Availability.OUT_OF_ORDER])
+@pytest.mark.parametrize("availability", [Availability.OUT_OF_ORDER])
 def test_use_requires_an_available_stall(availability: Availability) -> None:
     stall, by_toilet = _ready_stall()
     stall.set_availability(availability)
@@ -257,11 +257,11 @@ def test_e_inside_but_away_from_the_toilet_does_nothing() -> None:
     assert stall.lock_state is LockState.LOCKED
 
 
-def test_standing_inside_a_cleaning_stall_never_wins() -> None:
+def test_standing_inside_an_out_of_order_stall_never_wins() -> None:
     manager, scene = _start_in_restroom("womens", "female")
     stall = scene.stall_manager.get_stall("womens-3")
-    stall.set_availability(Availability.CLEANING)  # (was debug_stalls')
     _step_in(manager, stall)
+    stall.set_availability(Availability.OUT_OF_ORDER)  # (B3-3: in place of cleaning)
     assert scene.current_stall() is stall
     assert stall.is_near_toilet(manager.player.rect.center)
 
@@ -273,6 +273,20 @@ def test_standing_inside_a_cleaning_stall_never_wins() -> None:
     assert scene.interaction_message == "This stall can't be used now."
 
 
+def test_a_clogged_toilet_never_wins_however_the_stall_is_shut() -> None:
+    """B3-1: one may go in, lock the door, and not use it."""
+    manager, scene = _start_in_restroom("mens", "male")
+    stall = scene.stall_manager.get_stall("mens-2")
+    stall.clog()
+    _walk_to_toilet(manager, scene, "mens-2")
+    _press(manager, pygame.K_l)
+    assert stall.lock_state is LockState.LOCKED
+    _press(manager, pygame.K_e)
+
+    assert manager.state is GameState.PLAYING
+    assert scene.interaction_message == "The toilet is clogged."
+
+
 def test_stall_with_an_npc_inside_never_wins() -> None:
     # 05C: the player can no longer follow anyone into an occupied stall, so
     # opening it and walking in leaves them outside, and E cannot win.
@@ -280,7 +294,7 @@ def test_stall_with_an_npc_inside_never_wins() -> None:
     manager, scene = _start_in_restroom("mens", "male")
     stall = scene.stall_manager.get_stall("mens-3")
     smoker = MaleDelinquentStudent(
-        "smoker", "Smoking occupant", behavior=SmokingBehavior(), behavior_context={"smoking_allowed": True}
+        "long", "Long stayer", behavior=LongUseBehavior(), behavior_context={"long_use_allowed": True}
     )
     scene.stall_manager.enter_stall(smoker, stall)  # unlocked (was debug_stalls')
     assert stall.occupant is not None

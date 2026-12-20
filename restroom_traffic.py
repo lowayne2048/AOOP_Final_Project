@@ -110,6 +110,9 @@ class RestroomTraffic:
         self._trips: list[NPCTrip] = []
         self._hallway = hallway_id(floor_of(stall_manager.restroom_id))
         self._player_notices: list[str] = []
+        # B3-1: told whenever someone has used a stall (stall_events: it
+        # may clog), and whether it went ahead of the player in their line.
+        self.on_used: Callable[[Stall, bool], None] | None = None
         # RF-3b-2: the stalls' lines and the player's place in them.
         self.lines = StallLines(
             stall_manager.stalls.values(),
@@ -479,6 +482,11 @@ class RestroomTraffic:
     def _step_entering(self, trip: NPCTrip, dt: float, is_reserved: StallFilter) -> None:
         # Through the doorway: no room to go round anyone.
         if trip.walk(dt, self._bodies, may_detour=False):
+            stall = trip.stall
+            assert stall is not None
+            if stall.clogged:  # B3-1: seen only from in here
+                self._find_clogged(trip)
+                return
             self._begin_use(trip)
 
     def _step_using(self, trip: NPCTrip, dt: float, is_reserved: StallFilter) -> None:
@@ -486,6 +494,9 @@ class RestroomTraffic:
         npc.update_behavior(dt)
         self._try_lock(trip)
         if npc.is_done_using:
+            if self.on_used is not None and trip.stall is not None:
+                place = self.lines.player_place()
+                self.on_used(trip.stall, place is not None and place[0] is trip.stall)
             self._start_leaving(trip)
 
     def _step_opening_to_leave(
@@ -511,6 +522,10 @@ class RestroomTraffic:
                 trip.waypoints = [out]
         if trip.walk(dt, self._bodies, may_detour=False):
             self._vacate(trip)
+            if trip.out_of_clogged:  # B3-1: another stall, or the way out
+                trip.out_of_clogged = False
+                self._head_for_a_stall(trip, is_reserved)
+                return
             self._head_for_exit(trip)
 
     def _step_to_exit(self, trip: NPCTrip, dt: float, is_reserved: StallFilter) -> None:
@@ -583,7 +598,7 @@ class RestroomTraffic:
         (door open, nobody in it) or "unknown" (door shut: could be anyone).
         07D-2: someone inside behind the shut door is not seen.
         """
-        if stall.availability is not Availability.AVAILABLE:
+        if stall.availability is not Availability.AVAILABLE or stall in trip.known_clogged:
             return "unusable"
         claimed = any(
             other is not trip
@@ -784,6 +799,17 @@ class RestroomTraffic:
         trip.enter(TripPhase.USING)
 
     @staticmethod
+    def _find_clogged(trip: NPCTrip) -> None:
+        """B3-1: in a stall whose toilet is clogged, an NPC knows it now
+        (nobody else does) and walks out again to choose another."""
+        stall = trip.stall
+        assert stall is not None
+        trip.known_clogged.add(stall)
+        trip.out_of_clogged = True
+        stall.open_door()
+        trip.enter(TripPhase.OPENING_TO_LEAVE)
+
+    @staticmethod
     def _try_lock(trip: NPCTrip) -> None:
         """Lock once the door has shut behind the NPC, if it wants to."""
         stall = trip.stall
@@ -834,6 +860,7 @@ class RestroomTraffic:
             and len(self.lines.queue_for(stall)) == 0
             and self._still_free(stall, is_reserved)
             and stall.door_state is DoorState.CLOSED
+            and not stall.clogged  # B3-1: nobody is found in one at the bell
         ]
 
     @staticmethod

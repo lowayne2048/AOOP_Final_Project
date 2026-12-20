@@ -229,6 +229,7 @@ class PlayScene:
         ResultCode.STALL_OCCUPIED: "Someone is already in here!",
         ResultCode.DOOR_MUST_BE_CLOSED: "Close the door first.",
         ResultCode.DOOR_MUST_BE_LOCKED: "Lock the door first (L).",
+        ResultCode.TOILET_CLOGGED: "The toilet is clogged.",  # B3-1
     }
 
     def _try_use_toilet(self, stall: Stall) -> None:

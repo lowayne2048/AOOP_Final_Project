@@ -78,6 +78,8 @@ def test_waiting_in_a_line_it_faces_the_stall_door_and_backs_into_its_place() ->
     assert facing.update(_npc(False), _walker((0, -50)), 1.0, waits=door) == -90.0  # stepping up
     # Going across the line, it faces the way it goes.
     assert facing.update(_npc(True), _walker((50, 10)), 1.0, waits=door) == 0.0
+    # Its body lying across the line: still to the door, not sideways.
+    assert facing.update(_npc(True), _walker(), 1.0, waits=door) == -90.0
     # Not yet in its line (the tail, coming in): it walks, and faces the
     # door only once it stands.
     away = Waiting((0.0, -1.0), False)
@@ -109,7 +111,7 @@ def test_in_the_game_whoever_stands_in_a_line_faces_its_stall_door() -> None:
             facing = view.facings[npc.npc_id]
             if npc in waiting and walkers[npc].faces is None and walkers[npc].velocity.length() < people3d.STILL_PX_S:
                 way = waiting[npc].way
-                assert facing.target == snap_to_body(math.degrees(math.atan2(way[1], way[0])), npc.lies_across)
+                assert facing.target == math.degrees(math.atan2(way[1], way[0]))  # (not turned to the body)
                 checked += 1
     assert checked >= 20
     # One turned its back on the door (walked back from a push) turns round.

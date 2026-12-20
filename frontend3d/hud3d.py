@@ -28,6 +28,7 @@ MESSAGES = {
     "Out of order.": "故障，暫停使用。",
     "This stall can't be used now.": "這間現在不能用。",
     "Someone is already in here!": "裡面已經有人了！",
+    "The toilet is clogged.": "馬桶塞住了。",
 }
 KEYS = {
     "E: Use Toilet": "E：使用馬桶",

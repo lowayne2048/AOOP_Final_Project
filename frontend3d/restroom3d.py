@@ -559,15 +559,32 @@ BOLT_HEIGHT = 52.0
 BOLT_SHOT = 3.6  # px it slides
 
 
+# B3-2: a stall out of order has a notice on its door, outside (a sheet of
+# paper, px: across, high, its middle this high); a clogged one a rainbow
+# poop in its toilet, seen only once one is in (stall_events).
+NOTICE_SIZE = (11.0, 15.0)
+NOTICE_HEIGHT = 72.0
+NOTICE_PAPER, NOTICE_INK = (246, 244, 236), (200, 30, 30)
+RAINBOW = ((228, 48, 48), (240, 140, 40), (244, 214, 52), (72, 184, 82), (58, 120, 220), (140, 76, 196))
+EYE = (30, 26, 30)
+# A cartoon poop: rings up from the water (px over the seat, radius px).
+POOP = ((-6.0, 4.6), (-3.0, 5.2), (-0.5, 5.0), (1.2, 3.8), (3.2, 4.2), (5.0, 3.5), (6.2, 2.4), (7.8, 2.7),
+        (9.2, 1.8), (10.4, 0.7), (11.0, 0.05))
+BOWL_FROM_FRONT = 13.0  # the bowl's middle, in from the toilet's front (as _toilet)
+
+
 class StallDoorView(DoorView):
     """A stall's door: its restroom's color, a knob outside; inside a bolt
     (the user: nothing outside tells whether someone is in), slid across
-    while the door is locked, and a hook."""
+    while the door is locked, and a hook. B3-2: the notice of a stall out
+    of order, and the poop of a clogged toilet, shown while they are so."""
 
     def __init__(self, parent: NodePath, stall, base: float, kind: str) -> None:
         self.stall = stall
         self.color = DOORS[kind]
         self.bolt = None
+        self.notice: NodePath | None = None
+        self.poop = _poop(parent, stall, base)
         super().__init__(parent, stall.door, base)
 
     def _panel(self, length: float, thickness: float) -> None:
@@ -602,10 +619,69 @@ class StallDoorView(DoorView):
         self.node.attachNewNode(mesh.node())
         self.bolt = self.node.attachNewNode(bolt.node())
         self.free = free
+        self.notice = self._notice(-inside)
+
+    def _notice(self, out: int) -> NodePath:
+        """B3-2: a sheet on the outside of the door, 故障 on it."""
+        notice = self.node.attachNewNode("notice")
+        paper = Shapes("notice", 0.0)
+        wide, high = NOTICE_SIZE
+        face = out * 1.9 / PX_PER_M
+        low, top = (NOTICE_HEIGHT - high / 2) / PX_PER_M, (NOTICE_HEIGHT + high / 2) / PX_PER_M
+        left, right = -wide / 2 / PX_PER_M, wide / 2 / PX_PER_M
+        corners = [(left, face, low), (right, face, low), (right, face, top), (left, face, top)]
+        paper.flat(corners if out < 0 else corners[::-1], NOTICE_PAPER)
+        plain(notice.attachNewNode(paper.node()))
+        word = notice.attachNewNode("word")
+        write(word, "故障", (0.0, out * 2.1 / PX_PER_M, (NOTICE_HEIGHT - 2.5) / PX_PER_M), 5.0, NOTICE_INK,
+              0 if out < 0 else 180)
+        plain(word)
+        notice.hide()
+        return notice
 
     def sync(self) -> None:
         super().sync()
         from stall import LockState
 
+        from stall import Availability
+
         shut = self.stall.lock_state is LockState.LOCKED
         self.bolt.setX(self.free * BOLT_SHOT / PX_PER_M if shut else 0.0)
+        _shown(self.notice, self.stall.availability is Availability.OUT_OF_ORDER)
+        _shown(self.poop, self.stall.clogged)
+
+
+def _shown(node: NodePath | None, shown: bool) -> None:
+    if node is not None and node.isHidden() == shown:
+        node.show() if shown else node.hide()
+
+
+def _poop(parent: NodePath, stall, base: float) -> NodePath | None:
+    """B3-2: a rainbow cartoon poop in ``stall``'s toilet (hidden till it
+    clogs), its eyes to the door."""
+    if stall.toilet_rect is None:
+        return None
+    x, y, width, depth = stall.toilet_rect
+    inward = stall.inward_direction
+    reach = abs(width * inward[0] + depth * inward[1])
+    back = (x + width / 2 + inward[0] * reach / 2, y + depth / 2 + inward[1] * reach / 2)
+    out = reach - BOWL_FROM_FRONT
+    middle = (back[0] - inward[0] * out, back[1] - inward[1] * out)
+    seat = FP_FIXTURE_HEIGHTS["stall"][1]
+    shapes = Shapes("poop", base)
+    curl = 0.0
+    rings = []
+    for number, (up, radius) in enumerate(POOP):
+        curl = 0.9 if number >= len(POOP) - 3 else 0.0  # the tip leans over a little
+        rings.append(shapes.ring(middle[0] + curl * inward[1], middle[1] - curl * inward[0], seat + up, radius, radius, 14))
+    for number, (a, b) in enumerate(zip(rings, rings[1:])):
+        shapes.loft([a, b], RAINBOW[number * len(RAINBOW) // (len(rings) - 1)], capped=number == len(rings) - 2)
+    side = (-inward[1], inward[0])
+    for way in (-1.0, 1.0):
+        at = (middle[0] - inward[0] * 4.0 + side[0] * 1.6 * way, middle[1] - inward[1] * 4.0 + side[1] * 1.6 * way)
+        shapes.block(at[0] - 0.55, at[1] - 0.55, 1.1, 1.1, seat + 2.4, seat + 3.6, EYE)
+    node = parent.attachNewNode(shapes.node())
+    node.setName(f"poop {stall.stall_id}")
+    plain(node)
+    node.hide()
+    return node

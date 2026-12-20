@@ -10,23 +10,25 @@ import pygame
 
 from behavior import (
     BehaviorContext,
-    EatingBehavior,
+    LongUseBehavior,
     NPCBehavior,
     NormalUseBehavior,
-    SmokingBehavior,
 )
 from body_shape import Body, body_size, faces_across, yaw_of
 from gender import Gender
 from stall import NPCReaction, NPCReactionCode
 
 if TYPE_CHECKING:
-    from stall import EventCode, Stall
+    from stall import Stall
 
 
 # M5-3c: how many times anyone has gone somewhere else or been put somewhere
 # (collision.Bodies looks people up by place and square, and looks again
 # once this has changed).
 LOCATION_CHANGES = 0
+
+# B3-3 (the user): said to a knock by anyone in a stall, besides their own line.
+KNOCK_LINES = ("在努力了……", "急什麼？", "不要催。")
 
 
 class NPC:
@@ -85,6 +87,7 @@ class NPC:
         self._npc_id = npc_id
         self._name = name
         self._patience = patience
+        self._knocks = 0  # B3-3: which of the knock lines (its own numbers)
         self._traits = frozenset(traits) | self.DEFAULT_TRAITS
         self._current_stall: Stall | None = None
         self._remaining_use_s: float | None = None
@@ -239,10 +242,6 @@ class NPC:
         return self._current_stall
 
     @property
-    def visible_clues(self) -> tuple[EventCode, ...]:
-        return self._current_behavior.visible_clues
-
-    @property
     def remaining_use_s(self) -> float | None:
         """Seconds left in the stall, or None when no timed use is running."""
         return self._remaining_use_s
@@ -305,8 +304,13 @@ class NPC:
 
     def on_knock(self) -> NPCReaction:
         self._patience = max(0.0, self._patience - self.KNOCK_PATIENCE_COST)
-        reaction = self._current_behavior.on_knock(self)
-        return self._apply_personality("knock", reaction)
+        reaction = self._apply_personality("knock", self._current_behavior.on_knock(self))
+        # B3-3 (the user): whatever it does in there, it may say any of
+        # these too (drawn from its own numbers, not the game's).
+        self._knocks += 1
+        lines = (reaction.message, *KNOCK_LINES)
+        said = Random(f"knock {self.npc_id} {self._knocks}").choice(lines)
+        return NPCReaction(reaction.result_code, said)
 
     def on_door_opened(self) -> NPCReaction:
         reaction = self._current_behavior.on_door_opened(self)
@@ -352,8 +356,8 @@ class NormalPersonality:
 
 
 class DelinquentPersonality:
-    DEFAULT_TRAITS = frozenset({"smoker"})
-    SPECIAL_BEHAVIORS = ((SmokingBehavior, 0.5),)
+    DEFAULT_TRAITS = frozenset({"long_use"})
+    SPECIAL_BEHAVIORS = ((LongUseBehavior, 0.5),)
     LOCK_CHANCE = 0.5
     CUT_IN_CHANCE = 0.5
     PERSONALITY_REACTIONS = {
@@ -365,8 +369,8 @@ class DelinquentPersonality:
 
 
 class LonerPersonality:
-    DEFAULT_TRAITS = frozenset({"eats_in_restroom"})
-    SPECIAL_BEHAVIORS = ((EatingBehavior, 0.4),)
+    DEFAULT_TRAITS = frozenset({"long_use"})
+    SPECIAL_BEHAVIORS = ((LongUseBehavior, 0.4),)
     LOCK_CHANCE = 0.95
     CUT_IN_CHANCE = 0.0
     PERSONALITY_REACTIONS = {

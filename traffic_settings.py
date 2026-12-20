@@ -28,7 +28,7 @@ NPCTypes = Mapping[Gender, tuple[tuple[type[NPC], float], ...]]
 
 
 def _default_behavior_context() -> Mapping[str, object]:
-    return MappingProxyType({"smoking_allowed": True, "eating_allowed": True})
+    return MappingProxyType({"long_use_allowed": True})
 
 
 def _npc_types_by_share(normal: float, delinquent: float, loner: float) -> NPCTypes:
@@ -130,17 +130,14 @@ MENS_ARRIVAL_CURVE = (
 
 # 07A-2: each floor's students differ (a first draft, to be tuned). 1F is
 # the first year, beside the discipline office: many students, quick and
-# well behaved, nobody dares smoke. 2F is as before. 3F is the third year:
-# fewer students, but more of them smoke or eat in a stall, lock less and
-# cut in.
+# well behaved. 2F is as before. 3F is the third year: fewer students, but
+# more of them stay long in a stall, lock less and cut in. (B3-3: smoking
+# and eating are one, long use, everywhere: nobody sees which.)
 FLOOR_TRAFFIC_SETTINGS = {
     1: TrafficSettings(
         arrival_interval_s=(3.0, 7.0),
         initial_occupancy=(0.2, 0.5),
         npc_types=_npc_types_by_share(0.85, 0.05, 0.10),
-        behavior_context=MappingProxyType(
-            {"smoking_allowed": False, "eating_allowed": True}
-        ),
     ),
     2: DEFAULT_TRAFFIC_SETTINGS,
     3: TrafficSettings(

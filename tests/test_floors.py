@@ -26,7 +26,7 @@ from map_data import (
     hallway_id,
     restroom_id,
 )
-from behavior import EatingBehavior, SmokingBehavior
+from behavior import LongUseBehavior
 from npc_trip import TripPhase
 from traffic_settings import (
     BREAK_LENGTH_S,
@@ -164,10 +164,9 @@ def test_home_floor_keeps_its_traffic_and_the_mens_rooms_get_the_rush() -> None:
     assert traffic_settings("mens").arrival_interval_s == DEFAULT_TRAFFIC_SETTINGS.arrival_interval_s
 
 
-def test_first_floor_is_busy_and_nobody_smokes_there() -> None:
+def test_first_floor_is_busy() -> None:
     first, home = traffic_settings("womens-1F"), traffic_settings("womens")
     assert first.arrival_interval_s[1] < home.arrival_interval_s[0] + 3
-    assert first.behavior_context["smoking_allowed"] is False
 
 
 @pytest.mark.parametrize(
@@ -218,15 +217,9 @@ def _stall_behaviors(room_id: str, seeds: range) -> list[type]:
     return list(seen.values())
 
 
-def test_nobody_smokes_on_the_first_floor() -> None:
-    behaviors = _stall_behaviors("mens-1F", range(5))
-    assert len(behaviors) > 20
-    assert SmokingBehavior not in behaviors
-
-
 def test_third_floor_has_more_long_stays_than_the_first() -> None:
     def long_share(room_id: str) -> float:
         behaviors = _stall_behaviors(room_id, range(8))
-        return sum(b in (SmokingBehavior, EatingBehavior) for b in behaviors) / len(behaviors)
+        return sum(b is LongUseBehavior for b in behaviors) / len(behaviors)
 
     assert long_share("mens-3F") > 2 * long_share("mens-1F")

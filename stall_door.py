@@ -281,7 +281,7 @@ class StallDoor:
         return True
 
     def snap_open(self) -> None:
-        """Place the door fully open at once, e.g. when cleaning starts."""
+        """Place the door fully open at once."""
         self._angle_deg = self._settings.max_open_angle_deg
         self._angular_velocity_deg_s = 0.0
         self._open_hold_remaining_s = self._settings.open_hold_s

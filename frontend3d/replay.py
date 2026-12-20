@@ -38,7 +38,9 @@ SCRIPT: list[tuple[int, tuple[str, ...], tuple[int, int]]] = [
     (2, ("escape",), (0, 0)),  # pause
     (30, ("w",), (0, 0)),  # nothing moves while paused
     (2, ("escape",), (0, 0)),  # resume
-    (900, (), (0, 0)),  # wait 15 s: the first NPCs come in as the player goes into a stall
+    # wait 15.5 s: the first NPCs come in as the player goes into a stall
+    # (B3-3: half a second more, clear of a loner on its way out)
+    (930, (), (0, 0)),
     (30, ("mouse1",), (4, 0)),  # drag: look right, after him
     (30, ("mouse1",), (-4, 0)),  # and back
     (15, ("mouse1",), (0, -3)),  # look up

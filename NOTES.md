@@ -1,6 +1,6 @@
 # 開發進度與待辦
 
-最後更新：2026-12-19。新對話先讀本檔與 `CLAUDE.md`，再依使用者指示決定下一階段。
+最後更新：2026-12-20。新對話先讀本檔與 `CLAUDE.md`，再依使用者指示決定下一階段。
 
 - 這裡只記**還沒做的、正在做的、仍然有效的決定**。已完成的版本改了什麼，依版本編號記在 `docs/CHANGELOG.md`；完成一個階段後，把該階段從這裡移過去。
 - 詢問下一階段時，依「目前進度」與「待辦」的優先級列出選項。每次只做一個階段，不要一次開始多個階段。
@@ -17,9 +17,13 @@
 - **G1～G3.1**（完成，見 `docs/CHANGELOG.md`）。
 - **G5 音樂與音效**：G5-1 完成（見 `docs/CHANGELOG.md`）。剩下 G5-2（玩家腳步、撞人撞牆、肚子咕嚕、心跳、走廊人聲、廁所回音與方向、校園環境音、上課的教室）、G5-3 音樂（可選），做不做、做哪些由使用者決定。音效來源只有 Freesound（CC0）與 myinstants；原始檔放 `assets/sounds/`，由 `tools/make_sounds.py` 截取（原始檔移到 `source/`，不進 git）。WSL 要有 `libpulse0` 才出聲（已裝）。
 - **G6 NPC 個性與事件、遊戲平衡**（原「暫停中」的一項）。
-- **待討論排進 G 系列**（使用者 2026-12-19）：P2-2 故障／清潔事件、P2-4 NPC 推開另一個 NPC 的門時雙方的反應、P3-10 NPC 台詞改成頭上對話泡泡。
+- **B 系列（修正與隨機事件，2026-12-20）**：B1、B2、B3（馬桶阻塞、故障、長時間占用，取代 P2-2 故障／清潔事件）完成，見 `docs/CHANGELOG.md`。G5 暫停中（使用者）。
+- **待討論排進 G 系列**（使用者 2026-12-19）：P2-4 NPC 推開另一個 NPC 的門時雙方的反應、P3-10 NPC 台詞改成頭上對話泡泡。
 - 簡報要提：NPC 的觀察記憶（`RestroomMemory`，M5-2c-2）。
 - 已知（G1 時發現，最後一起修，不重跑）：`test_game3d::test_each_npc_in_sight_is_a_person_on_its_body` 在 M5-4f 後失敗（其他大樓學生沿用別人的人形，身高與自己的長相不符，1.60 對 1.724 m）；`test_game3d` 兩個 replay 比對測試在 8 個平行 worker 下會逾時失敗，單獨跑通過。
+- 已知（B3 完整 pytest 時發現，未修）：
+  - 測試沒跟上程式：`test_main_3d` 9 個（G5-1 起 `main.py` 傳 `sound=`，假 `Game3D` 不收）；`test_retry_starts_fresh_traffic`、`test_retry_starts_back_on_the_home_floor`（G1 移除 `retry_current_character`）。
+  - B3-3 改了長時間占用的時間（60～150 秒、1F 也會），NPC 時序變了，固定種子的情境測試超過門檻：`test_restroom_lane::test_busy_restrooms_keep_moving_and_nobody_overlaps[2-where3]`（重疊 36 幀，門檻 30）、`test_hallway_jams::test_two_each_in_the_others_way_do_not_wait...`（穿過 5 次，門檻 2）、`test_debug3d::test_who_found_a_restroom_full...`（那個人剛好被擋，標籤結尾多了「被…擋住」，測試寫得太死）。改回舊時間就通過。另兩個（樓梯口並排、`test_desks3d` 座位人形沒拿掉）在 B3 之後修。
 
 ## 大地圖的已知問題（未修）
 

@@ -5,7 +5,7 @@ from random import Random
 import pygame
 import pytest
 
-from behavior import EatingBehavior, NormalUseBehavior, SmokingBehavior
+from behavior import LongUseBehavior, NormalUseBehavior
 from map_data import MENS_RESTROOM_MAP, RESTROOM_MAPS
 from npc import MaleDelinquentStudent, MaleLonerStudent, MaleNormalStudent
 from npc_trip import TripPhase
@@ -40,7 +40,7 @@ class FixedRandom(Random):
         return self._value
 
 
-ALLOWED = {"smoking_allowed": True, "eating_allowed": True}
+ALLOWED = {"long_use_allowed": True}
 
 
 def _keys() -> dict[int, bool]:
@@ -80,8 +80,7 @@ def _assert_consistent(stall_manager: StallManager) -> None:
     ("behavior", "low", "high"),
     [
         (NormalUseBehavior(), 15, 45),
-        (SmokingBehavior(), 60, 120),
-        (EatingBehavior(), 90, 150),
+        (LongUseBehavior(), 60, 150),  # B3-3: smoking and eating as one
     ],
 )
 def test_behavior_decides_how_long_the_npc_stays(behavior, low, high) -> None:
@@ -101,7 +100,7 @@ def test_normal_student_only_ever_uses_the_toilet() -> None:
 
 @pytest.mark.parametrize(
     ("npc_type", "special"),
-    [(MaleDelinquentStudent, SmokingBehavior), (MaleLonerStudent, EatingBehavior)],
+    [(MaleDelinquentStudent, LongUseBehavior), (MaleLonerStudent, LongUseBehavior)],
 )
 def test_special_behavior_comes_from_the_npc_and_context(npc_type, special) -> None:
     npc = npc_type("npc", "Someone")
@@ -169,7 +168,7 @@ def _run_until(traffic: RestroomTraffic, condition, limit_s: float = 120, **kwar
 def test_initial_population_fills_part_of_the_usable_stalls() -> None:
     for seed in range(30):
         traffic = _traffic("womens", seed, initial_occupancy=(0.5, 0.7))
-        traffic.stall_manager.get_stall("womens-2").set_availability(Availability.CLEANING)
+        traffic.stall_manager.get_stall("womens-2").set_availability(Availability.OUT_OF_ORDER)
 
         traffic.populate_initial()
 
@@ -234,11 +233,10 @@ def test_new_npc_sets_off_after_the_interval_and_walks_into_a_free_closed_stall(
 @pytest.mark.parametrize(
     "block",
     [
-        lambda stall: stall.set_availability(Availability.CLEANING),
         lambda stall: stall.set_availability(Availability.OUT_OF_ORDER),
         lambda stall: stall.lock_door(),
     ],
-    ids=["cleaning", "out-of-order", "locked"],
+    ids=["out-of-order", "locked"],
 )
 def test_npc_never_takes_an_unusable_stall(block) -> None:
     traffic = _traffic(seed=5, arrival_interval_s=(1.0, 1.0))

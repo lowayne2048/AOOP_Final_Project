@@ -17,7 +17,6 @@ if TYPE_CHECKING:
 class Availability(Enum):
     AVAILABLE = auto()
     OUT_OF_ORDER = auto()
-    CLEANING = auto()
 
 
 class DoorState(Enum):
@@ -31,11 +30,6 @@ class DoorState(Enum):
 class LockState(Enum):
     LOCKED = auto()
     UNLOCKED = auto()
-
-
-class EventCode(Enum):
-    SMOKE = auto()
-    EATING = auto()
 
 
 class NPCReactionCode(Enum):
@@ -73,13 +67,13 @@ class ResultCode(Enum):
     TOO_FAR_FROM_TOILET = auto()
     DOOR_MUST_BE_LOCKED = auto()
     PLAYER_CAN_USE = auto()
+    TOILET_CLOGGED = auto()  # B3-1
 
 
 @dataclass(frozen=True)
 class NPCReaction:
     result_code: NPCReactionCode
     message: str
-    event_codes: tuple[EventCode, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -108,6 +102,8 @@ class Stall:
         self._availability = availability
         self._lock_state = lock_state
         self._occupant: NPC | None = None
+        # B3-1: the toilet clogged (stall_events): one may go in, not use it.
+        self._clogged = False
         self._door_rect = config.door_rect
         self._door = StallDoor(
             config.door_rect,
@@ -118,7 +114,6 @@ class Stall:
             initial_angle_deg=(
                 DEFAULT_STALL_DOOR_SETTINGS.max_open_angle_deg
                 if door_state is DoorState.OPEN
-                or availability is Availability.CLEANING
                 else 0.0
             ),
         )
@@ -142,6 +137,14 @@ class Stall:
     @property
     def availability(self) -> Availability:
         return self._availability
+
+    @property
+    def clogged(self) -> bool:
+        """B3-1: whether its toilet is clogged (not seen from outside)."""
+        return self._clogged
+
+    def clog(self) -> None:
+        self._clogged = True
 
     @property
     def door_state(self) -> DoorState:
@@ -272,12 +275,6 @@ class Stall:
         return self._result(ResultCode.DOOR_OPENED, "門已打開。", True)
 
     def close_door(self) -> InteractionResult:
-        if self._availability is Availability.CLEANING:
-            return self._result(
-                ResultCode.STALL_UNAVAILABLE,
-                "清潔中的門必須保持開啟。",
-                success=False,
-            )
         if not self._door.request_close():
             return self._result(ResultCode.ALREADY_CLOSED, "門已經關閉。")
         return self._result(ResultCode.DOOR_CLOSED, "門開始自動關閉。", True)
@@ -290,12 +287,6 @@ class Stall:
         hold_open: bool = False,
         obstacles: Iterable[Sequence[float]] = (),
     ) -> None:
-        if self._availability is Availability.CLEANING:
-            # A stall being cleaned keeps its door fully open, whatever is
-            # around it, until the cleaning state ends.
-            if self._door.motion_state is not DoorMotionState.OPEN:
-                self._door.snap_open()
-            return
         self._door.update(
             dt,
             blocked=blocked,
@@ -379,8 +370,6 @@ class Stall:
         if self._availability is availability:
             return self._result(ResultCode.ALREADY_AVAILABLE, "隔間狀態沒有改變。")
         self._availability = availability
-        if availability is Availability.CLEANING:
-            self._door.snap_open()
         return self._result(
             ResultCode.AVAILABILITY_CHANGED,
             "隔間可用狀態已更新。",
@@ -460,6 +449,12 @@ class Stall:
             return self._result(
                 ResultCode.TOO_FAR_FROM_TOILET,
                 "離馬桶太遠。",
+                success=False,
+            )
+        if self._clogged:
+            return self._result(
+                ResultCode.TOILET_CLOGGED,
+                "馬桶塞住了。",
                 success=False,
             )
         if not self._door.is_fully_closed:

@@ -50,19 +50,21 @@ def frame_stats(times_ms: list[float]) -> dict[str, float]:
 
 
 def new_game(seed: int | None = None, big_map: str | None = None, *, going_out: bool = True,
-             leaderboard=None):
+             leaderboard=None, stall_troubles: bool = False):
     """The game as main.py starts it: the big map with NPCs, in first
     person (G1: urgency running; --debug and key 6 freeze it), from the
     cover; with ``big_map`` ("male" or "female"), as main.py --map: at the
     desk on 2F. M5-3c, ``going_out`` False (tests): nobody goes out of the
     building. G1, ``leaderboard``: where the games' ends are kept (None:
-    in memory)."""
+    in memory). B3-1, ``stall_troubles``: stalls go out of use (the
+    game's; tests and replay: none)."""
     load_pygame()
     from scenes import SceneManager
 
     manager = SceneManager(npc_traffic=True, rng_seed=seed, leaderboard=leaderboard)
     manager.first_person = True
     manager.going_out = going_out
+    manager.stall_troubles = stall_troubles
     if big_map is not None:
         manager.start_game(big_map)
     return manager
@@ -174,7 +176,7 @@ class Game3D:
         from leaderboard import SAVES, Leaderboard
 
         self.fixed = fixed
-        manager = new_game(seed, big_map, leaderboard=Leaderboard(SAVES))
+        manager = new_game(seed, big_map, leaderboard=Leaderboard(SAVES), stall_troubles=True)
         manager.intro = big_map is None  # G2: the loading screen and the fly-in
         self.base = base = ShowBase()
         base.disableMouse()

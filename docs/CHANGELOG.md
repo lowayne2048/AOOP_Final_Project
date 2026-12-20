@@ -1602,6 +1602,34 @@ Commit：419657f
 - 聲音只在正式遊戲開（`env.configure(sound=)`，OpenAL）；離屏、replay、測試不出聲；`main.py --mute`。WSL 需要 `libpulse0`（缺它時 OpenAL 找不到 PulseAudio，退回無聲）。
 - 測試：新增 `frontend3d/tests/test_sound3d.py`（10 個，含整條 replay 的門、門栓、沖水、及格）。兩條 replay 與 `--panda --offscreen` 的 digest 不變。
 
+## B：修正與隨機事件（2026-12-20 起）
+
+### B1 排隊的人面向隔間（Commit f8b9d5b）
+
+- 推完門退回隊伍的人原本背對隔間（站著沿用最後走的方向）。`people3d.waiting_way` 只看狀態（`QUEUED`、在該廁所裡；有隊伍面向隊伍的隔間門，沒有隊伍面向 `trip.stall` 的門）：站著一律面向隔間門，在隊伍範圍內往後退時倒退走（使用者），其他時候面向行進方向。只改畫面，兩條 replay 的 digest 不變。
+
+### B1.1 排隊面向門時不對齊身體的軸
+
+- 畫面的朝向原本一律對齊碰撞身體的軸（`snap_to_body`）：身體橫躺的排隊者要面向北邊的門時被吸到東或西，看起來側對隔間（B1 手測時使用者看到的情況）。面向門時改成直接面向門（`Facing.update` 的 `to_door`）。
+- `view3d.waiting()` 改用 `school.traffic` 的鍵當廁所 id，`waiting_way` 以 `getattr` 讀狀態（B1 讓 `test_figure3d` 的兩個測試失敗：假的廁所交通沒有 `restroom_id`、假的行程沒有 `phase`）。
+- 測試：`test_people3d` 的面向測試改成比對門的方向（不經 `snap_to_body`），並加身體橫躺的情況。
+
+### B2 看到很滿時，2 人稍微傾向排隊、3 人稍微傾向離開（Commit edb15da）
+
+- `ChoiceSettings.risk_above` 2 人 0.7、3 人以上 0.4（原本 0.5），`urgent_above` 2 人 0.25、3 人以上 0.35（原本 0.3），`at_line` 依最短隊伍查門檻；排隊中的人不重新判斷（使用者）。
+- 對照（種子 7、8、9，各 240 秒，進廁所時的最短隊伍）：2 人時離開 57%（142 人）→ 38%（104 人）；3 人時 76%（17 人）→ 60%（62 人）；新版出現排滿 4 人 11 次。兩條 replay 的 digest 不變。
+
+### B3 隨機事件：馬桶阻塞、故障、長時間占用
+
+- 使用者：台灣高中生自己掃廁所，沒有清潔中；抽菸與吃東西玩家看不出來，合成「長時間占用」；第一節下課夠快就能通關，沒有可玩性。
+- B3-1 `stall_events.py`（`StallEvents`）：隔間不能用有兩種，馬桶阻塞（`Stall.clogged`，進得去、不能上，外面看不出來）與故障（`Availability.OUT_OF_ORDER`，門推不開、沒人排）。第一節下課玩家那層、玩家性別的廁所有男廁 2 間、女廁 3 間不能用（各半機率阻塞或故障）；NPC 用完隔間有 3% 讓它阻塞，排在玩家前面、用玩家排的那間的人 30%；每節開始時阻塞 → 繼續 30%、故障 40%、恢復 30%（玩家的廁所 20%、60%、20%），故障 → 繼續 50%、恢復 50%；連續兩節不能用的第三節一定恢復。故障只會從阻塞變來（第一節除外）。亂數用自己的種子，不動遊戲的亂數。
+- NPC 走進阻塞的隔間才發現，記在 `trip.known_clogged`，走出來另選（`ENTERING → OPENING_TO_LEAVE`、`STEPPING_OUT → TO_STALL／QUEUED`）；別人不知道。下課開始時不會有人在不能用的隔間裡。玩家可以進去鎖門，按 E 顯示「馬桶塞住了。」。
+- 只有正式遊戲開（`SceneManager.stall_troubles`，`Game3D` 設定）；測試與 replay 照舊。全校 240 秒（種子 7）沒有 NPC 卡住；阻塞的隔間一節下課被走進去 13～34 次。
+- B3-2 `restroom3d.StallDoorView`：故障的隔間門外貼一張寫「故障」的紙，阻塞的馬桶裡有一坨彩虹色的 Q 版大便（有眼睛，面向門），都依狀態每幀顯示或隱藏。
+- B3-3 `LongUseBehavior`（60～150 秒，不良少年 50%、孤僻 40%，各層都會，取代 `SmokingBehavior`、`EatingBehavior`；1F 原本不准抽菸的設定拿掉）；台詞改用個性自己的。敲門時從自己的台詞與「在努力了……」「急什麼？」「不要催。」隨機一句（`npc.KNOCK_LINES`，以 NPC 編號與敲門次數為種子）。移除清潔中（`Availability.CLEANING`）與線索（`EventCode`、`visible_clues`、`NPCReaction.event_codes`）。
+- replay `restroom` 開頭多等 0.5 秒（930 幀）：長時間占用的時間改了，玩家原本一開始走就撞到正要出去的孤僻學生、卡住到最後；多等半秒後事件與以前相同（上鎖、「要先解鎖」、成功）。digest：`restroom` `7a086ac8`、`stairs` `d2ef3bb3`。
+- 測試：新增 `tests/test_stall_events.py`（7 個）、`test_toilet_use` 的阻塞、`frontend3d/tests/test_restroom3d.py` 的告示與大便、`test_npc` 的長時間占用台詞。修改：`test_npc_traffic`、`test_stall`、`test_stall_interactions`、`test_toilet_use`、`test_npc`、`test_npc_gender`、`test_stall_queue`、`test_floors` 改用 `LongUseBehavior` 與故障取代清潔中、敲門台詞改為「自己的或 `KNOCK_LINES` 之一」；`test_restroom3d` 的假隔間補上新屬性。移除：清潔中專用的 `test_cleaning_snaps_door_fully_open_and_keeps_it_open`、`test_cleaning_door_cannot_be_closed`、`test_cleaning_stall_starts_with_its_door_open`、`test_door_returns_to_normal_auto_close_after_cleaning_ends`、`test_debug_cleaning_door_stays_open_whatever_the_player_does`、`test_cleaning_door_stays_open_with_a_solid_panel`，線索專用的 `test_behavior_clues_come_from_the_occupant`，1F 不准抽菸的 `test_nobody_smokes_on_the_first_floor`；`test_npc_behaviors_produce_different_knock_and_door_reactions` 改寫成 `test_a_long_use_takes_the_npcs_own_lines`。
+
 ## 已處理或不再處理的待辦
 
 編號是 `NOTES.md` 待辦的原編號，程式註解與固定情境會引用。V0 是原本的正式廁所，不再開發。

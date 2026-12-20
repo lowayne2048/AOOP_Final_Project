@@ -12,6 +12,7 @@ from map_data import (
     STALL_QUEUE_SPACING,
     WOMENS_RESTROOM_MAP,
 )
+from npc import KNOCK_LINES
 from npc import (
     FemaleDelinquentStudent,
     FemaleLonerStudent,
@@ -539,7 +540,7 @@ def test_player_cannot_follow_an_npc_into_its_stall() -> None:
 def test_personality_reactions(npc_types, knock, door_opened) -> None:
     for npc_type in npc_types:
         npc = npc_type("npc", "Someone")
-        assert npc.on_knock().message == knock
+        assert npc.on_knock().message in (knock, *KNOCK_LINES)  # B3-3
         assert npc.on_door_opened().message == door_opened
 
 

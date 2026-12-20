@@ -1,21 +1,21 @@
 import pygame
 import pytest
 
-from behavior import SmokingBehavior
+from behavior import LongUseBehavior
 from game_map import GameMap
 from game_session import FailureReason
 from map_data import (
     MENS_RESTROOM_MAP,
     WOMENS_RESTROOM_MAP,
 )
-from npc import FemaleNormalStudent, MaleDelinquentStudent, MaleNormalStudent
+from npc import KNOCK_LINES, FemaleNormalStudent, MaleDelinquentStudent, MaleNormalStudent
 from player import Player
 from floor_scene import PlayScene
 from scenes import GameState, SceneManager
 from floor_plan import floor_plan
 from map_data import HOME_FLOOR
 from tests.big_map import ENTRANCES, go_into
-from stall import Availability, DoorState, EventCode
+from stall import Availability, DoorState
 from stall_door import DoorMotionState
 from stall_manager import StallManager
 
@@ -62,13 +62,6 @@ def _in_the_doorway(stall) -> tuple[float, float]:
 def _stand_in_doorway(player: Player, stall) -> None:
     x, y, width, height = stall.door_rect
     _position_at_interaction_point(player, (x + width / 2, y + height / 2))
-
-
-def _seed_cleaning(scene: PlayScene, stall_id: str):
-    """(Was debug_stalls': a stall being cleaned, its door open.)"""
-    stall = scene.stall_manager.get_stall(stall_id)
-    stall.set_availability(Availability.CLEANING)
-    return stall
 
 
 def _doorway_body(stall) -> pygame.Rect:
@@ -136,7 +129,7 @@ def test_e_knocks_only_the_nearest_stall() -> None:
 
     assert npc1.patience == 100
     assert npc2.patience == 95
-    assert scene.interaction_message == "有人，等一下！"
+    assert scene.interaction_message in ("有人，等一下！", *KNOCK_LINES)  # B3-3
 
 
 def test_walking_into_a_door_pushes_only_that_door() -> None:
@@ -155,7 +148,7 @@ def test_walking_into_a_door_pushes_only_that_door() -> None:
 
 def test_f_outside_does_nothing_and_pushing_never_closes_or_opens_wrongly() -> None:
     # 05D: F no longer works from the aisle; pushing an opening door keeps
-    # it opening, and a cleaning stall's door stays fully open.
+    # it opening.
     manager = _create_manager()
     manager.start_game("male")
     scene = _enter_restroom(manager, "mens")
@@ -174,12 +167,6 @@ def test_f_outside_does_nothing_and_pushing_never_closes_or_opens_wrongly() -> N
     assert angle > 0
     assert stall.door_angle_deg == angle
     assert stall.door_state is DoorState.OPENING
-
-    # Task 04D-1.2: cleaning snaps the door fully open; nothing moves it.
-    stall.set_availability(Availability.CLEANING)
-    scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_f}))
-    _walk(scene, IN, 0.3)
-    assert stall.door.is_fully_open
 
 
 def test_knocking_empty_stall_does_not_open_door() -> None:
@@ -235,15 +222,15 @@ def test_occupied_door_notifies_npc_then_closes_without_clearing_occupant() -> N
     stall = scene.stall_manager.get_stall("mens-1")
     npc = MaleDelinquentStudent(
         "npc-smoker",
-        "Smoker",
-        behavior=SmokingBehavior(),
-        behavior_context={"smoking_allowed": True},
+        "Long stayer",
+        behavior=LongUseBehavior(),
+        behavior_context={"long_use_allowed": True},
     )
     scene.stall_manager.enter_stall(npc, stall)
 
     _push_door(scene, stall)
 
-    assert scene.interaction_message == "突然開門了！"
+    assert scene.interaction_message == "你在幹嘛？"  # B3-3: its own line
     assert stall.door_state is DoorState.OPENING
     assert stall.occupant is npc
     scene.update(0.4, _keys())
@@ -323,7 +310,6 @@ def player_width() -> int:
     ("availability", "door_state"),
     [
         (Availability.OUT_OF_ORDER, DoorState.CLOSED),
-        (Availability.CLEANING, DoorState.OPEN),
     ],
 )
 def test_status_is_driven_by_stall_model(
@@ -341,28 +327,12 @@ def test_status_is_driven_by_stall_model(
     assert stall.door_state is door_state
 
 
-def test_behavior_clues_come_from_the_occupant() -> None:
-    """(RF-2a: the top-down view drew them; the 3D view shows none yet.)"""
-    stall_manager = StallManager.from_map_data(MENS_RESTROOM_MAP)
-    stall = stall_manager.get_stall("mens-1")
-    npc = MaleDelinquentStudent(
-        "npc-smoke",
-        "Smoker",
-        behavior=SmokingBehavior(),
-        behavior_context={"smoking_allowed": True},
-    )
-    stall_manager.enter_stall(npc, stall)
-
-    assert stall.occupant is npc
-    assert npc.visible_clues == (EventCode.SMOKE,)
-
-
 def test_a_new_game_rebuilds_stalls_and_change_character_clears_them() -> None:
     manager = _create_manager()
     manager.start_game("male")
     old_scene = _enter_restroom(manager, "mens")
     old_stalls = old_scene.stall_manager
-    old_stalls.get_stall("mens-1").set_availability(Availability.CLEANING)
+    old_stalls.get_stall("mens-1").set_availability(Availability.OUT_OF_ORDER)
     manager.finish_attempt(FailureReason.URGENCY)
 
     manager.change_character()  # G1: no retrying; choosing again
@@ -413,7 +383,7 @@ def test_pause_and_game_over_block_restroom_interactions_and_freeze_messages() -
     assert stall.door_angle_deg == opening_angle
 
 
-# --- Task 04D-1.2: doorway access, inside F, cleaning doors --------------
+# --- Task 04D-1.2: doorway access, inside F --------------
 
 
 def _walk(scene: PlayScene, key: int, seconds: float) -> None:
@@ -530,26 +500,6 @@ def test_f_from_inside_opens_without_message_and_outside_f_does_nothing() -> Non
     _press(scene, pygame.K_f)
     assert scene.interaction_message is None
     assert stall.door.is_fully_closed
-
-
-def test_debug_cleaning_door_stays_open_whatever_the_player_does() -> None:
-    manager = _create_manager()
-    manager.start_game("female")
-    scene = _enter_restroom(manager, "womens")
-    stall = _seed_cleaning(scene, "womens-3")
-
-    _move_player_away_from_doorways(manager.player)
-    scene.update(5.0, _keys())
-    assert stall.door.is_fully_open
-
-    _position_at_interaction_point(manager.player, _in_the_doorway(stall))
-    _press(scene, pygame.K_f)
-    _walk(scene, IN, 1.0)
-    assert stall.is_inside(manager.player.rect.center)
-    scene.update(5.0, _keys())
-
-    assert stall.door.is_fully_open
-    assert stall.availability is Availability.CLEANING
 
 
 # --- Task 04D-2: rotating door collision in the restroom ------------------
@@ -695,18 +645,3 @@ def test_player_cannot_walk_into_a_door_they_are_not_already_touching() -> None:
 
     assert not stall.door.intersects_rect(player.rect)
     assert player.rect.top >= hinge_y + 7
-
-
-def test_cleaning_door_stays_open_with_a_solid_panel() -> None:
-    manager = _create_manager()
-    manager.start_game("female")
-    scene = _enter_restroom(manager, "womens")
-    stall = _seed_cleaning(scene, "womens-3")
-    _position_at_interaction_point(manager.player, _in_the_doorway(stall))
-
-    scene.update(5.0, _keys())
-
-    assert stall.door.is_fully_open
-    corners = stall.door.corners
-    x, y = (sum(c[0] for c in corners) / 4, sum(c[1] for c in corners) / 4)
-    assert scene.game_map.blocks(pygame.Rect(x - 4, y - 4, 8, 8))  # on the open panel

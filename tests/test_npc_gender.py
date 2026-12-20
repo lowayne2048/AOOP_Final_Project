@@ -5,7 +5,7 @@ from random import Random
 import pygame
 import pytest
 
-from behavior import EatingBehavior, SmokingBehavior
+from behavior import LongUseBehavior
 from gender import Gender
 from map_data import HALLWAY_MAP, MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP
 from npc import (
@@ -97,26 +97,14 @@ def test_both_genders_share_the_same_personality(
     assert male.traits == female.traits
     assert male_type.LOCK_CHANCE == female_type.LOCK_CHANCE
     assert male_type.SPECIAL_BEHAVIORS == female_type.SPECIAL_BEHAVIORS
-    assert male.on_knock() == female.on_knock()
+    assert male_type.PERSONALITY_REACTIONS == female_type.PERSONALITY_REACTIONS
     assert male.on_door_opened() == female.on_door_opened()
 
 
 def test_female_special_students_can_start_their_special_behaviors() -> None:
-    smoker = FemaleDelinquentStudent(
-        "f-smoker",
-        "Smoker",
-        behavior=SmokingBehavior(),
-        behavior_context={"smoking_allowed": True},
-    )
-    eater = FemaleLonerStudent(
-        "f-eater",
-        "Eater",
-        behavior=EatingBehavior(),
-        behavior_context={"eating_allowed": True},
-    )
-
-    assert isinstance(smoker.current_behavior, SmokingBehavior)
-    assert isinstance(eater.current_behavior, EatingBehavior)
+    for npc_type in (FemaleDelinquentStudent, FemaleLonerStudent):
+        npc = npc_type("f-long", "Long", behavior=LongUseBehavior(), behavior_context={"long_use_allowed": True})
+        assert isinstance(npc.current_behavior, LongUseBehavior)
 
 
 # --- Restrooms admit only their own gender -------------------------------------

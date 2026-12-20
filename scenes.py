@@ -25,6 +25,7 @@ from map_data import (
 from npc import NPC
 from npc_walker import STILL_SPEED
 from school import School
+from stall_events import StallEvents
 from player import Player, held
 from player_sight import sees
 from traffic_settings import BREAK_LENGTH_S
@@ -128,6 +129,9 @@ class SceneManager:
         self.break_length_s = BREAK_LENGTH_S
         # M5-3c: some of every class go out of the building (False: nobody).
         self.going_out = True
+        # B3-1: stalls go out of use (stall_events; main.py's game: True;
+        # tests and replay: none, as before).
+        self.stall_troubles = False
         # 07C-3: NPCs the player is walking into, and who spoke lately.
         self.bumps = Bumps()
         # 07T-2a, debug only: the player's urgency stands still.
@@ -322,6 +326,8 @@ class SceneManager:
         self.player_still_s = 0.0
         self.state = GameState.PLAYING
         self._start_at_desk(self.floor_plan)
+        if self.school.stall_events is not None:
+            self.school.stall_events.next_break(self.break_number)
         if self.npc_traffic:
             scene = self.current_scene
             assert isinstance(scene, FloorScene)
@@ -416,6 +422,7 @@ class SceneManager:
         self.mouse_position = (-1, -1)
         self.state = GameState.PLAYING
         self._start_at_desk(self.floor_plan)
+        self.school.stall_events = self._stall_events(gender) if self.stall_troubles else None
         if self.npc_traffic:
             scene = self.current_scene
             assert isinstance(scene, FloorScene)
@@ -426,6 +433,16 @@ class SceneManager:
         if self.intro:  # G2: the loading screen first
             self.state = GameState.LOADING
             self.intro_s, self.intro_skipped = 0.0, False
+
+    def _stall_events(self, gender: str) -> StallEvents:
+        """B3-1: this attempt's stalls out of use, from random numbers of
+        its own (the game's left as they are), from the first break."""
+        peek = Random()
+        peek.setstate(self.rng.getstate())
+        kind = "mens" if gender == "male" else "womens"
+        events = StallEvents(peek.random(), gender, restroom_id(kind, HOME_FLOOR))
+        events.next_break(1)
+        return events
 
     def _start_at_desk(self, plan: FloorPlan) -> None:
         """M1b: at the player's desk on a floor of the big map, facing the

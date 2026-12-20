@@ -23,9 +23,12 @@ stateDiagram-v2
 
     OPENING_DOOR --> ENTERING: 門全開
     ENTERING --> USING: 走到隔間內
+    ENTERING --> OPENING_TO_LEAVE: B3-1 馬桶阻塞，出去另選
     USING --> OPENING_TO_LEAVE: 使用完畢，開鎖開門
     OPENING_TO_LEAVE --> STEPPING_OUT: 門全開
     STEPPING_OUT --> TO_EXIT: 走出門口，離開隔間
+    STEPPING_OUT --> TO_STALL: B3-1 從阻塞的隔間出來，另選一間
+    STEPPING_OUT --> QUEUED: B3-1 從阻塞的隔間出來，去排隊
     TO_EXIT --> TO_CLASSROOM: 走出廁所到走廊
     TO_CLASSROOM --> [*]: 回到教室（行程結束）
 ```

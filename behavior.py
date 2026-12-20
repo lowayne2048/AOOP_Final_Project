@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from random import Random
 from typing import TYPE_CHECKING
 
-from stall import EventCode, NPCReaction, NPCReactionCode
+from stall import NPCReaction, NPCReactionCode
 
 if TYPE_CHECKING:
     from npc import NPC
@@ -48,10 +48,6 @@ class NPCBehavior(ABC):
     def on_end(self, npc: NPC) -> None:
         pass
 
-    @property
-    def visible_clues(self) -> tuple[EventCode, ...]:
-        return ()
-
 
 class NormalUseBehavior(NPCBehavior):
     def can_start(
@@ -68,72 +64,25 @@ class NormalUseBehavior(NPCBehavior):
         return NPCReaction(NPCReactionCode.DISTURBED, "請先把門關上。")
 
 
-class SmokingBehavior(NPCBehavior):
-    overrides_personality = True
-    DURATION_RANGE_S = (60.0, 120.0)
+class LongUseBehavior(NPCBehavior):
+    """B3-3 (the user): in the stall a long while (smoking, eating, on the
+    phone: from outside nobody can tell which, so one kind). Its knock and
+    door lines are the NPC's own (personality)."""
+
+    DURATION_RANGE_S = (60.0, 150.0)
 
     def can_start(
         self,
         npc: NPC,
         context: BehaviorContext | None = None,
     ) -> bool:
-        return (
-            npc.has_trait("smoker")
-            and context is not None
-            and context.get("smoking_allowed") is True
-        )
+        return npc.has_trait("long_use") and context is not None and context.get("long_use_allowed") is True
 
     def on_knock(self, npc: NPC) -> NPCReaction:
-        return NPCReaction(
-            NPCReactionCode.STARTLED,
-            "誰在敲門？",
-            self.visible_clues,
-        )
+        return NPCReaction(NPCReactionCode.ACKNOWLEDGED, "有人。")
 
     def on_door_opened(self, npc: NPC) -> NPCReaction:
-        return NPCReaction(
-            NPCReactionCode.DISTURBED,
-            "突然開門了！",
-            self.visible_clues,
-        )
-
-    @property
-    def visible_clues(self) -> tuple[EventCode, ...]:
-        return (EventCode.SMOKE,)
-
-
-class EatingBehavior(NPCBehavior):
-    overrides_personality = True
-    DURATION_RANGE_S = (90.0, 150.0)
-
-    def can_start(
-        self,
-        npc: NPC,
-        context: BehaviorContext | None = None,
-    ) -> bool:
-        return (
-            npc.has_trait("eats_in_restroom")
-            and context is not None
-            and context.get("eating_allowed") is True
-        )
-
-    def on_knock(self, npc: NPC) -> NPCReaction:
-        return NPCReaction(
-            NPCReactionCode.ACKNOWLEDGED,
-            "等一下，我正在吃東西。",
-            self.visible_clues,
-        )
-
-    def on_door_opened(self, npc: NPC) -> NPCReaction:
-        return NPCReaction(
-            NPCReactionCode.DISTURBED,
-            "請不要突然開門。",
-            self.visible_clues,
-        )
-
-    @property
-    def visible_clues(self) -> tuple[EventCode, ...]:
-        return (EventCode.EATING,)
+        return NPCReaction(NPCReactionCode.DISTURBED, "請不要突然開門。")
 
 
 Behavior = NPCBehavior

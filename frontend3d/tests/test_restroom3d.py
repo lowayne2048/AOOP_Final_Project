@@ -17,7 +17,7 @@ from frontend3d.restroom3d import DOORS, REPLACED, Restroom, StallDoorView, kind
 from frontend3d.shapes3d import NO_SHADOW  # noqa: E402
 from frontend3d.world3d import floor_height, to_world  # noqa: E402
 from map_data import FLOORS, FP_FIXTURE_HEIGHTS, HOME_FLOOR  # noqa: E402
-from stall import LockState  # noqa: E402
+from stall import Availability, LockState, Stall  # noqa: E402
 
 PLAN = floor_plan(HOME_FLOOR)  # the men's on the left
 OTHER = floor_plan(1)  # the men's on the right (its urinals on the other wall)
@@ -164,6 +164,11 @@ class _Stall:
 
         self.door = StallDoor(config.door_rect, hinge_side=config.hinge_side, inward_direction=config.inward_direction)
         self.lock_state = LockState.UNLOCKED
+        # B3-2: as a stall in use (no toilet drawn here).
+        self.stall_id = config.stall_id
+        self.toilet_rect = None
+        self.availability = Availability.AVAILABLE
+        self.clogged = False
 
 
 @pytest.mark.parametrize("plan, index", [(PLAN, 0), (PLAN, 1)])
@@ -184,6 +189,34 @@ def test_the_bolt_is_inside_and_slides_across_when_locked(plan, index) -> None:
             assert low.x * 50 < x - 1
         # Nothing outside moves or changes with it.
         assert -low.y * 50 < y + depth / 2
+
+
+@pytest.mark.parametrize("plan, index", [(PLAN, 0), (PLAN, 1), (OTHER, 1)])
+def test_a_stall_out_of_order_has_a_notice_outside_and_a_clogged_one_a_poop_in_its_toilet(plan, index) -> None:
+    """B3-2: shown while they are so (stall_events)."""
+    for config in Restroom.of(plan, index).stalls:
+        stall = Stall(config)
+        doors = NodePath("doors")
+        view = StallDoorView(doors, stall, 0.0, kind_of(config.stall_id))
+        assert view.notice.isHidden() and view.poop.isHidden()
+        stall.set_availability(Availability.OUT_OF_ORDER)
+        view.sync()
+        assert not view.notice.isHidden() and view.poop.isHidden()
+        # On the door, outside (the aisle side).
+        x, y, width, depth = config.door_rect
+        low, high = view.notice.getTightBounds(doors)
+        assert x < low.x * 50 and high.x * 50 < x + width
+        assert -high.y * 50 > y + depth / 2 - 0.1  # (map y down)
+        stall.set_availability(Availability.AVAILABLE)
+        stall.clog()
+        view.sync()
+        assert view.notice.isHidden() and not view.poop.isHidden()
+        # In the toilet's bowl, over the seat.
+        tx, ty, tw, td = config.toilet_rect
+        low, high = view.poop.getTightBounds(doors)
+        assert tx <= low.x * 50 and high.x * 50 <= tx + tw
+        assert ty <= -high.y * 50 and -low.y * 50 <= ty + td
+        assert high.z * 50 > FP_FIXTURE_HEIGHTS["stall"][1]
 
 
 def test_the_ceiling_is_hung_with_light_panels_and_casts_no_shadow(rooms) -> None:

@@ -267,8 +267,8 @@ class View3D:
     def waiting(self) -> dict:
         """B1: whoever waits in line for a stall: how (people3d.Waiting)."""
         found = {
-            trip.npc: waiting_way(trip, traffic.restroom_id)
-            for traffic in self.manager.school.traffic.values()
+            trip.npc: waiting_way(trip, room_id)
+            for room_id, traffic in self.manager.school.traffic.items()
             for trip in traffic.trips
         }
         return {npc: way for npc, way in found.items() if way is not None}

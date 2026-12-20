@@ -2,14 +2,13 @@ import pytest
 
 from behavior import (
     BehaviorContext,
-    EatingBehavior,
+    LongUseBehavior,
     NPCBehavior,
     NormalUseBehavior,
-    SmokingBehavior,
 )
 from map_data import MENS_RESTROOM_MAP
-from npc import MaleDelinquentStudent, MaleLonerStudent, MaleNormalStudent, NPC
-from stall import EventCode, NPCReaction, NPCReactionCode
+from npc import KNOCK_LINES, MaleDelinquentStudent, MaleLonerStudent, MaleNormalStudent, NPC
+from stall import NPCReaction, NPCReactionCode
 from stall_manager import StallManager
 
 
@@ -23,65 +22,38 @@ def test_npc_types_have_identity_traits_and_current_behavior() -> None:
     assert normal.patience == 100
     assert normal.current_stall is None
     assert isinstance(normal.current_behavior, NormalUseBehavior)
-    assert delinquent.has_trait("smoker")
-    assert loner.has_trait("eats_in_restroom")
+    assert delinquent.has_trait("long_use")  # B3-3: smoking and eating as one
+    assert loner.has_trait("long_use")
+    assert not normal.has_trait("long_use")
 
 
-def test_npc_behaviors_produce_different_knock_and_door_reactions() -> None:
-    normal = MaleNormalStudent(
-        "npc-normal",
-        "Normal",
-        behavior=NormalUseBehavior(),
-    )
-    delinquent = MaleDelinquentStudent(
-        "npc-delinquent",
-        "Delinquent",
-        behavior=SmokingBehavior(),
-        behavior_context={"smoking_allowed": True},
-    )
-    loner = MaleLonerStudent(
-        "npc-loner",
-        "Loner",
-        behavior=EatingBehavior(),
-        behavior_context={"eating_allowed": True},
-    )
-
-    knock_reactions = [
-        normal.on_knock(),
-        delinquent.on_knock(),
-        loner.on_knock(),
-    ]
-    door_reactions = [
-        normal.on_door_opened(),
-        delinquent.on_door_opened(),
-        loner.on_door_opened(),
-    ]
-
-    assert len({reaction.message for reaction in knock_reactions}) == 3
-    assert len({reaction.message for reaction in door_reactions}) == 3
-    assert delinquent.visible_clues == (EventCode.SMOKE,)
-    assert loner.visible_clues == (EventCode.EATING,)
+def test_a_long_use_takes_the_npcs_own_lines() -> None:
+    """B3-3: nobody can tell from outside what someone in there does: the
+    knock and door lines are the personality's, besides KNOCK_LINES."""
+    for npc_type in (MaleDelinquentStudent, MaleLonerStudent):
+        quiet = npc_type("npc-quiet", "Quiet")
+        long = npc_type("npc-long", "Long", behavior=LongUseBehavior(), behavior_context={"long_use_allowed": True})
+        assert long.on_door_opened() == quiet.on_door_opened()
+        own = npc_type.PERSONALITY_REACTIONS["knock"].message
+        assert {long.on_knock().message for _ in range(40)} == {own, *KNOCK_LINES}
 
 
 def test_special_behavior_requires_npc_traits_and_context() -> None:
     delinquent = MaleDelinquentStudent("npc-delinquent", "Delinquent")
-    loner = MaleLonerStudent("npc-loner", "Loner")
-    smoking = SmokingBehavior()
-    eating = EatingBehavior()
+    normal = MaleNormalStudent("npc-normal", "Normal")
+    long = LongUseBehavior()
 
-    assert smoking.can_start(delinquent) is False
-    assert smoking.can_start(delinquent, {"smoking_allowed": True}) is True
-    assert smoking.can_start(loner, {"smoking_allowed": True}) is False
-    assert eating.can_start(loner, {"eating_allowed": True}) is True
-    assert eating.can_start(delinquent, {"eating_allowed": True}) is False
+    assert long.can_start(delinquent) is False
+    assert long.can_start(delinquent, {"long_use_allowed": True}) is True
+    assert long.can_start(normal, {"long_use_allowed": True}) is False
     assert isinstance(delinquent.current_behavior, NormalUseBehavior)
-    assert delinquent.change_behavior(smoking) is False
+    assert delinquent.change_behavior(long) is False
     assert isinstance(delinquent.current_behavior, NormalUseBehavior)
     assert delinquent.change_behavior(
-        smoking,
-        {"smoking_allowed": True},
+        long,
+        {"long_use_allowed": True},
     ) is True
-    assert delinquent.current_behavior is smoking
+    assert delinquent.current_behavior is long
 
 
 def test_same_normal_behavior_keeps_npc_personality_differences() -> None:
@@ -95,10 +67,12 @@ def test_same_normal_behavior_keeps_npc_personality_differences() -> None:
         MaleLonerStudent("npc-loner", "Loner", behavior=NormalUseBehavior()),
     )
 
-    knock_reactions = [student.on_knock() for student in students]
+    knock_lines = [type(student).PERSONALITY_REACTIONS["knock"].message for student in students]
     door_reactions = [student.on_door_opened() for student in students]
 
-    assert len({reaction.message for reaction in knock_reactions}) == 3
+    assert len(set(knock_lines)) == 3
+    for student, line in zip(students, knock_lines):  # B3-3: or one of KNOCK_LINES
+        assert student.on_knock().message in (line, *KNOCK_LINES)
     assert len({reaction.message for reaction in door_reactions}) == 3
 
 
@@ -107,16 +81,16 @@ def test_constructor_rejects_special_behavior_without_start_context() -> None:
         MaleDelinquentStudent(
             "npc-delinquent",
             "Delinquent",
-            behavior=SmokingBehavior(),
+            behavior=LongUseBehavior(),
         )
 
     npc = MaleDelinquentStudent(
         "npc-delinquent",
         "Delinquent",
-        behavior=SmokingBehavior(),
-        behavior_context={"smoking_allowed": True},
+        behavior=LongUseBehavior(),
+        behavior_context={"long_use_allowed": True},
     )
-    assert isinstance(npc.current_behavior, SmokingBehavior)
+    assert isinstance(npc.current_behavior, LongUseBehavior)
 
 
 def test_stall_knocks_reduce_patience_without_ending_occupancy() -> None:
@@ -167,10 +141,6 @@ class RecordingBehavior(NPCBehavior):
     def on_end(self, npc: NPC) -> None:
         self.calls.append("on_end")
 
-    @property
-    def visible_clues(self) -> tuple[EventCode, ...]:
-        return (EventCode.SMOKE,)
-
 
 def test_behavior_lifecycle_hooks_and_current_behavior_switch() -> None:
     npc = MaleNormalStudent("npc-lifecycle", "Lifecycle")
@@ -187,7 +157,6 @@ def test_behavior_lifecycle_hooks_and_current_behavior_switch() -> None:
     npc.end_behavior()
 
     assert npc.current_behavior is behavior
-    assert npc.visible_clues == (EventCode.SMOKE,)
     assert behavior.calls == [
         "can_start",
         "can_start",
