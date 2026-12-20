@@ -127,7 +127,9 @@ def test_whoever_is_gone_from_another_class_and_the_last_game_are_let_go() -> No
     manager, view = frontend.manager, frontend.view
     ways = manager.school.floor_ways[HOME_FLOOR]
     number = next(number for number in ways.classrooms if number != ways.home)
-    seat = ways.classrooms[number].seats[0]
+    # (B4: one not going out this break: one yet to set off is kept, rightly.)
+    going = {outing.seat for outing in manager.school.outings.outings} if manager.school.outings else set()
+    seat = next(seat for seat in ways.classrooms[number].seats if seat not in going)
     trip = manager.school.traffic["mens"].new_trip()
     manager.school.traffic["mens"]._trips.remove(trip)
     # (M5-2a: as the pupil of that seat, who went out.)

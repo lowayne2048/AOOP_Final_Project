@@ -1178,7 +1178,8 @@ class Outings:
             return CATCH_UP
         _, back = _in_group(outing.rank, outing.group_size)
         floor = _floor_of(npc.location)
-        if self._in_single_file(floor, npc.position) or self._in_single_file(floor, ahead.position):
+        in_file = self._in_single_file(floor, npc.position) or self._in_single_file(floor, ahead.position)
+        if in_file:
             back = outing.rank * FILE_PX
         gap = ahead.position - npc.position
         velocity = getattr(leader.walker, "velocity", None)
@@ -1188,7 +1189,9 @@ class Outings:
             lag = gap.length()
         if lag > back + PACE_SLACK:
             return CATCH_UP
-        if lag < back - PACE_SLACK:
+        # B4: in single file, held back until fully behind (not left a
+        # slack short of it: one faster, come from beside, stayed there).
+        if lag < (back if in_file else back - PACE_SLACK):
             return HOLD_BACK
         return 1.0
 
