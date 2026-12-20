@@ -9,6 +9,7 @@ from panda3d.core import Geom, GeomNode, GeomTriangles, GeomVertexData, GeomVert
 
 Color = tuple[float, float, float, float]
 Rgb = tuple[int, int, int]
+ROWS_PER_STEP = 4096  # B7: of a node made a piece at a time (Mesh.node_steps)
 
 # Each face: its normal and its four corners (indexes into the corner
 # table, counter-clockwise seen from outside).
@@ -199,16 +200,25 @@ class Mesh:
         self.lathe(centre, rings, color, sides, rough, random)
 
     def node(self) -> GeomNode:
+        return run_steps(self.node_steps())
+
+    def node_steps(self):
+        """B7: ``node`` a piece at a time (a generator: it yields every
+        ROWS_PER_STEP corners or triangles, its value is the node)."""
         data = GeomVertexData(self.name, GeomVertexFormat.getV3n3c4(), Geom.UHStatic)
         data.setNumRows(len(self.rows))
         vertex, normal, tint = (GeomVertexWriter(data, name) for name in ("vertex", "normal", "color"))
-        for at, facing, color in self.rows:
+        for index, (at, facing, color) in enumerate(self.rows, 1):
             vertex.addData3(*at)
             normal.addData3(*facing)
             tint.addData4(color[0] / 255, color[1] / 255, color[2] / 255, 1)
+            if index % ROWS_PER_STEP == 0:
+                yield
         triangles = GeomTriangles(Geom.UHStatic)
-        for corners in self.triangles:
+        for index, corners in enumerate(self.triangles, 1):
             triangles.addVertices(*corners)
+            if index % ROWS_PER_STEP == 0:
+                yield
         geom = Geom(data)
         geom.addPrimitive(triangles)
         node = GeomNode(self.name)

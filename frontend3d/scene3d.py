@@ -15,7 +15,7 @@ from panda3d.core import NodePath
 
 from map_data import FP_FIXTURE_HEIGHTS, FP_FIXTURE_RISES, FP_PARTITION_HEIGHTS, RectData
 from frontend3d.colors3d import CEILING_COLOR, FIXTURE_COLOR, FIXTURE_COLORS, FLOOR_COLOR, WALL_COLORS
-from frontend3d.geometry import box_node
+from frontend3d.geometry import box_node, run_steps
 from frontend3d.world3d import PX_PER_M, box_corners, panel_placement, to_world
 
 # Not darkened by the light (daylight, the way out).
@@ -23,6 +23,7 @@ UNLIT = frozenset({"window", "exit", "sky"})
 # T1-3: floors in a group of their own, tiled (TILE_M square tiles, grout
 # lines between), the texture laid by world position (no texture
 # coordinates in the boxes).
+BOXES_PER_STEP = 200  # B7: a piece of scene_steps
 TILE_M = 0.3
 TILE_PX = 64
 GROUT_PX = 3
@@ -233,9 +234,16 @@ def scene_from_boxes(
     setting unless ``merge`` is False (one node each); ``color(box)`` gives
     each its color. M1c-5: ``group_for(box)``: its group, if not its kind's;
     ``sides(box)``: the faces with a color of their own (geometry.box_node)."""
+    return run_steps(scene_steps(boxes, merge, color, name, group_for, sides))
+
+
+def scene_steps(boxes: list[Box], merge: bool = True, color=box_color, name: str = "map", group_for=None, sides=None):
+    """B7: ``scene_from_boxes`` a piece at a time (a generator: it yields
+    every BOXES_PER_STEP boxes and after each group is merged, its value is
+    the scene)."""
     root = NodePath(name)
     scene = Scene3D(root, list(boxes))
-    for box in scene.boxes:
+    for count, box in enumerate(scene.boxes, 1):
         group_name = group_for(box) if group_for else group_of(box.kind)
         group = scene.groups.get(group_name)
         if group is None:
@@ -253,9 +261,12 @@ def scene_from_boxes(
         rises = (box.rises[0] / PX_PER_M, box.rises[1] / PX_PER_M)
         own = {way: _rgba(paint) for way, paint in sides(box).items()} if sides else None
         group.find("boxes").attachNewNode(box_node(box.kind, low, high, _rgba(color(box)), rises, own))
+        if count % BOXES_PER_STEP == 0:
+            yield
     if merge:
         for group in scene.groups.values():
             group.find("boxes").flattenStrong()
+            yield
     return scene
 
 

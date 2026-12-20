@@ -32,7 +32,7 @@ from frontend3d.colors3d import (
     PRINT,
     WHITE,
 )
-from frontend3d.geometry import Rgb
+from frontend3d.geometry import Rgb, run_steps
 from frontend3d.shapes3d import EAST, NO_SHADOW, NORTH, WEST, Shapes, pale, plain, write
 from frontend3d.world3d import floor_height
 from map_data import Fixture
@@ -52,6 +52,17 @@ class Hallway:
     """One floor's, as a node (``node``)."""
 
     def __init__(self, plan: FloorPlan) -> None:
+        run_steps(self._build(plan))
+
+    @classmethod
+    def steps(cls, plan: FloorPlan):
+        """B7: a floor's hallway a piece at a time (a generator: it yields
+        between pieces, its value is the hallway)."""
+        hallway = cls.__new__(cls)
+        yield from hallway._build(plan)
+        return hallway
+
+    def _build(self, plan: FloorPlan):
         base = floor_height(plan.floor)
         self.solid = Shapes("on the wall", base)
         self.plates = Shapes("plates", base)  # in their own color on both sides
@@ -62,11 +73,12 @@ class Hallway:
         for thing in plan.hallway:
             self.random = Random(f"{thing.kind} {plan.floor} {thing.rect[0]}")
             _THINGS[thing.kind](self, thing)
-        self.node.attachNewNode(self.solid.node())
-        plain(self.node.attachNewNode(self.plates.node()))
+            yield
+        self.node.attachNewNode((yield from self.solid.node_steps()))
+        plain(self.node.attachNewNode((yield from self.plates.node_steps())))
         lamps = self.node.attachNewNode("overhead")
-        lamps.attachNewNode(self.overhead.node())
-        plain(lamps.attachNewNode(self.glow.node()))
+        lamps.attachNewNode((yield from self.overhead.node_steps()))
+        plain(lamps.attachNewNode((yield from self.glow.node_steps())))
         lamps.hide(NO_SHADOW)
         plain(self.writing)
         self.writing.flattenStrong()

@@ -115,8 +115,8 @@ class Frontend:
 
         manager = self.manager
         self.view.build_ahead()  # G2: a few pieces of it each frame, from the cover on
-        # G2: taking up the building built ahead holds one frame up ~2 s:
-        # only once the first photo is on the screen (it seems to wait).
+        # G2: taking up the building built ahead held one frame up ~2 s (B7:
+        # a third of a second): only once the first photo is on the screen.
         if manager.state is not GameState.LOADING or manager.intro_s >= TAKE_UP_AFTER_S:
             self.view.sync(dt)
         if manager.state is GameState.LOADING:  # the game goes on once it is built

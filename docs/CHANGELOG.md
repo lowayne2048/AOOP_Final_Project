@@ -1651,6 +1651,14 @@ Commit：419657f
 - `SceneManager.handle_event`：`FLY_IN` 時按鍵或點一下直接到座位（`PLAYING`）。`Game3D._press`：`LOADING`、`FLY_IN` 沒有選單時，左鍵轉成遊戲的點擊（`InputAdapter.click`），與按鍵一樣略過（照片仍要等場景建好）。
 - 測試修改（只換按鍵）：`test_stall_interactions` 敲門 5 處 `K_e` → `K_k`、開門 `K_f` → `K_p`；`test_toilet_use` `test_e_outside_a_stall_knocks_and_never_wins` 改名 `test_k_outside_a_stall_knocks_and_never_wins`（按 K）、開門 `K_f` → `K_p`；`test_door_push::test_prompts_no_longer_offer_f_outside`、`test_hud3d::test_the_keys_are_put_into_chinese_one_by_one`、`test_game3d::test_the_hud_says_what_the_game_says` 的提示文字；`test_game3d::test_panda3d_buttons_are_held_and_pressed_as_pygame_keys` 加 k、p。新增：`test_toilet_use::test_e_no_longer_knocks_nor_f_opens_the_door`、`test_intro::test_the_fly_in_is_skipped_by_a_key_or_a_click_straight_to_the_desk`、`test_menu3d::test_a_click_skips_the_photos_and_the_fly_in`。
 
+### B7 換局不重建校園；開局載入不卡
+
+- 使用者：失敗後重來要重新渲染校園，沒必要；第一局開局載入照片也會卡。
+- `view3d._rebuild`：回到選角色畫面時建築只拿下（`detachNode`），下一局同一棟直接掛回、只重建隔間門。`build_ahead` 在載入照片期間先分步做開局坐著的人的人形（`_seat_ahead`）；`_warm` 在照片後面每幀把建好的建築掛上一塊先畫一次（shader 與頂點上傳分散）；兩者完成才接手。
+- 建造步驟切細（`Classroom.steps`、`Restroom.of_steps`、`Hallway.steps`、`garden_steps`、`scene_steps`、`town_steps`、`finish_steps`、`Mesh.node_steps`），結果與一次建好完全相同（整棟節點、變換、頂點資料雜湊不變）。
+- 數據（真實視窗，WSL）：第二局載入接手那幀 11 秒 → 約 0.27 秒；第一局接手那幀 3.5 秒 → 約 0.36 秒；封面與載入照片其他幀最慢由 0.3～0.76 秒降到約 0.1 秒；建造最大一塊 419 ms → 40 ms（沒開視窗）。代價：一開封面就立刻開局時，可略過照片的時間由 6.3 秒變 9.3 秒（每幀只建 12 ms，原本一塊就超過一幀）。
+- 新增測試：`test_intro3d::test_behind_the_photos_the_building_goes_in_a_piece_a_frame_and_those_who_sit_are_made_first`、`test_intro3d::test_the_next_game_takes_the_same_building_up_again_with_its_own_doors`、`test_building3d::test_the_building_is_built_ahead_in_small_pieces`。沒有修改或移除測試。
+
 ## 已處理或不再處理的待辦
 
 編號是 `NOTES.md` 待辦的原編號，程式註解與固定情境會引用。V0 是原本的正式廁所，不再開發。

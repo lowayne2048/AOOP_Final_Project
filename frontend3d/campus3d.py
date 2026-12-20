@@ -26,10 +26,10 @@ from panda3d.core import NodePath
 
 import campus_plan as cp
 from frontend3d import colors3d
-from frontend3d.geometry import Mesh, Rgb
+from frontend3d.geometry import Mesh, Rgb, run_steps
 from frontend3d.scene3d import lay_bricks
 from frontend3d.shapes3d import NO_SHADOW
-from frontend3d.surroundings3d import town
+from frontend3d.surroundings3d import town_steps
 
 FOOT = -0.08  # m: the ground, as the town's (the walkway's top is 0)
 GRID = 5.0  # m: the ground in squares this size, so its haze is even
@@ -37,6 +37,7 @@ GRID = 5.0  # m: the ground in squares this size, so its haze is even
 SUNNY, SHADED = 0.97, 0.86
 HAZE = 0.30  # the share of the horizon's color 300 m off
 HAZE_REACH = 300.0
+FINISH_PER_STEP = 4096  # B7: corners finished a piece at a time (finish_steps)
 # Layers on the ground, from the bottom.
 PAVING, LAWN, MARKS = 0, 1, 2
 
@@ -99,12 +100,12 @@ def campus_steps():
     a time."""
     root = NodePath("campus")
     for layer, mesh in ground_layers().items():
-        finish(mesh, shade=False)
-        root.attachNewNode(mesh.node()).setDepthOffset(layer)
+        yield from finish_steps(mesh, shade=False)
+        root.attachNewNode((yield from mesh.node_steps())).setDepthOffset(layer)
     yield
     for name, mesh in wall_meshes().items():
-        finish(mesh)
-        node = root.attachNewNode(mesh.node())
+        yield from finish_steps(mesh)
+        node = root.attachNewNode((yield from mesh.node_steps()))
         if name == "bricks":
             lay_bricks(node, colors3d.CAMPUS_BRICK)
         elif name == "bars":
@@ -124,7 +125,7 @@ def campus_steps():
     yield
     x0, y0, x1, y1 = cp.CAMPUS
     (left, back, _), (right, front, _) = world(x0, y0), world(x1, y1)
-    town((left, back, right, front)).reparentTo(root)
+    (yield from town_steps((left, back, right, front))).reparentTo(root)
     root.setLightOff(1)
     root.setShaderOff(1)
     # Nor does it cast a shadow: the ceilings' light (lighting3d) is indoors,
@@ -319,6 +320,11 @@ def _every(a: float, b: float) -> list[float]:
 def finish(mesh: Mesh, shade: bool = True) -> None:
     """Each corner's color as seen: darker on a face away from the sun
     (``shade``), nearer the horizon's the farther from the home building."""
+    run_steps(finish_steps(mesh, shade))
+
+
+def finish_steps(mesh: Mesh, shade: bool = True):
+    """B7: ``finish`` a piece at a time (a generator)."""
     hx, hy = cp.HOME_MIDDLE_X, (cp.home_rect()[1] + cp.home_rect()[3]) / 2
     middle = world(hx, hy)
     for index, (at, normal, color) in enumerate(mesh.rows):
@@ -326,6 +332,8 @@ def finish(mesh: Mesh, shade: bool = True) -> None:
         if shade and normal[2] < 0.5:
             bright = SUNNY if normal[1] < -0.5 or normal[0] < -0.5 else SHADED
         mesh.rows[index] = (at, normal, hazy(color, hypot(at[0] - middle[0], at[1] - middle[1]), bright))
+        if index % FINISH_PER_STEP == FINISH_PER_STEP - 1:
+            yield
 
 
 def hazy(color: Rgb, far: float, bright: float = 1.0) -> Rgb:

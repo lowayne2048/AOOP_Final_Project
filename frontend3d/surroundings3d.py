@@ -23,7 +23,7 @@ from frontend3d.colors3d import (
     TOWN_WALLS as WALLS,
     TOWN_WINDOW as WINDOW,
 )
-from frontend3d.geometry import Mesh, Rgb
+from frontend3d.geometry import Mesh, Rgb, run_steps
 
 DOME_M = 100.0  # its radius: inside the lens's far plane, behind everything
 AROUND = 48  # how many faces round
@@ -33,6 +33,7 @@ SIDE = 0.86  # how bright a wall away from the sun is
 NEAR, FAR = 6.0, 95.0
 HOUSES = 230
 WOODS = 260
+TOWN_PER_STEP = 40  # B7: houses or trees a piece of the town (town_steps)
 HAZE = 0.72  # the share of the horizon's color at the far end
 PALE = 0.28  # M1c-6b (the user): the share even at the wall
 FOOT = -0.08  # m: the ground
@@ -104,6 +105,12 @@ def hang_sky(base) -> NodePath:
 def town(bounds) -> NodePath:
     """Round ``bounds`` (the school's ground: left, back, right, front, in
     the world's metres; its wall is campus3d's)."""
+    return run_steps(town_steps(bounds))
+
+
+def town_steps(bounds):
+    """B7: ``town`` a piece at a time (a generator: it yields every few
+    houses or trees, its value is the node)."""
     mesh = Mesh("town")
     left, back, right, front = bounds
     random = Random("town")
@@ -123,10 +130,12 @@ def town(bounds) -> NodePath:
         for _ in range(count):
             out = NEAR + (FAR - NEAR) * random.random() ** 0.8
             things.append((out, make))
-    for out, make in things:
+    for count, (out, make) in enumerate(things, 1):
         x, y = _somewhere(bounds, out, random)
         make(mesh, x, y, out, random)
-    node = NodePath(mesh.node())
+        if count % TOWN_PER_STEP == 0:
+            yield
+    node = NodePath((yield from mesh.node_steps()))
     node.setLightOff(1)
     node.setShaderOff(1)
     return node

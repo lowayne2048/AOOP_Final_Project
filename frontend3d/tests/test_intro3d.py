@@ -114,3 +114,67 @@ def test_the_building_built_ahead_is_the_one_taken_up() -> None:
         frames += 1
     assert frames > 10 and frontend.view.scene is holder["scene"]
     assert frontend.view.scene.root.getParent() == frontend.view.render
+
+
+def test_behind_the_photos_the_building_goes_in_a_piece_a_frame_and_those_who_sit_are_made_first(monkeypatch) -> None:
+    """B7: taken up, nobody has to be made, nor the whole building drawn
+    for the first time; put back, its pieces are as they were."""
+    from frontend3d.figure3d import Figure
+
+    manager = new_game(7)
+    manager.intro = True
+    frontend = Frontend(manager, NodePath("render"), NodePath("camera"))
+    view = frontend.view
+    view.prepare()
+    view.build_ahead(60.0)  # (built on the cover)
+    root = view._pending["scene"].root
+    order = [child.getName() for child in root.getChildren()]
+    steps, syncing = [], []  # (steps taken in the frame's sync, not in build_ahead's time)
+    real_step, real_sync = Figure.step, view.sync
+    monkeypatch.setattr(Figure, "step", lambda figure: (syncing and figure._steps and steps.append(figure)) or real_step(figure))
+    monkeypatch.setattr(view, "sync", lambda dt=0.0: syncing.append(1) or real_sync(dt) or syncing.clear())
+    manager.state = GameState.START
+    manager.start_game("male")
+    partly = 0
+    for _ in range(400):
+        steps.clear()
+        frontend.step(1 / 60)
+        if view.built_for is not None:
+            break
+        partly += root.hasParent()
+    assert view.scene is not None and view.scene.root == root
+    assert partly >= len(order)  # (a piece a frame, the campus's in parts)
+    sitting = [sitter.figure for sitter in view.desks.sitters.values()]
+    assert len(sitting) > 20 and not any(figure in steps for figure in sitting)  # (made already)
+    assert [child.getName() for child in root.getChildren()] == order + ["doors"]
+    assert all(node.getStashedChildren().getNumPaths() == 0 for node in (root, *root.getChildren()))
+
+
+def test_the_next_game_takes_the_same_building_up_again_with_its_own_doors(monkeypatch) -> None:
+    """B7: back from the results to the start screen, the building is kept
+    out of sight, not built again."""
+    from frontend3d import view3d
+    from game_session import FailureReason
+
+    manager = new_game(7, "male")
+    frontend = Frontend(manager, NodePath("render"), NodePath("camera"))
+    view = frontend.view
+    frontend.step(1 / 60)
+    root, doors = view.scene.root, dict(view.scene.doors)
+    manager.finish_attempt(FailureReason.GIVE_UP)
+    manager.change_character()
+    frontend.step(1 / 60)
+    assert not root.hasParent() and view.desks.sitters == {}
+
+    def never(*args, **kwargs):
+        raise AssertionError("built again")
+
+    monkeypatch.setattr(view3d, "build_building", never)
+    manager.start_game("male")
+    frontend.step(1 / 60)
+    assert view.scene.root == root and root.getParent() == view.render
+    assert view.scene.doors.keys() == doors.keys()
+    assert all(view.scene.doors[key] is not doors[key] for key in doors)
+    assert len(root.findAllMatches("doors")) == 1
+    seated = {npc for ways in manager.school.floor_ways.values() for npc in ways.seated.values()}
+    assert view.desks.sitters and view.desks.sitters.keys() <= seated  # (the game's own pupils)

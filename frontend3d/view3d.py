@@ -46,6 +46,7 @@ SPOT_LIFT_PX = 0.4  # over the floor's top
 SHOW_ALL_FRAMES = 3
 MAKING_S = 0.002  # a frame's time for making the NPCs on their way here
 BUILD_FRAME_S = 0.012  # G2: a frame's time for building the building ahead (build_ahead)
+WARM_PIECE_GEOMS = 10  # B7: a piece with more is put in a part a frame (_warm)
 # M5-3c (the user): those out on the campus are drawn only this near.
 CAMPUS_SIGHT_PX = SIGHT_PX  # (M5-4a: as far as the simulation takes anyone out there to be seen)
 
@@ -70,6 +71,7 @@ class View3D:
         self._spare: dict[str, list[Figure]] = {}  # gender -> figures
         self._to_freeze = False  # M5-4f: after the first frame of a game (gc.freeze)
         self._pending = None  # G2: the building being built ahead (prepare)
+        self._pieces: list = []  # B7: (piece, its parts) of it yet to be put in (_warm)
         self._walls: dict[int, list[pygame.Rect]] = {}  # each floor's, of the scene on screen
         self._openings: list = []  # of the staircases, between the floors
         self._slabs: dict = {}  # M5-4a: how far each floor's floor reaches (above the ground floor)
@@ -113,17 +115,90 @@ class View3D:
     def build_ahead(self, budget_s: float = BUILD_FRAME_S) -> None:
         """G2: pieces of the building being built ahead, for up to about
         ``budget_s`` (one at least), if there is one being built."""
-        pending = self._pending
-        if pending is None or pending["scene"] is not None:
-            return
         until = perf_counter() + budget_s
-        try:
-            while True:
-                next(pending["steps"])
+        pending = self._pending
+        if pending is not None and pending["scene"] is None:
+            try:
+                while True:
+                    next(pending["steps"])
+                    if perf_counter() >= until:
+                        return
+            except StopIteration as done:
+                pending["scene"] = done.value
+        self._seat_ahead(until)
+
+    def _seated(self):
+        """B7: the pupils who sit when the game is taken up (Desks.sync)."""
+        for ways in self.manager.school.floor_ways.values():
+            yield from ways.seated.values()
+
+    def _waits_for_seated(self, scene) -> bool:
+        """B7: whether the game ``scene`` is yet to be taken up behind the
+        loading photos (their figures being made ahead first)."""
+        from scenes import GameState
+
+        return scene is not None and scene is not self.built_for and self.manager.state is GameState.LOADING
+
+    def _seat_ahead(self, until: float) -> None:
+        """B7: until ``until``, the figures of those who sit when the game
+        is taken up, a step at a time: made all at once there, they held
+        that frame up 1.8 s."""
+        if not self._waits_for_seated(self.game_scene()):
+            return
+        for npc in self._seated():
+            figure = self.desks.figure(npc)
+            while figure.node is None:
                 if perf_counter() >= until:
                     return
-        except StopIteration as done:
-            pending["scene"] = done.value
+                figure.step()
+
+    def _warm(self) -> bool:
+        """B7: behind the loading photos, the building put in the scene a
+        piece a frame, each drawn whichever way the camera looks: drawn
+        whole for the first time in the frame the game is taken up, it held
+        that frame up 0.75 s (its shaders made, its corners sent to the
+        graphics card). The one kept from the game before only put back.
+        True once it is all in (or there is nothing to wait for)."""
+        if not self._waits_for_seated(self.game_scene()):
+            return True
+        if self._pending is None:
+            if self.scene is not None and not self.scene.root.hasParent():
+                self.scene.root.reparentTo(self.render)
+            return True
+        root = self._pending["scene"].root
+        if not root.hasParent():
+            root.reparentTo(self.render)
+            root.node().setBounds(OmniBoundingVolume())
+            root.node().setFinal(True)
+            self._pieces = []
+            for child in root.getChildren():
+                child.stash()
+                # (the campus: its own pieces, one a frame too)
+                many = child.findAllMatches("**/+GeomNode").getNumPaths() > WARM_PIECE_GEOMS
+                self._pieces.append((child, list(child.getChildren()) if many else []))
+            return False
+        return self._warm_piece()
+
+    def _warm_piece(self) -> bool:
+        """B7: the next piece put back (in the order they were in)."""
+        while self._pieces:
+            piece, parts = self._pieces[0]
+            if piece.isStashed():
+                piece.unstash()
+                for part in parts:
+                    part.stash()
+                return False
+            if parts:
+                parts.pop(0).unstash()
+                return False
+            self._pieces.pop(0)
+        return True
+
+    def seated_made(self) -> bool:
+        """B7: whether the figures of those who sit are made (``_seat_ahead``)."""
+        return not self._waits_for_seated(self.game_scene()) or all(
+            self.desks.figure(npc).node is not None for npc in self._seated()
+        )
 
     def ready(self) -> bool:
         """G2: whether the game's building is built (and taken up by now)."""
@@ -134,6 +209,8 @@ class View3D:
         if scene is not self.built_for:
             if scene is not None and self._pending is not None and self._pending["scene"] is None:
                 return  # G2: still being built (build_ahead); nothing to draw yet
+            if not self._warm() or not self.seated_made():
+                return  # B7: behind the photos, still being drawn a piece at a time, or those who sit made
             self._rebuild(scene)
         if scene is None:
             return
@@ -158,17 +235,20 @@ class View3D:
     def _rebuild(self, scene) -> None:
         from floor_scene import FloorScene
 
-        # M5-3b: the same building again (the next break, another attempt):
-        # only its stall doors are new (building it takes seconds).
+        # M5-3b: the same building again (the next break, another attempt;
+        # B7: the next game, too): only its stall doors are new (building it
+        # takes seconds).
         same = scene is not None and self.scene is not None and _building_of(scene) == self._building
-        if self.scene is not None and not same:
+        if scene is None and self.scene is not None:
+            self.scene.root.detachNode()  # B7: kept, out of sight, for the next game
+        elif self.scene is not None and not same:
             self.scene.root.removeNode()
             self.scene = None
-        self.built_for = scene
+        left, self.built_for = self.built_for, scene
         gc.unfreeze()  # (what is gone of the last game may go)
         self._to_freeze = True
-        if same:  # (the same people sit down at once; Desks.sync drops the rest)
-            self.desks.fresh = True
+        if same or left is None:  # (the same people sit down at once; Desks.sync drops the rest)
+            self.desks.fresh = True  # (B7: from the start screen: those made ahead are this game's)
         else:
             self.desks.clear()
         self._walls, self._openings, self._slabs = {}, [], {}
@@ -190,6 +270,8 @@ class View3D:
             # nothing here), every floor's stall doors at its height; G2:
             # built ahead (prepare), if it was.
             pending, self._pending = self._pending, None
+            while not self._warm_piece():  # (B7: all of it back, if it was being put in)
+                pass
             if pending is not None and pending["building"] == _building_of(scene):
                 self.scene = pending["scene"] or run_steps(pending["steps"])
             else:
@@ -202,6 +284,8 @@ class View3D:
                     doors, stall, floor_height(floor), kind_of(stall_id)
                 )
         if same:
+            if not self.scene.root.hasParent():  # B7: back from the start screen
+                self.scene.root.reparentTo(self.render)
             return
         self.scene.root.reparentTo(self.render)
         # M1c-2: all of it drawn at once for a few frames, whichever way the

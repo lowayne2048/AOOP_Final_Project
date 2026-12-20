@@ -37,7 +37,7 @@ from frontend3d.colors3d import (
     WALL_COLORS,
     WHITE,
 )
-from frontend3d.geometry import Rgb
+from frontend3d.geometry import Rgb, run_steps
 from frontend3d.scene3d import (
     DoorView,
     lay_tiles,
@@ -89,6 +89,15 @@ def build_restrooms(plan: FloorPlan) -> list[NodePath]:
     return [Restroom.of(plan, index).node for index in range(len(plan.restrooms))]
 
 
+def restroom_steps(plan: FloorPlan):
+    """B7: build_restrooms a piece at a time (a generator: its value is
+    the list)."""
+    nodes = []
+    for index in range(len(plan.restrooms)):
+        nodes.append((yield from Restroom.of_steps(plan, index)).node)
+    return nodes
+
+
 class Restroom(Glazed):
     """One restroom's look as a node (``node``; the stalls' doors move:
     StallDoorView)."""
@@ -96,11 +105,21 @@ class Restroom(Glazed):
     @classmethod
     def of(cls, plan: FloorPlan, index: int) -> "Restroom":
         """One of a floor's of the big map."""
-        restroom = cls(plan.map, plan.restrooms[index], floor_height(plan.floor), CEILING)
+        return run_steps(cls.of_steps(plan, index))
+
+    @classmethod
+    def of_steps(cls, plan: FloorPlan, index: int):
+        """B7: ``of`` a piece at a time (a generator: it yields between
+        pieces, its value is the restroom)."""
+        restroom = cls.__new__(cls)
+        yield from restroom._build(plan.map, plan.restrooms[index], floor_height(plan.floor), CEILING)
         restroom.node.setName(f"restroom {plan.floor}-{restroom.kind}")
         return restroom
 
     def __init__(self, data: MapData, room: RectData, base: float, ceiling: float) -> None:
+        run_steps(self._build(data, room, base, ceiling))
+
+    def _build(self, data: MapData, room: RectData, base: float, ceiling: float):
         self.data, self.room, self.storey_ceiling = data, room, ceiling
         self.solid = Shapes("fittings", base)
         self.tiles = Shapes("wall tiles", base)
@@ -119,13 +138,17 @@ class Restroom(Glazed):
             draw = _THINGS.get(thing.kind)
             if draw is not None:
                 draw(self, thing)
+                yield
         self.faucets = [f.rect for f in mine if f.kind == "faucet"]
         for thing in mine:
             if thing.kind == "sink":
                 self._sink(thing.rect)
+                yield
         self._boards()
+        yield
         for stall in self.stalls:
             self._stall(stall)
+            yield
         left, top, width, _ = room
         self.windows = [f.rect for f in data.fixtures if f.kind == "vent_sill" and left <= f.rect[0] < left + width]
         for number, sill in enumerate(self.windows):
@@ -137,17 +160,19 @@ class Restroom(Glazed):
             (low, high), at = WINDOW, self.shine.at
             self.shine.flat([at(x, top + 0.4, low), at(x + VENT_WIDTH, top + 0.4, low),
                              at(x + VENT_WIDTH, top + 0.4, high), at(x, top + 0.4, high)], WALL_COLORS["sky"])
+        yield
         self._walls([f.rect for f in mine if f.kind == "screen_wall"])
         self._ceiling()
-        self.node.attachNewNode(self.solid.node())
-        lay_wall_tiles(self.node.attachNewNode(self.tiles.node()))
-        lay_tiles(self.node.attachNewNode(self.floor.node()))
+        yield
+        self.node.attachNewNode((yield from self.solid.node_steps()))
+        lay_wall_tiles(self.node.attachNewNode((yield from self.tiles.node_steps())))
+        lay_tiles(self.node.attachNewNode((yield from self.floor.node_steps())))
         lamps = self.node.attachNewNode("overhead")
-        lamps.attachNewNode(self.overhead.node())
-        plain(lamps.attachNewNode(self.glow.node()))
+        lamps.attachNewNode((yield from self.overhead.node_steps()))
+        plain(lamps.attachNewNode((yield from self.glow.node_steps())))
         lamps.hide(NO_SHADOW)
-        plain(self.node.attachNewNode(self.shine.node()))
-        panes = self.node.attachNewNode(self.glass.node())
+        plain(self.node.attachNewNode((yield from self.shine.node_steps())))
+        panes = self.node.attachNewNode((yield from self.glass.node_steps()))
         plain(panes)
         panes.setTransparency(1)
         panes.setAlphaScale(0.5)

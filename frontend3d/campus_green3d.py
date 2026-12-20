@@ -21,9 +21,9 @@ from panda3d.core import NodePath
 
 import campus_plan as cp
 from frontend3d import colors3d
-from frontend3d.campus3d import FOOT, LAWN, MARKS, campus_box, finish, world
+from frontend3d.campus3d import FOOT, LAWN, MARKS, campus_box, finish_steps, world
 from floor_plan import PLANTER_EDGE
-from frontend3d.geometry import Mesh, Rgb, run_steps
+from frontend3d.geometry import ROWS_PER_STEP, Mesh, Rgb, run_steps
 from frontend3d.scene3d import lay_bricks
 from layout_prototypes import PX_PER_M
 from frontend3d.sports3d import lay, strip
@@ -70,7 +70,7 @@ def green_part_steps():
     yield
     _pond(parts)
     yield
-    _planters(parts)
+    yield from _planters(parts)
     yield
     return parts
 
@@ -84,13 +84,13 @@ def green_steps():
     parts = yield from green_part_steps()
     root = NodePath("campus_green")
     for mesh, layer in ((parts.ground, LAWN), (parts.path, MARKS), (parts.water, WATER_LAYER)):
-        finish(mesh, shade=False)
-        root.attachNewNode(mesh.node()).setDepthOffset(layer)
-    finish(parts.solid)
-    root.attachNewNode(parts.solid.node())
+        yield from finish_steps(mesh, shade=False)
+        root.attachNewNode((yield from mesh.node_steps())).setDepthOffset(layer)
+    yield from finish_steps(parts.solid)
+    root.attachNewNode((yield from parts.solid.node_steps()))
     for mesh in (parts.bricks, parts.garden):
-        finish(mesh)
-        node = root.attachNewNode(mesh.node())
+        yield from finish_steps(mesh)
+        node = root.attachNewNode((yield from mesh.node_steps()))
         if mesh is parts.bricks:
             lay_bricks(node)
     return root
@@ -99,12 +99,12 @@ def green_steps():
 # --- the planters -------------------------------------------------------------
 
 
-def _planters(parts: Green) -> None:
+def _planters(parts: Green):
     """As the home building's (floor_plan, garden3d): brick sides, a
     coping, earth with grass and flowers in it, low bushes along the side
-    by the building."""
+    by the building. B7: a generator (the garden a thing at a time)."""
     from frontend3d.colors3d import FIXTURE_COLORS
-    from frontend3d.garden3d import garden_mesh
+    from frontend3d.garden3d import garden_steps
     from map_data import FP_FIXTURE_HEIGHTS, Fixture
 
     (_, brick), (_, edge), (_, earth) = (
@@ -122,10 +122,13 @@ def _planters(parts: Green) -> None:
             mx, my = cp.to_map(bx, by)
             w, h = (56, 34) if side in ("north", "south") else (34, 56)  # along the bed
             things.append(Fixture("bush", (round(mx) - w // 2, round(my) - h // 2, w, h)))
-    grown = garden_mesh(things)
+    grown = yield from garden_steps(things)
     # (Its earth is the walkway's planters', on the ground at 0; here the
     # ground is FOOT.)
-    parts.garden.rows = [((x, y, z + FOOT), normal, color) for (x, y, z), normal, color in grown.rows]
+    rows = parts.garden.rows = []
+    for start in range(0, len(grown.rows), ROWS_PER_STEP):
+        rows += [((x, y, z + FOOT), normal, color) for (x, y, z), normal, color in grown.rows[start : start + ROWS_PER_STEP]]
+        yield
     parts.garden.triangles = grown.triangles
 
 

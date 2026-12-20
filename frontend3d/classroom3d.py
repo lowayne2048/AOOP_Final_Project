@@ -57,7 +57,7 @@ from frontend3d.colors3d import (
     PAPER,
     PRINT,
 )
-from frontend3d.geometry import Rgb
+from frontend3d.geometry import Rgb, run_steps
 from frontend3d.shapes3d import ALUMINIUM, EAST, NO_SHADOW, WEST, Glazed, Shapes, pale, plain, write
 from frontend3d.sunlight3d import sunlight
 from frontend3d.world3d import PX_PER_M, floor_height
@@ -112,6 +112,17 @@ class Classroom(Glazed):
     tubes (unlit), the window panes (seen through) and the writing."""
 
     def __init__(self, plan: FloorPlan, number: int) -> None:
+        run_steps(self._build(plan, number))
+
+    @classmethod
+    def steps(cls, plan: FloorPlan, number: int):
+        """B7: a classroom a piece at a time (a generator: it yields between
+        pieces, its value is the classroom)."""
+        room = cls.__new__(cls)
+        yield from room._build(plan, number)
+        return room
+
+    def _build(self, plan: FloorPlan, number: int):
         self.plan = plan
         self.number = number
         self.room = plan.classrooms[number - 1]
@@ -133,23 +144,29 @@ class Classroom(Glazed):
             draw = _FIXTURES.get(fixture.kind)
             if draw is not None:
                 draw(self, *fixture.rect)
+                yield
         for window in windows:
             self._window(window, vent_open=window is windows[-2])
+            yield
         for fixture in plan.map.scenery:
             if fixture.kind == "door_mullion" and classroom_of(plan, fixture.rect) == number:
                 self._doorway(fixture.rect)
         for leaf in plan.door_leaves[2 * number - 2 : 2 * number]:
             self._door(leaf)
+        yield
         self._notice_board()
+        yield
         self._lamps()
         self._clock_and_speaker()
+        yield
         sunlight(self).reparentTo(self.node)  # M1c-5
-        self.node.attachNewNode(self.solid.node())
+        yield
+        self.node.attachNewNode((yield from self.solid.node_steps()))
         lamps = self.node.attachNewNode("overhead")
-        lamps.attachNewNode(self.overhead.node())
-        plain(lamps.attachNewNode(self.glow.node()))
+        lamps.attachNewNode((yield from self.overhead.node_steps()))
+        plain(lamps.attachNewNode((yield from self.glow.node_steps())))
         lamps.hide(NO_SHADOW)
-        panes = self.node.attachNewNode(self.glass.node())
+        panes = self.node.attachNewNode((yield from self.glass.node_steps()))
         plain(panes)
         panes.setTransparency(1)
         panes.setAlphaScale(0.16)

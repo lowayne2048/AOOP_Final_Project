@@ -34,11 +34,11 @@ from floor_plan import (
 from map_data import FP_FLOOR_HEIGHT, FP_PARTITION_HEIGHTS, RectData
 from frontend3d.classroom3d import Classroom, drawn_here
 from frontend3d.hallway3d import Hallway
-from frontend3d.garden3d import garden_mesh
-from frontend3d.restroom3d import build_restrooms
+from frontend3d.garden3d import garden_steps
+from frontend3d.restroom3d import restroom_steps
 from frontend3d.restroom3d import drawn_here as drawn_in_restroom
 from frontend3d import colors3d
-from frontend3d.scene3d import Box, box_color, fixture_heights, fixture_rises, group_of, scene_from_boxes
+from frontend3d.scene3d import Box, box_color, fixture_heights, fixture_rises, group_of, scene_steps
 from frontend3d.campus3d import campus_steps
 from frontend3d.world3d import floor_height
 
@@ -253,22 +253,23 @@ def building_steps(plans=None, merge: bool = True, **options):
         if box.floor not in plans
         or not (drawn_here(plans[box.floor], box.kind, box.rect) or drawn_in_restroom(plans[box.floor], box.kind, box.rect))
     ]
-    scene = scene_from_boxes(
+    scene = yield from scene_steps(
         boxes, merge, name="building", group_for=lambda box: building_group(ground, box),
         sides=lambda box: inner_sides(ground, box), **options
     )
     yield
     for plan in plans.values():
         for number in range(1, len(plan.classrooms) + 1):  # M1c-2 (build_classrooms)
-            Classroom(plan, number).node.reparentTo(scene.root)
+            (yield from Classroom.steps(plan, number)).node.reparentTo(scene.root)
             yield
-        for restroom in build_restrooms(plan):  # M1c-4
+        for restroom in (yield from restroom_steps(plan)):  # M1c-4
             restroom.reparentTo(scene.root)
         yield
         if plan.hallway:  # M1c-3
-            Hallway(plan).node.reparentTo(scene.root)
+            (yield from Hallway.steps(plan)).node.reparentTo(scene.root)
         if plan.garden:  # M1c-1
-            scene.root.attachNewNode(garden_mesh(plan.garden).node())
+            garden = yield from garden_steps(plan.garden)
+            scene.root.attachNewNode((yield from garden.node_steps()))
         yield
     (yield from campus_steps()).reparentTo(scene.root)  # M1c-6b (M1c-5: the town round the building)
     return scene

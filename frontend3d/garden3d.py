@@ -21,7 +21,7 @@ from frontend3d.colors3d import (
     GARDEN_GRASS as GRASS,
     GARDEN_PAPERS as PAPERS,
 )
-from frontend3d.geometry import Mesh, Rgb
+from frontend3d.geometry import Mesh, Rgb, run_steps
 from frontend3d.world3d import to_world
 from map_data import FP_FIXTURE_HEIGHTS, Fixture
 
@@ -31,14 +31,23 @@ EARTH = FP_FIXTURE_HEIGHTS["planter_earth"][1]  # px up: what they stand on
 GRASS_PER_M2, FLOWERS_PER_M2 = 42, 13
 GRASS_HEIGHT = (0.16, 0.32)
 BLADE = 0.04  # half a blade's width at its foot
+TUFTS_PER_STEP = 200  # B7: of a bed of flowers made a piece at a time (garden_steps)
 
 
 def garden_mesh(things) -> Mesh:
+    return run_steps(garden_steps(things))
+
+
+def garden_steps(things):
+    """B7: ``garden_mesh`` a thing at a time (a generator)."""
     mesh = Mesh("garden")
     for thing in things:
         x, y, width, depth = thing.rect
         random = Random(f"{thing.kind} {x} {y}")
-        _SHAPES[thing.kind](mesh, thing, random)
+        drawn = _SHAPES[thing.kind](mesh, thing, random)
+        if drawn is not None:  # (a bed of flowers: a generator of its own)
+            yield from drawn
+        yield
     return mesh
 
 
@@ -59,8 +68,9 @@ def _bush(mesh: Mesh, thing: Fixture, random: Random) -> None:
         mesh.ball((bx, by, ground + size * 0.55), (size, size * 0.85), BUSH, random)
 
 
-def _flowers(mesh: Mesh, thing: Fixture, random: Random) -> None:
-    """Grass all over the bed (its edge left clear), flowers in it."""
+def _flowers(mesh: Mesh, thing: Fixture, random: Random):
+    """Grass all over the bed (its edge left clear), flowers in it. B7: a
+    generator, it yields every TUFTS_PER_STEP tufts or flowers."""
     x, y, width, depth = thing.rect
     clear = 8
     area = (width - 2 * clear) * (depth - 2 * clear) / 2500
@@ -70,7 +80,9 @@ def _flowers(mesh: Mesh, thing: Fixture, random: Random) -> None:
             random.uniform(x + clear, x + width - clear), random.uniform(y + clear, y + depth - clear), EARTH
         )
 
-    for _ in range(round(area * GRASS_PER_M2)):
+    for count in range(1, round(area * GRASS_PER_M2) + 1):
+        if count % TUFTS_PER_STEP == 0:
+            yield
         px, py, pz = somewhere()
         color = random.choice(GRASS)
         for _ in range(3):  # blades, seen from both sides
@@ -81,7 +93,9 @@ def _flowers(mesh: Mesh, thing: Fixture, random: Random) -> None:
             near, far = (px - dx, py - dy, pz), (px + dx, py + dy, pz)
             mesh.flat((near, far, tip), color, (0, 0, 1))
             mesh.flat((far, near, tip), color, (0, 0, 1))
-    for _ in range(round(area * FLOWERS_PER_M2)):
+    for count in range(1, round(area * FLOWERS_PER_M2) + 1):
+        if count % TUFTS_PER_STEP == 0:
+            yield
         px, py, pz = somewhere()
         color = random.choice(FLOWERS)
         size, top = random.uniform(0.045, 0.065), pz + random.uniform(0.24, 0.36)

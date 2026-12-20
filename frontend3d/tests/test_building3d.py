@@ -470,3 +470,29 @@ def test_the_other_floors_hallways_are_seen_from_the_stairs(camera) -> None:
     up = camera.count(STAIRS.down_x, 340, floor_height(3) - 4 * FP_RISER + 80, 90, -10)
     assert down["2F"] > 300, down
     assert up["3F"] > 300, up
+
+
+def test_the_building_is_built_ahead_in_small_pieces(monkeypatch) -> None:
+    """B7: a classroom, the town, the green: none in one piece (a frame of
+    the cover or the loading photos each)."""
+    from frontend3d import geometry
+
+    corners = [0]
+    real_corner = geometry.Mesh.corner
+
+    def corner(mesh, *args):
+        corners[0] += 1
+        return real_corner(mesh, *args)
+
+    monkeypatch.setattr(geometry.Mesh, "corner", corner)
+    steps = building3d.building_steps()
+    most = 0
+    try:
+        while True:
+            corners[0] = 0
+            next(steps)
+            most = max(most, corners[0])
+    except StopIteration as done:
+        scene = done.value
+    assert most <= 30000  # (a classroom alone was 140000)
+    assert not scene.root.find("classroom 2-1").isEmpty() and not scene.root.find("campus/town").isEmpty()
