@@ -14,7 +14,7 @@ from pygame import Vector2  # noqa: E402
 from frontend3d import people3d  # noqa: E402
 from frontend3d.figure3d import Figure  # noqa: E402
 from frontend3d.looks3d import Look  # noqa: E402
-from frontend3d.people3d import TURN_DEG_S, Facing, person_heading, snap_to_body, stall_seat  # noqa: E402
+from frontend3d.people3d import TURN_DEG_S, Facing, Waiting, waiting_way, person_heading, snap_to_body, stall_seat  # noqa: E402
 from frontend3d.world3d import PX_PER_M, to_world  # noqa: E402
 from npc_trip import TripPhase  # noqa: E402
 
@@ -67,6 +67,58 @@ def test_squeezing_in_sideways_it_faces_the_way_the_game_makes_it_face() -> None
     assert facing.update(_npc(False), _walker((-40, 0), faces=(0.0, -1.0)), 1.0) == -90.0
     # Once it walks normally again, it faces the way it walks.
     assert facing.update(_npc(True), _walker((40, 0), faces=None), 1.0) == 0.0
+
+
+def test_waiting_in_a_line_it_faces_the_stall_door_and_backs_into_its_place() -> None:
+    door = Waiting((0.0, -1.0), True)  # the stall door to the north
+    facing = Facing()
+    facing.update(_npc(False), _walker((0, 60)), 1.0)  # walked back from a push, south
+    assert facing.update(_npc(False), _walker(), 1.0, waits=door) == -90.0  # standing: turns round
+    assert facing.update(_npc(False), _walker((0, 50)), 1.0, waits=door) == -90.0  # backing south
+    assert facing.update(_npc(False), _walker((0, -50)), 1.0, waits=door) == -90.0  # stepping up
+    # Going across the line, it faces the way it goes.
+    assert facing.update(_npc(True), _walker((50, 10)), 1.0, waits=door) == 0.0
+    # Not yet in its line (the tail, coming in): it walks, and faces the
+    # door only once it stands.
+    away = Waiting((0.0, -1.0), False)
+    assert facing.update(_npc(False), _walker((0, 50)), 1.0, waits=away) == 90.0
+    assert facing.update(_npc(False), _walker(), 1.0, waits=away) == -90.0
+
+
+def test_who_waits_is_told_by_the_state_not_where_it_stands() -> None:
+    line = SimpleNamespace(direction=(0, 1), strip_contains=lambda point: False)  # it stands beyond the line
+    npc = SimpleNamespace(body=(25, 13), location="mens-2F", rect=(0, 0, 13, 25))
+    trip = SimpleNamespace(phase=TripPhase.QUEUED, npc=npc, queue=SimpleNamespace(line=line), stall=None)
+    assert waiting_way(trip, "mens-2F") == Waiting((0, -1), False)
+    assert waiting_way(trip, "womens-2F") is None  # not in that restroom
+    stall = SimpleNamespace(inward_direction=(1, 0))
+    no_line = SimpleNamespace(phase=TripPhase.QUEUED, npc=npc, queue=None, stall=stall)
+    assert waiting_way(no_line, "mens-2F") == Waiting((1, 0), False)  # its stall's door
+    walking = SimpleNamespace(phase=TripPhase.TO_STALL, npc=npc, queue=None, stall=stall)
+    assert waiting_way(walking, "mens-2F") is None
+
+
+def test_in_the_game_whoever_stands_in_a_line_faces_its_stall_door() -> None:
+    frontend = _frontend()
+    view = frontend.view
+    checked = 0
+    for frame in range(1180, 1800, 5):
+        _play(frontend, frame)
+        waiting, walkers = view.waiting(), view.walkers()
+        for npc in view.shown_npcs(frontend.manager.current_scene):
+            facing = view.facings[npc.npc_id]
+            if npc in waiting and walkers[npc].faces is None and walkers[npc].velocity.length() < people3d.STILL_PX_S:
+                way = waiting[npc].way
+                assert facing.target == snap_to_body(math.degrees(math.atan2(way[1], way[0])), npc.lies_across)
+                checked += 1
+    assert checked >= 20
+    # One turned its back on the door (walked back from a push) turns round.
+    npc, way = next((n, w.way) for n, w in waiting.items() if walkers[n].faces is None)
+    walkers[npc].velocity.update(0, 0)
+    facing = view.facings[npc.npc_id]
+    facing.target = facing.shown = math.degrees(math.atan2(-way[1], -way[0]))
+    view.sync(1.0)
+    assert _turned(view.npcs[npc.npc_id].getH(), person_heading(math.degrees(math.atan2(way[1], way[0])))) < 1e-3
 
 
 def test_a_turn_shows_over_a_moment_the_short_way_round() -> None:
@@ -126,13 +178,13 @@ def test_people_in_the_game_face_the_way_their_walkers_go() -> None:
     checked = 0
     for frame in range(1180, 1800, 5):
         _play(frontend, frame)
-        walkers, seats = view.walkers(), view.seats()
+        walkers, seats, waiting = view.walkers(), view.seats(), view.waiting()
         for npc in view.shown_npcs(frontend.manager.current_scene):
             facing = view.facings[npc.npc_id]
             node = view.npcs[npc.npc_id]
             assert _turned(node.getH(), person_heading(facing.shown)) < 1e-3
             walker = walkers[npc]
-            if walker.faces is None and npc not in seats and walker.velocity.length() >= people3d.STILL_PX_S:
+            if walker.faces is None and npc not in seats and npc not in waiting and walker.velocity.length() >= people3d.STILL_PX_S:
                 way = math.degrees(math.atan2(walker.velocity.y, walker.velocity.x))
                 assert facing.target == snap_to_body(way, npc.lies_across)
                 checked += 1

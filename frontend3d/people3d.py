@@ -8,6 +8,10 @@ way it walks, else the way it last faced; always along the axis its body
 lies on in the game (NPC.lies_across), so what is seen is the body that
 collides. Turning shows over a moment (TURN_DEG_S).
 
+B1: whoever waits in a line for a stall (``waiting_way``, by its state)
+faces the stall door when it stands, and backs into its place within the
+line; else it faces the way it walks.
+
 NPC-3: whoever is using a stall sits on its toilet (``stall_seat``), facing
 the door. In the game they stand before it all the while; only the view
 moves them back.
@@ -16,6 +20,7 @@ moves them back.
 from __future__ import annotations
 
 import math
+from typing import NamedTuple
 
 from frontend3d.motion3d import Seat
 from frontend3d.world3d import PX_PER_M, heading
@@ -42,6 +47,32 @@ def snap_to_body(yaw_deg: float, across: bool | None, previous: float | None = N
     return 90.0 if along >= 0 else -90.0
 
 
+class Waiting(NamedTuple):
+    """B1: the way (map x, y) to the stall door it waits for, and whether
+    it is in its line (only there it backs; elsewhere it walks)."""
+
+    way: tuple[float, float]
+    in_line: bool
+
+
+def waiting_way(trip, restroom_id: str) -> Waiting | None:
+    """B1: how the NPC of ``trip`` waits for a stall, by its state: in line
+    (``QUEUED``) in the restroom ``restroom_id``, it faces its line's stall
+    door, or with no line yet the door of its stall; None: it does not wait."""
+    npc = trip.npc
+    if trip.phase is not TripPhase.QUEUED or getattr(npc, "body", None) is None or npc.location != restroom_id:
+        return None
+    queue = getattr(trip, "queue", None)
+    if queue is not None:
+        row = queue.line
+        x, y, width, height = npc.rect
+        return Waiting((-row.direction[0], -row.direction[1]), row.strip_contains((x + width / 2, y + height / 2)))
+    stall = getattr(trip, "stall", None)
+    if stall is None:
+        return None
+    return Waiting(tuple(stall.inward_direction), False)
+
+
 def stall_seat(trip) -> tuple[Seat, tuple[float, float]] | None:
     """What the NPC of ``trip`` is to sit on as it is now, and which way
     (map x, y) it faces there; None: it stands."""
@@ -59,6 +90,11 @@ def stall_seat(trip) -> tuple[Seat, tuple[float, float]] | None:
     return seat, out
 
 
+def _backs(velocity, way: tuple[float, float]) -> bool:
+    """Whether it moves away from ``way``, more than sideways."""
+    return velocity.x * way[0] + velocity.y * way[1] < -abs(velocity.x * way[1] - velocity.y * way[0])
+
+
 class Facing:
     """One NPC's facing as seen: where it should face (``target``) and where
     it is shown facing (``shown``, turning towards it)."""
@@ -72,8 +108,11 @@ class Facing:
         """Whether it has (all but) turned the way it is to face."""
         return self.shown is not None and abs((self.target - self.shown + 180.0) % 360.0 - 180.0) <= TURNED_DEG
 
-    def update(self, npc, walker, dt: float, out: tuple[float, float] | None = None) -> float:
-        """``out``: the way it faces on its seat, if it is to sit."""
+    def update(
+        self, npc, walker, dt: float, out: tuple[float, float] | None = None, waits: Waiting | None = None
+    ) -> float:
+        """``out``: the way it faces on its seat, if it is to sit; ``waits``:
+        the way to its stall door, if it waits in a line (B1)."""
         wanted = self.target
         faces = getattr(walker, "faces", None) if walker is not None else None
         velocity = getattr(walker, "velocity", None) if walker is not None else None
@@ -81,6 +120,12 @@ class Facing:
             wanted = math.degrees(math.atan2(out[1], out[0]))
         elif faces is not None and (faces[0] or faces[1]):
             wanted = math.degrees(math.atan2(faces[1], faces[0]))
+        elif waits is not None and (
+            velocity is None
+            or velocity.length() < STILL_PX_S
+            or waits.in_line and _backs(velocity, waits.way)
+        ):
+            wanted = math.degrees(math.atan2(waits.way[1], waits.way[0]))
         elif velocity is not None and velocity.length() >= STILL_PX_S:
             wanted = math.degrees(math.atan2(velocity.y, velocity.x))
         across = npc.lies_across if getattr(npc, "body", None) is not None else None

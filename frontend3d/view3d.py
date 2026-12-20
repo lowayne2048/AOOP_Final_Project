@@ -31,7 +31,7 @@ from frontend3d.figure3d import Figure
 from frontend3d.geometry import disc_node, run_steps
 from frontend3d.looks3d import look_of
 from frontend3d.motion3d import Motion, strike
-from frontend3d.people3d import Facing, person_heading, stall_seat
+from frontend3d.people3d import Facing, person_heading, stall_seat, waiting_way
 from frontend3d.restroom3d import StallDoorView, kind_of
 from frontend3d.sight3d import Sight, in_view
 from frontend3d.world3d import PX_PER_M, floor_height, to_world
@@ -264,12 +264,22 @@ class View3D:
         found = {trip.npc: stall_seat(trip) for traffic in self.manager.school.traffic.values() for trip in traffic.trips}
         return {npc: seat for npc, seat in found.items() if seat is not None}
 
+    def waiting(self) -> dict:
+        """B1: whoever waits in line for a stall: how (people3d.Waiting)."""
+        found = {
+            trip.npc: waiting_way(trip, traffic.restroom_id)
+            for traffic in self.manager.school.traffic.values()
+            for trip in traffic.trips
+        }
+        return {npc: way for npc, way in found.items() if way is not None}
+
     def _sync_npcs(self, scene, dt: float) -> None:
         from scenes import GameState
 
         shown = self.shown_npcs(scene)
         walkers = self.walkers()
         seats = self.seats()
+        waiting = self.waiting()
         still = getattr(self.manager, "state", GameState.PLAYING) is not GameState.PLAYING  # caught in their stride
         floor_ways = self.manager.school.floor_ways
         rising = self.manager.school.getting_up()
@@ -287,7 +297,7 @@ class View3D:
             if node is not None and not node.isHidden():
                 node.hide()
             if npc.location is not None:  # which way it stands when it comes into sight
-                self._facing(npc).update(npc, walker, math.inf, seats[npc][1] if npc in seats else None)
+                self._facing(npc).update(npc, walker, math.inf, seats[npc][1] if npc in seats else None, waiting.get(npc))
         for npc, floor in shown.items():
             npc_id = npc.npc_id
             node = self.npcs.get(npc_id)
@@ -300,7 +310,7 @@ class View3D:
             walker = walkers.get(npc)
             seat, out = seats.get(npc, (None, None))
             facing = self._facing(npc)
-            yaw = facing.update(npc, walker, dt, out)
+            yaw = facing.update(npc, walker, dt, out, waiting.get(npc))
             x, y, width, height = npc.rect  # its exact middle (a body may be 25 px wide)
             figure, motion = self.figures[npc_id], self.motions[npc_id]
             place = ((x + width / 2) / PX_PER_M, (y + height / 2) / PX_PER_M)

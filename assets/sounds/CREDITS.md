@@ -4,7 +4,7 @@
 
 | 遊戲裡的檔案 | 原始檔 | 來源與授權 |
 |---|---|---|
-| `creak1`～`creak3` | `creak1.ogg`～`creak3.ogg` | CC0 |
+| `creak1`～`creak3` | `creak1.ogg`～`creak3.ogg` | Kenney，CC0 |
 | `lock`、`unlock` | `846922__onursamli__wooden-door-1-open-close-lock.wav` | Freesound 846922（onursamli），CC0 |
 | `knock` | `193873__ligidium__door-knock-42.wav` | Freesound 193873（ligidium），CC0 |
 | `flush1`～`flush3` | `沖水聲.wav` | Freesound，CC0 |
