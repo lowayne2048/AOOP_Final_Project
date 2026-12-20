@@ -53,7 +53,7 @@ def room_failures(room) -> set[str]:
 
 
 def test_the_keys_are_put_into_chinese_one_by_one() -> None:
-    assert chinese("E: Use Toilet  |  L: Unlock  |  F: Open Door") == "E：使用馬桶　　L：解鎖　　F：開門"
+    assert chinese("E: Use Toilet  |  L: Unlock  |  P: Open Door") == "E：使用馬桶　　L：解鎖　　P：開門"  # B6
 
 
 def test_the_bar_is_as_long_as_the_urgency_and_red_from_80() -> None:

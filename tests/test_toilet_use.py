@@ -206,16 +206,31 @@ def test_every_stall_can_be_used_to_win(restroom_id: str, gender: str, stall_id:
     assert manager.character_session.failures == 0
 
 
-def test_e_outside_a_stall_knocks_and_never_wins() -> None:
+def test_k_outside_a_stall_knocks_and_never_wins() -> None:
     manager, scene = _start_in_restroom("mens", "male")
     stall = scene.stall_manager.get_stall("mens-1")
     stall.lock_door()
     _stand_at(manager, stall.interaction_point)
 
-    _press(manager, pygame.K_e)
+    _press(manager, pygame.K_k)  # B6 (the user): K knocks
 
     assert manager.state is GameState.PLAYING
     assert scene.interaction_message == "No response."
+
+
+def test_e_no_longer_knocks_nor_f_opens_the_door() -> None:
+    """B6 (the user): K knocks, P opens; E is the toilet only."""
+    manager, scene = _start_in_restroom("mens", "male")
+    stall = scene.stall_manager.get_stall("mens-1")
+    _stand_at(manager, stall.interaction_point)
+    _press(manager, pygame.K_e)
+    assert scene.interaction_message is None
+    stall = _walk_to_toilet(manager, scene, "mens-2")
+    assert stall.door.is_fully_closed
+    _press(manager, pygame.K_f)
+    _press(manager, pygame.K_k)  # (inside: no knocking either)
+    _wait(manager, 0.5)
+    assert stall.door.is_fully_closed and scene.interaction_message is None
 
 
 def test_e_inside_with_door_still_open_asks_to_close_it() -> None:
@@ -356,12 +371,12 @@ def test_locked_door_cannot_be_opened_from_inside_until_unlocked() -> None:
     _press(manager, pygame.K_l)
     _stand_at(manager, stall.inside_interaction_point)
 
-    _press(manager, pygame.K_f)
+    _press(manager, pygame.K_p)
     assert scene.interaction_message == "Unlock the door first (L)."
     assert stall.door.is_fully_closed
 
     _press(manager, pygame.K_l)
-    _press(manager, pygame.K_f)
+    _press(manager, pygame.K_p)
     _walk(manager, OUT, 1.0)
     assert scene.current_stall() is None
 

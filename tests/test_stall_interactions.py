@@ -125,7 +125,7 @@ def test_e_knocks_only_the_nearest_stall() -> None:
     scene.stall_manager.enter_stall(npc2, second)
     _position_at_interaction_point(manager.player, (3905, 125))  # nearer womens-2
 
-    scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_e}))
+    scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_k}))
 
     assert npc1.patience == 100
     assert npc2.patience == 95
@@ -155,14 +155,14 @@ def test_f_outside_does_nothing_and_pushing_never_closes_or_opens_wrongly() -> N
     stall = scene.stall_manager.get_stall("mens-1")
     _position_at_interaction_point(manager.player, stall.interaction_point)
 
-    scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_f}))
+    scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_p}))
     assert stall.door_state is DoorState.CLOSED
 
     _push_door(scene, stall)
     scene.update(0.05, _keys())
     angle = stall.door_angle_deg
     _position_at_interaction_point(manager.player, stall.interaction_point)
-    scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_f}))
+    scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_p}))
 
     assert angle > 0
     assert stall.door_angle_deg == angle
@@ -176,7 +176,7 @@ def test_knocking_empty_stall_does_not_open_door() -> None:
     stall = scene.stall_manager.get_stall("mens-1")
     _position_at_interaction_point(manager.player, stall.interaction_point)
 
-    scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_e}))
+    scene.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_k}))
 
     assert scene.interaction_message == "No response."
     assert stall.door_state is DoorState.CLOSED
@@ -360,13 +360,13 @@ def test_pause_and_game_over_block_restroom_interactions_and_freeze_messages() -
     opening_angle = stall.door_angle_deg
     assert opening_angle > 0
 
-    manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_e}))
+    manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_k}))
     patience = npc.patience
     message_remaining = scene.message_remaining
 
     manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_ESCAPE}))
     manager.update(1, _keys())
-    manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_e}))
+    manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_k}))
 
     assert manager.state is GameState.PAUSED
     assert npc.patience == patience
@@ -375,7 +375,7 @@ def test_pause_and_game_over_block_restroom_interactions_and_freeze_messages() -
 
     manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_ESCAPE}))
     manager.finish_attempt(FailureReason.URGENCY)
-    manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_e}))
+    manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_k}))
     manager.update(1, _keys())
 
     assert manager.state is GameState.FAILING  # G1: the failure seen, then the results
@@ -429,7 +429,7 @@ def test_player_can_walk_in_and_out_of_a_stall_through_its_door(
     _position_at_interaction_point(player, stall.inside_interaction_point)
 
     assert scene.nearby_stall() is stall
-    _press(scene, pygame.K_f)
+    _press(scene, pygame.K_p)
     _walk(scene, OUT, 1.0)
     assert not stall.is_inside(player.rect.center)
     assert _outside(player, stall)
@@ -485,10 +485,10 @@ def test_f_from_inside_opens_without_message_and_outside_f_does_nothing() -> Non
     stall = scene.stall_manager.get_stall("mens-1")
 
     _position_at_interaction_point(manager.player, stall.inside_interaction_point)
-    _press(scene, pygame.K_f)
+    _press(scene, pygame.K_p)
     assert stall.door_state is DoorState.OPENING
     assert scene.interaction_message is None
-    _press(scene, pygame.K_f)
+    _press(scene, pygame.K_p)
     assert scene.interaction_message is None
 
     _move_player_away_from_doorways(manager.player)
@@ -497,7 +497,7 @@ def test_f_from_inside_opens_without_message_and_outside_f_does_nothing() -> Non
 
     # 05D: from the aisle, F no longer opens the door or says anything.
     _position_at_interaction_point(manager.player, stall.interaction_point)
-    _press(scene, pygame.K_f)
+    _press(scene, pygame.K_p)
     assert scene.interaction_message is None
     assert stall.door.is_fully_closed
 
@@ -544,7 +544,7 @@ def test_every_stall_can_be_entered_and_left_through_its_rotating_door(
     scene.update(3.0, _keys())
     assert stall.door.is_fully_closed
     _position_at_interaction_point(player, stall.inside_interaction_point)
-    _press(scene, pygame.K_f)
+    _press(scene, pygame.K_p)
     _walk(scene, OUT, 1.0)
     assert not stall.is_inside(player.rect.center)
     assert _outside(player, stall)

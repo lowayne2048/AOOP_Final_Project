@@ -80,7 +80,7 @@ def test_panda3d_buttons_are_held_and_pressed_as_pygame_keys() -> None:
     assert not adapter.held()[pygame.K_w]
     assert [(e.type, e.key) for e in adapter.take_events()] == [(pygame.KEYUP, pygame.K_w)]
     assert adapter.take_events() == []
-    for name, key in (("e", pygame.K_e), ("l", pygame.K_l), ("f", pygame.K_f), ("escape", pygame.K_ESCAPE)):
+    for name, key in (("e", pygame.K_e), ("k", pygame.K_k), ("l", pygame.K_l), ("p", pygame.K_p), ("escape", pygame.K_ESCAPE)):
         adapter.press(name)
         assert [e.key for e in adapter.take_events()] == [key]
 
@@ -184,7 +184,7 @@ def test_the_hud_says_what_the_game_says() -> None:
     _play(frontend, _frame_of(18) + 5)  # locked, by the toilet
     hud = hud_of(frontend.manager)
     assert hud.percent == round(frontend.manager.urgency.total_urgency) and hud.floor == "2 樓"
-    assert ("said", "上鎖了。") in hud.lines and ("keys", "E：使用馬桶　　L：解鎖　　F：開門") in hud.lines
+    assert ("said", "上鎖了。") in hud.lines and ("keys", "E：使用馬桶　　L：解鎖　　P：開門") in hud.lines
     assert menu_of(frontend.manager) is None
     _play(frontend, replay.frame_count())  # on: through to the toilet
     assert menu_of(frontend.manager).texts[0][0] == "成功！"  # A2a: the menu's

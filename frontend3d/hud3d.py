@@ -32,10 +32,10 @@ MESSAGES = {
 }
 KEYS = {
     "E: Use Toilet": "E：使用馬桶",
-    "E: Knock": "E：敲門",
+    "K: Knock": "K：敲門",
     "L: Lock": "L：上鎖",
     "L: Unlock": "L：解鎖",
-    "F: Open Door": "F：開門",
+    "P: Open Door": "P：開門",
 }
 NO_VIEW = "這裡還沒有 3D 畫面（完整的校園請用 --map）"
 WARNING_AT = 80  # % (hud.UrgencyHUD)

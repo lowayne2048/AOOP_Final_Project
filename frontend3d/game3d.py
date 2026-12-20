@@ -264,11 +264,16 @@ class Game3D:
             menu = self.menu()
             if menu is not None:
                 self.click(menu, self._pointer())
+            else:
+                from scenes import GameState
+
+                if self.frontend.manager.state in (GameState.LOADING, GameState.FLY_IN):
+                    self.frontend.input.click((0, 0))  # B6 (the user): a click skips them, as a key does
         self._sound_of_key(name)
         self.frontend.input.press(name)
 
     def _sound_of_key(self, name: str) -> None:
-        """G5-1: what the frame cannot see: a knock (E at a stall's door,
+        """G5-1: what the frame cannot see: a knock (B6: K at a stall's door,
         outside), a menu's confirm (Enter, or any key where any goes on)."""
         if self.sounds is None:
             return
@@ -276,7 +281,7 @@ class Game3D:
 
         manager = self.frontend.manager
         scene = self.frontend.view.game_scene()
-        if name == "e" and manager.state is GameState.PLAYING and scene is not None:
+        if name == "k" and manager.state is GameState.PLAYING and scene is not None:
             if scene.current_stall() is None and scene.nearby_stall() is not None:
                 self.sounds.cue("knock")
             return

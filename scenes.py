@@ -174,7 +174,13 @@ class SceneManager:
             return
 
         clicked = event.type == pygame.MOUSEBUTTONDOWN and event.button == 1
-        if self.state in (GameState.IN_CLASS, GameState.FAILING, GameState.FLY_IN):  # nothing to do then
+        if self.state in (GameState.IN_CLASS, GameState.FAILING):  # nothing to do then
+            return
+
+        if self.state is GameState.FLY_IN:  # B6 (the user): skipped too, at once at the desk
+            if clicked or event.type == pygame.KEYDOWN:
+                self.ending_left_s = 0.0
+                self.state = GameState.PLAYING
             return
 
         if self.state is GameState.LOADING:  # G2: skipped, once the world is built

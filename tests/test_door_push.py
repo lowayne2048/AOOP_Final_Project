@@ -269,8 +269,8 @@ def test_prompts_no_longer_offer_f_outside() -> None:
     _stand(manager.player, stall.inside_interaction_point)
     inside = scene.key_hint()
 
-    assert outside == "E: Knock"
-    assert "F: Open Door" in inside
+    assert outside == "K: Knock"  # B6
+    assert "P: Open Door" in inside
     assert not any("Pull" in hint for hint in (outside, inside))
 
 

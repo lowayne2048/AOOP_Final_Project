@@ -55,7 +55,7 @@ SCRIPT: list[tuple[int, tuple[str, ...], tuple[int, int]]] = [
     (120, (), (0, 0)),  # the door swings shut
     (2, ("l",), (0, 0)),  # lock
     (10, (), (0, 0)),
-    (2, ("f",), (0, 0)),  # locked: "Unlock the door first"
+    (2, ("p",), (0, 0)),  # locked: "Unlock the door first"
     (10, (), (0, 0)),
     (2, ("e",), (0, 0)),  # use the toilet
     (60, (), (0, 0)),
@@ -167,7 +167,7 @@ def run_game_loop(route: str = "restroom") -> dict:
     manager = start_route(route)
     keys = {
         "w": pygame.K_w, "a": pygame.K_a, "s": pygame.K_s, "d": pygame.K_d,
-        "e": pygame.K_e, "f": pygame.K_f, "l": pygame.K_l, "r": pygame.K_r,
+        "e": pygame.K_e, "k": pygame.K_k, "p": pygame.K_p, "l": pygame.K_l, "r": pygame.K_r,
         "shift": pygame.K_LSHIFT, "escape": pygame.K_ESCAPE,
         "arrow_left": pygame.K_LEFT, "arrow_right": pygame.K_RIGHT,
         "arrow_up": pygame.K_UP, "arrow_down": pygame.K_DOWN,

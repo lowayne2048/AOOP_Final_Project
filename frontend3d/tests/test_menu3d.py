@@ -311,3 +311,16 @@ def test_caught_the_cry_is_heard_then_the_head_shakes_and_the_report_says_why() 
     assert manager.state is GameState.GAME_OVER
     texts = [text for text, *_ in game.menu().texts]
     assert "被當成變態了！" in texts
+
+
+def test_a_click_skips_the_photos_and_the_fly_in() -> None:
+    """B6 (the user): as a key does."""
+    game = _game()
+    manager = game.frontend.manager
+    manager.state, manager.world_ready, manager.intro_skipped = GameState.LOADING, True, False
+    game._press("mouse1")
+    game.frontend.step(1 / 60)
+    assert manager.state is GameState.FLY_IN
+    game._press("mouse1")
+    game.frontend.step(1 / 60)
+    assert manager.state is GameState.PLAYING

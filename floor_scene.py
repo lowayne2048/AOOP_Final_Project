@@ -75,10 +75,13 @@ class PlayScene:
             return
 
         if event.key == pygame.K_e:
+            # B6: E is the toilet only (inside a stall).
             own_stall = self.current_stall()
             if own_stall is not None:
-                # Inside a stall E means the toilet, never knocking.
                 self._try_use_toilet(own_stall)
+        elif event.key == pygame.K_k:
+            # B6 (the user): K knocks, outside a stall only.
+            if self.current_stall() is not None:
                 return
             stall = self.nearby_stall()
             if stall is None:
@@ -103,8 +106,8 @@ class PlayScene:
                 self._show_message("Close the door first.")
             else:
                 self._show_message("Locked.")
-        elif event.key == pygame.K_f:
-            # Only from inside: the door swings inwards, so it is pulled open
+        elif event.key == pygame.K_p:
+            # B6 (the user): P opens the door. Only from inside: the door swings inwards, so it is pulled open
             # from in here. From the aisle it is pushed by walking into it.
             stall = self.current_stall()
             if stall is None or stall is not self.nearby_stall():
@@ -161,10 +164,10 @@ class PlayScene:
                 "L: Unlock" if own_stall.lock_state is LockState.LOCKED else "L: Lock"
             )
             if stall is own_stall:
-                parts.append("F: Open Door")
+                parts.append("P: Open Door")
             return "  |  ".join(parts)
         if stall is not None:
-            return "E: Knock"
+            return "K: Knock"
         return None
 
     def fp_camera(self) -> FirstPersonCamera:

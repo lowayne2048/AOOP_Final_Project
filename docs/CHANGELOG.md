@@ -1644,6 +1644,13 @@ Commit：419657f
 - 測試：新增 `tests/test_caught.py`（10 個：朝向、排隊的朝向、沒看過移動、牆與隔板、隔間裡與別的地方的人、1 秒寬限與只在異性廁所；遊戲裡被看到 1 秒失敗與台詞、男廁沒事、關門的隔間裡沒人看到且可過關）、`test_menu3d::test_caught_the_cry_is_heard_then_the_head_shakes_and_the_report_says_why`。
 - 不取亂數，replay digest 不變（`85e4d952`、`527928ec`）。
 
+### B6 按鍵：K 敲門、P 開門；滑鼠也能略過開頭
+
+- 使用者：敲門改 K、開門改 P，按滑鼠也能略過開頭過場；飛進教室也能略過。
+- `floor_scene.PlayScene.handle_event`：K 在隔間外敲門（隔間裡沒反應）、P 從裡面拉開門（原 F）、E 只剩使用馬桶（原本在外面是敲門）；`key_hint` 改「K: Knock」「P: Open Door」，`hud3d.KEYS` 改「K：敲門」「P：開門」；敲門聲改跟 K（`Game3D._sound_of_key`）；replay 腳本的 `f` 改 `p`（digest 不變）。
+- `SceneManager.handle_event`：`FLY_IN` 時按鍵或點一下直接到座位（`PLAYING`）。`Game3D._press`：`LOADING`、`FLY_IN` 沒有選單時，左鍵轉成遊戲的點擊（`InputAdapter.click`），與按鍵一樣略過（照片仍要等場景建好）。
+- 測試修改（只換按鍵）：`test_stall_interactions` 敲門 5 處 `K_e` → `K_k`、開門 `K_f` → `K_p`；`test_toilet_use` `test_e_outside_a_stall_knocks_and_never_wins` 改名 `test_k_outside_a_stall_knocks_and_never_wins`（按 K）、開門 `K_f` → `K_p`；`test_door_push::test_prompts_no_longer_offer_f_outside`、`test_hud3d::test_the_keys_are_put_into_chinese_one_by_one`、`test_game3d::test_the_hud_says_what_the_game_says` 的提示文字；`test_game3d::test_panda3d_buttons_are_held_and_pressed_as_pygame_keys` 加 k、p。新增：`test_toilet_use::test_e_no_longer_knocks_nor_f_opens_the_door`、`test_intro::test_the_fly_in_is_skipped_by_a_key_or_a_click_straight_to_the_desk`、`test_menu3d::test_a_click_skips_the_photos_and_the_fly_in`。
+
 ## 已處理或不再處理的待辦
 
 編號是 `NOTES.md` 待辦的原編號，程式註解與固定情境會引用。V0 是原本的正式廁所，不再開發。

@@ -52,3 +52,18 @@ def test_with_no_intro_the_game_starts_at_once() -> None:
     manager = SceneManager()
     manager.start_game("male")
     assert manager.state is GameState.PLAYING
+
+
+def test_the_fly_in_is_skipped_by_a_key_or_a_click_straight_to_the_desk() -> None:
+    """B6 (the user)."""
+    for press in (_key, lambda manager: manager.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=(0, 0)))):
+        manager = SceneManager()
+        manager.intro = True
+        manager.world_ready = True
+        manager.start_game("male")
+        press(manager)
+        _run(manager, FRAME_S)
+        assert manager.state is GameState.FLY_IN
+        _run(manager, 0.5)
+        press(manager)
+        assert manager.state is GameState.PLAYING and manager.break_s == 0
