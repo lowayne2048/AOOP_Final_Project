@@ -340,9 +340,14 @@ def test_the_true_urgency_stands_top_right_with_the_overlay() -> None:
     parts = view, map_view, _ = _view()
     urgency = frontend.manager.urgency
     urgency.base_urgency, urgency.temporary_urgency = 50.04, 12.3
+    felt = frontend.manager.felt
+    felt.value, felt.cramps.next_in_s = 87.0, 4.2
     _show(frontend, tools, *parts)
-    # G4-4: and the break's clock (the HUD has none)
-    assert sorted(_texts(view.true_bar)) == sorted(["實際 62.3%（永久 50.0＋暫時 12.3）", "第 1 節下課\u30003:00"])
+    # G4-4: and the break's clock (the HUD has none); G4-6: and the felt
+    # urgency (the gut's), what is on
+    assert sorted(_texts(view.true_bar)) == sorted(
+        ["實際 62.3%（永久 50.0＋暫時 12.3）", "第 1 節下課\u30003:00", "假 87%\u3000下次絞痛 4 秒"]
+    )
     cards = {}
     for card in view.true_bar.findAllMatches("**/card"):
         low, high = card.getTightBounds(view.root)

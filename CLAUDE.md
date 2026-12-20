@@ -57,6 +57,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 | `npc.py`、`gender.py`、`behavior.py`、`classmates.py`、`class_roster.py` | NPC 類別階層、隔間內行為、坐著的同學、每班名冊與學生編號（`2-1-66`） |
 | `npc_walker.py`、`routing_walker.py`、`floor_walker.py`、`walk_grid.py`、`queue_space.py` | NPC 移動、A* 繞路 |
 | `npc_trip.py` | 行程狀態機（`TripPhase`、`TRANSITIONS`） |
+| `felt_urgency.py` | 假便意（G4-6：大腸顯示的便意；絞痛、撞到暴衝、上課變化、不等速；`Distortion` 子類別與 `Bounds`；超過 100 三秒失敗） |
 | `defecation.py` | 拉肚子（G4-5a：坐上馬桶後連按 E 或滑鼠左鍵，次數與真便意成正比；G4-5b：在異性廁所拉完要走出去才過關，鐘響前 20 秒清場） |
 | `restroom_traffic.py`、`floor_journey.py`、`floor_stairs.py`、`restroom_choice.py` | 廁所交通：一間廁所（V5）、大地圖上廁所外的走法（`FloorJourney`）、換層、選哪一間廁所（動機值與閾值） |
 | `restroom_routes.py`、`stall_lines.py`、`line_walking.py`、`arrivals.py`、`restroom_outside.py` | 廁所交通的組件（RF-3b、RF-3c）：廁所外的走法策略（`Outside`、單獨一間的 `EntranceOnly`）；廁所裡的路線（`RestroomRoutes`）；各隔間的隊伍與玩家在隊伍裡（`StallLines`）；隊伍裡的 NPC 怎麼走（`LineWalking`）；新 NPC 與出發時間（`Arrivals`） |

@@ -1649,6 +1649,26 @@ Commit：419657f
 - 測試：新增 `tests/test_defecation.py`（6 個），`tests/big_map.get_it_out`（坐下後每 0.1 秒按一次 E 到拉完）。修改：`test_toilet_use` 的 `test_every_stall_can_be_used_to_win`、`test_using_the_other_restroom_still_counts`、`_win`（用 `get_it_out`），`test_success_freezes_the_game_and_records_the_attempt`（多一下，6.0→6.1 秒；最後便意 0），`test_use_requires_the_door_locked` → `test_use_needs_the_door_shut_not_locked`，`test_e_with_door_closed_but_unlocked_asks_to_lock_it` → `test_e_with_the_door_shut_but_unlocked_sits_down`；`test_caught::test_unseen_in_a_shut_stall_of_the_womens_a_boy_may_use_the_toilet`、`test_layout_prototypes::test_the_player_can_push_in_shut_lock_and_use_every_stall`、`test_floor_plan::test_walking_from_the_desk_into_a_stall_and_using_it_wins`、`test_stairs::test_going_up_a_floor_to_a_restroom_there_and_using_it_wins`（用 `get_it_out`）；`test_hud3d::test_the_keys_are_put_into_chinese_one_by_one`（「E：坐上馬桶」）。
 - 已知（未修）：`test_floor_plan::test_walking_from_the_desk_into_a_stall_and_using_it_wins` 從 B8（fb16319）起卡在走廊（2173, 489），前一個 commit 06949ac 通過；推測是 B8 的撞到倒退，與 G4-5a 無關。
 
+### G4-6a 假便意
+
+- 使用者規則見 `docs/DESIGN_DECISIONS.md`「真便意與假便意」；數字：絞痛平均間隔 50 秒、冷卻 10 秒、撞到暴衝 85～95、上課變化 40／40／20。「快忍不住了！」跟假便意。
+- `felt_urgency.py`（新）：`FeltUrgency`（`Cramps`、`Curve`、`Distortion` 子類別 `Drift`、`Stall`、`CrampSurge`、`Held`、`ClassShift`，`Bounds`），細節見 `docs/ARCHITECTURE.md`。公平性：只有絞痛或撞到暴衝中、而且在動時上限 105，其他一律 97（第一版只看「在動」，數據顯示上課後到肛門口或真便意高時，一走路就超過 100、下課開頭 3 秒失敗，玩家無從避免，改掉）。
+- `scenes.py`：`felt`（`_felt_rng()` 複製遊戲亂數狀態另取種子，不動抽取順序）；`update` 在獎勵後 `felt.tick`；`felt.failed` 也是 `FailureReason.URGENCY`；撞人（NPC 有反應）、撞牆（有算）→ `felt.bumped()`；`_to_class` → `felt.to_class(caught_short)`（G4-5b 在異性廁所沒拉完：下一節開頭衝到肛門口）。`defecation.py`：開始時記下假便意，每按一下 `felt.relieve_to(開始 × 剩下比例)`。`hud3d.hud_of`：史萊姆與警告跟假便意（`fill` 最多 1.05）。`debug3d`：真便意條下方一行假便意（`felt_line`）。
+- `replay` digest 不變（`6115777d`、`6b9fb93d`；replay 凍結便意；`restroom` 的 `--panda --offscreen` 也相同）。
+- 數據（只跑新版；不跑 NPC，真便意用 `UrgencySystem` 依活動計算，每節 180 秒、中間上課，種子 1～8；腳本 scratchpad `g46/felt_probe.py`，約 2 秒）：
+
+  | 玩家 | 假便意超過 100 | 結果 |
+  |---|---|---|
+  | 站著不動 | 0 秒（最高 97） | 8/8 在第 6 節下課結束時真便意滿（同 G4-4 記錄） |
+  | 絞痛時停下的走路玩家 | 0 秒 | 7/8 第 6 節下課真便意滿，1 個在第 6 節前的上課 |
+  | 絞痛時停下的跑步玩家 | 0～0.2 秒 | 8/8 第 3～4 節真便意滿 |
+  | 一直走、絞痛也不停 | 12～43 秒 | 6/8 第 1～3 節假便意失敗，2/8 第 3 節真便意滿 |
+  | 一直跑、絞痛也不停 | 7～38 秒 | 8/8 第 1～2 節假便意失敗 |
+  | 一直走、約 20 秒撞一次 | 3～25 秒 | 8/8 第 1～2 節假便意失敗 |
+
+  每節絞痛 2～6 次（第一節下課開頭必有一次）；假便意低於真便意的時間 0～8%（上課後「退」的那幾節）。
+- 測試：新增 `tests/test_felt_urgency.py`（53 個，含接到遊戲的 8 個）。修改：`test_hud3d::test_the_gut_fills_as_far_as_the_urgency_and_warns_from_80` → `test_the_gut_fills_as_far_as_the_felt_urgency_and_warns_from_80`、`test_a_whiles_urgency_looks_the_same_as_the_lasting_kind` → `test_the_true_urgency_does_not_show_on_the_gut`、`test_the_slime_goes_further_along_the_gut_as_it_gets_worse_and_the_gut_is_made_once`（設假便意）；`test_debug3d::test_the_true_urgency_stands_top_right_with_the_overlay`（多一行假便意）。
+
 ### B8.1 取消撞到倒退
 
 - 使用者：撞人撞牆後倒退的體驗太差，取消；撞到 NPC 恢復 B8 之前（07C-3）的 0.3 秒踉蹌。

@@ -77,7 +77,7 @@ IN_CLASS_TEXT = "上課中……"
 
 @dataclass(frozen=True)
 class Hud:
-    fill: float  # G4-1: the true urgency (0-1, in colon3d.FILL_STEPS; colon3d puts it along the gut)
+    fill: float  # G4-6: the felt urgency (0-1, in colon3d.FILL_STEPS; colon3d puts it along the gut)
     percent: int  # (G4-2: not shown: the developer tools show it, from the game)
     alarm: bool
     floor: str
@@ -147,13 +147,16 @@ def hud_of(manager) -> Hud | None:
             lines.append(("keys", chinese(hint)))
     else:
         lines.append(("said", NO_VIEW))
-    # G4-1 (the user): the lasting urgency and a while's are one slime
+    # G4-1 (the user): the lasting urgency and a while's are one slime;
+    # G4-6 (the user): what is shown is the felt urgency, the warning too
+    # (nothing on the screen is to be trusted)
     from frontend3d.colon3d import FILL_STEPS
     from scenes import GameState
 
-    fill = round(FILL_STEPS * max(0.0, min(urgency.total_urgency, 100.0)) / 100) / FILL_STEPS
+    felt = urgency.total_urgency if manager.felt is None else manager.felt.value
+    fill = round(FILL_STEPS * max(0.0, min(felt / 100, 1.0))) / FILL_STEPS
     return Hud(
-        fill, round(urgency.total_urgency), urgency.total_urgency >= WARNING_AT,
+        fill, round(felt), felt >= WARNING_AT,
         floor_name(manager.floor), tuple(lines),
         break_name(manager.break_number), shade_of(manager),
         manager.state is GameState.IN_CLASS,

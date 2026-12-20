@@ -33,6 +33,7 @@ from player import Player, held
 from player_sight import sees
 from traffic_settings import BREAK_LENGTH_S
 from defecation import Defecation
+from felt_urgency import FeltUrgency, Reading
 from rewards import Moment, Rewards
 from urgency import Activity, UrgencySettings, UrgencySystem
 
@@ -144,6 +145,9 @@ class SceneManager:
         self.intro_skipped = False
         self.mouse_position = (-1, -1)
         self.urgency: UrgencySystem | None = None
+        # G4-6: the urgency as felt (what the colon shows; over 100 too long
+        # is a failure as well)
+        self.felt: FeltUrgency | None = None
         # M2a: set when the player tilts the view (FloorScene reads it).
         self.pitch_touched = False
         self.player: Player | None = None
@@ -329,13 +333,15 @@ class SceneManager:
             return
         self.urgency.update_values(dt, activity, actual_speed)
         self.rewards.tick(dt, Moment(self.sneaking, self._line_stall()), self.urgency)
-        if self.urgency.check_failure():
+        if self.felt is not None:  # G4-6: felt, from the true one and what the player does
+            self.felt.tick(dt, Reading(self.urgency.total_urgency, activity))
+        if self.urgency.check_failure() or (self.felt is not None and self.felt.failed):
             self.finish_attempt(FailureReason.URGENCY)
 
     def sit_down(self, stall) -> None:
         """G4-5a: on the toilet of ``stall``, to get it out."""
         if self.urgency is not None:
-            self.defecation = Defecation(stall, self.urgency)
+            self.defecation = Defecation(stall, self.urgency, self.felt)
 
     def push(self) -> bool:
         """G4-5a: a push (E, the left button): whether it counted; all
@@ -475,8 +481,11 @@ class SceneManager:
         # at the bell)
         if self.urgency is not None and not self.urgency_frozen:
             room = self._restroom_here()
-            if room is not None and self._other_kinds(room.room_id):
+            caught_short = room is not None and self._other_kinds(room.room_id)
+            if caught_short:
                 self.urgency.add_lasting(self.urgency.settings.caught_short_lasting)
+            if self.felt is not None:  # G4-6: worse, better or to the brink; caught short, the brink
+                self.felt.to_class(caught_short)
             self.urgency.add_lasting(self.urgency.settings.class_lasting)
             if self.urgency.check_failure():
                 self.finish_attempt(FailureReason.URGENCY)
@@ -586,6 +595,7 @@ class SceneManager:
         self.attempt = Attempt(self.character_session.attempts_started)
         # P3-24: walking and running as fast as the player does on the big map.
         self.urgency = UrgencySystem(urgency_settings(self.break_length_s))
+        self.felt = FeltUrgency(self._felt_rng())
         self.rewards = Rewards()
         self.sneaking = False
         self.defecation = None
@@ -620,6 +630,13 @@ class SceneManager:
         if self.intro:  # G2: the loading screen first
             self.state = GameState.LOADING
             self.intro_s, self.intro_skipped = 0.0, False
+
+    def _felt_rng(self) -> Random:
+        """G4-6: the felt urgency's own random numbers, from the game's
+        (which are left as they are)."""
+        peek = Random()
+        peek.setstate(self.rng.getstate())
+        return Random(f"felt-{peek.random()}")
 
     def _stall_events(self, gender: str) -> StallEvents:
         """B3-1: this attempt's stalls out of use, from random numbers of
@@ -704,6 +721,7 @@ class SceneManager:
         self.player = None
         self.floor = HOME_FLOOR
         self.urgency = None
+        self.felt = None
         self.defecation = None
         self.sneak_out_of = None
         self.mouse_position = (-1, -1)
@@ -785,6 +803,7 @@ class SceneManager:
                     if running
                     else settings.bump_walking_penalty
                 )
+            self._felt_bump()
             if self.player is not None:  # (B8.1, the user: no knock back, as 07C-3)
                 self.player.stagger(BUMP_STAGGER_S)
         return lines
@@ -797,7 +816,14 @@ class SceneManager:
         if counts and self.urgency is not None:
             settings = self.urgency.settings
             self.urgency.add_temporary(settings.wall_running_penalty if running else settings.wall_walking_penalty)
+        if counts:
+            self._felt_bump()
         return counts
+
+    def _felt_bump(self) -> None:
+        """G4-6: a bump that counts shoots the felt urgency up."""
+        if self.felt is not None and not self.urgency_frozen and self.state is GameState.PLAYING:
+            self.felt.bumped()
 
     def player_location(self) -> str | None:
         if self.player is None:

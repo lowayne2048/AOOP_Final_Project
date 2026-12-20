@@ -56,28 +56,32 @@ def test_the_keys_are_put_into_chinese_one_by_one() -> None:
     assert chinese("E: Sit Down  |  L: Unlock  |  P: Open Door") == "E：坐上馬桶　　L：解鎖　　P：開門"  # B6; G4-5a
 
 
-def test_the_gut_fills_as_far_as_the_urgency_and_warns_from_80() -> None:
+def test_the_gut_fills_as_far_as_the_felt_urgency_and_warns_from_80() -> None:
+    """G4-6 (the user): what the gut shows is the felt urgency, and the
+    warning goes by it too (nothing on the screen is to be trusted)."""
     manager = replay.start_route("restroom")
-    urgency = manager.urgency
-    urgency.base_urgency, urgency.temporary_urgency = 50.0, 20.0
+    felt = manager.felt
+    felt.value = 70.0
     hud = hud_of(manager)
     assert (hud.fill, hud.percent, hud.alarm, hud.floor) == (0.7, 70, False, "2 樓")
-    urgency.base_urgency, urgency.temporary_urgency = 79.0, 1.0
+    felt.value = 80.0
     assert hud_of(manager).alarm
-    urgency.base_urgency, urgency.temporary_urgency = 95.0, 20.0
+    felt.value = 115.0
     assert hud_of(manager).fill == 1.0  # not past its end
     manager.change_character()
     assert hud_of(manager) is None
 
 
-def test_a_whiles_urgency_looks_the_same_as_the_lasting_kind() -> None:
-    """G4-1 (the user): the player is not to know which it is."""
+def test_the_true_urgency_does_not_show_on_the_gut() -> None:
+    """G4-1 (the user): the player is not to know a while's urgency from the
+    lasting kind; G4-6: nor the true urgency at all, only the felt one."""
     manager = replay.start_route("restroom")
     urgency = manager.urgency
+    manager.felt.value = 30.0
     urgency.base_urgency, urgency.temporary_urgency = 40.0, 25.0
-    a_while = hud_of(manager)
-    urgency.base_urgency, urgency.temporary_urgency = 65.0, 0.0
-    assert hud_of(manager) == a_while
+    shown = hud_of(manager)
+    urgency.base_urgency, urgency.temporary_urgency = 90.0, 5.0
+    assert hud_of(manager) == shown and shown.percent == 30 and not shown.alarm
 
 
 def _nodes(node) -> list:
@@ -94,7 +98,7 @@ def test_the_slime_goes_further_along_the_gut_as_it_gets_worse_and_the_gut_is_ma
     made = _nodes(gut)
     reach = []
     for total in (5.0, 40.0, 75.0, 100.0):
-        manager.urgency.base_urgency, manager.urgency.temporary_urgency = total, 0.0
+        manager.felt.value = total  # (G4-6: the felt urgency)
         view.show(hud_of(manager), SIZE)
         view.tick(0.5, False)  # (the anus opening as the slime comes)
         assert view.root.getChild(0) == gut and not gut.isHidden() and _nodes(gut) == made
@@ -109,13 +113,13 @@ def test_the_slime_goes_further_along_the_gut_as_it_gets_worse_and_the_gut_is_ma
     assert reach == sorted(reach) and len(set(reach)) == 4 and view.colon.now.out_px > 0
     # G4-2 (the user): as a while's urgency goes, it goes back (G4-3: in
     # at the anus again)
-    manager.urgency.base_urgency, manager.urgency.temporary_urgency = 50.0, 0.0
+    manager.felt.value = 50.0
     view.show(hud_of(manager), SIZE)
     assert view.colon.now.head < reach[-1] and view.colon.now.out_px == 0
     # G4-1.1 (the user): 1.2 times as large as it was drawn at first
     assert GUT_SCALE == 1.2 and gut.getScale().x == pytest.approx(1.2) and GUT_AT[0] >= 36
     # G4-2 (the user): at 0% it is already up to the top right corner
-    manager.urgency.base_urgency = 0.0
+    manager.felt.value = 0.0
     view.show(hud_of(manager), SIZE)
     head = view.colon.to_screen(view.colon.gut.line[view.colon.now.head])
     assert head[0] > GUT_AT[0] + GUT_SCALE * 95 and view.colon.now.head < reach[0]

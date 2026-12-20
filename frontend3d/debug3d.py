@@ -135,10 +135,11 @@ def remembered(lines: dict[int, int]) -> str:
     return "（記得 " + "、".join(f"{floor}F {line} 人" for floor, line in sorted(lines.items())) + "）"
 
 
-def true_urgency(manager) -> tuple[float, float, str] | None:
+def true_urgency(manager) -> tuple[float, float, str, str] | None:
     """G4-2: the urgency as it is (%: lasting, a while's; to 0.1), not
-    the HUD's gut; G4-4: and the break's clock (the HUD has none); None:
-    no one is being played."""
+    the HUD's gut; G4-4: and the break's clock (the HUD has none); G4-6:
+    and the felt one (what the gut shows), what is on and how long it has
+    been over 100; None: no one is being played."""
     from frontend3d.hud3d import break_clock
     from scenes import StartScene
 
@@ -146,7 +147,18 @@ def true_urgency(manager) -> tuple[float, float, str] | None:
     if urgency is None or isinstance(manager.current_scene, StartScene):
         return None
     clock = break_clock(manager.break_number, manager.break_left_s)
-    return round(urgency.base_urgency, 1), round(urgency.temporary_urgency, 1), clock
+    return round(urgency.base_urgency, 1), round(urgency.temporary_urgency, 1), clock, felt_line(manager.felt)
+
+
+def felt_line(felt) -> str:
+    """G4-6: ``假 87%　絞痛、撞到　超過 100：1.2 秒`` (what the gut shows)."""
+    if felt is None:
+        return ""
+    on = "、".join(felt.doing())
+    if not felt.cramping:
+        on = (on + "　" if on else "") + f"下次絞痛 {max(0.0, felt.cramps.next_in_s):.0f} 秒"
+    over = f"　超過 100：{felt.over_s:.1f} 秒" if felt.over_s > 0 else ""
+    return f"假 {felt.value:.0f}%　{on}{over}"
 
 
 def people_of(manager) -> list[Person]:
@@ -303,7 +315,7 @@ class DebugView(Layer):
         if self.map_view.on:
             self._draw_map(manager, people)
 
-    def _draw_true_urgency(self, true: tuple[float, float, str] | None) -> None:
+    def _draw_true_urgency(self, true: tuple[float, float, str, str] | None) -> None:
         """G4-2: the bar of ``true`` (lasting, a while's: %; the break's
         clock), drawn again only when it changes."""
         if true == self._true:
@@ -314,7 +326,7 @@ class DebugView(Layer):
             return
         from frontend3d.hud3d import PALE, WARNING_AT
 
-        lasting, a_while, clock = true
+        lasting, a_while, clock, felt = true
         x, y, width, height = TRUE_BAR
         self.card((x - 2, y - 2, width + 4, height + 4), PALE, self.true_bar)
         self.card((x, y, width, height), (45, 50, 58), self.true_bar)
@@ -329,6 +341,8 @@ class DebugView(Layer):
             x + width, y + height + 22, TRUE_TEXT_PX, WHITE, "right", DARK, into=self.true_bar,
         )
         self.text(clock, x + width, y + height + 50, TRUE_TEXT_PX, WHITE, "right", DARK, into=self.true_bar)
+        if felt:  # G4-6: the felt urgency (the gut's), what is on
+            self.text(felt, x + width, y + height + 78, TRUE_TEXT_PX, WHITE, "right", DARK, into=self.true_bar)
 
     def _draw_panel(self, lines: list[str]) -> None:
         self.panel.getChildren().detach()

@@ -24,9 +24,12 @@ EPSILON = 1e-9
 class Defecation:
     """One sitting in ``stall``, from ``urgency`` as it is now."""
 
-    def __init__(self, stall, urgency) -> None:
+    def __init__(self, stall, urgency, felt=None) -> None:
         self.stall = stall
         self.lasting, self.a_while = urgency.base_urgency, urgency.temporary_urgency
+        # G4-6: the felt urgency (FeltUrgency) goes down alike
+        self.felt = felt
+        self.felt_start = 0.0 if felt is None else felt.value
         self.start = urgency.total_urgency
         self.needed = max(1, ceil(self.start * PUSHES_PER_PERCENT - EPSILON))
         self.pushes = 0
@@ -50,4 +53,6 @@ class Defecation:
         self.pushes += 1
         urgency.base_urgency = self.lasting * self.left
         urgency.temporary_urgency = self.a_while * self.left
+        if self.felt is not None:
+            self.felt.relieve_to(self.felt_start * self.left, self.left)
         return True
