@@ -371,7 +371,7 @@ class Game3D:
         manager = self.frontend.manager
         intro = manager.state in (GameState.LOADING, GameState.FLY_IN)
         self.hud_view.show(None if intro else hud_of(manager), self._window_size())
-        self.hud_view.tick(dt, self.pace.running(manager))
+        self.hud_view.tick(dt, self.pace.running(manager), () if manager.felt is None else manager.felt.waves)
         self.intro_view.show(manager, self._window_size())
         if self.tools is not None:
             self._show_tools()

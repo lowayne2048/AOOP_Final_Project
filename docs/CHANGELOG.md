@@ -1649,6 +1649,12 @@ Commit：419657f
 - 測試：新增 `tests/test_defecation.py`（6 個），`tests/big_map.get_it_out`（坐下後每 0.1 秒按一次 E 到拉完）。修改：`test_toilet_use` 的 `test_every_stall_can_be_used_to_win`、`test_using_the_other_restroom_still_counts`、`_win`（用 `get_it_out`），`test_success_freezes_the_game_and_records_the_attempt`（多一下，6.0→6.1 秒；最後便意 0），`test_use_requires_the_door_locked` → `test_use_needs_the_door_shut_not_locked`，`test_e_with_door_closed_but_unlocked_asks_to_lock_it` → `test_e_with_the_door_shut_but_unlocked_sits_down`；`test_caught::test_unseen_in_a_shut_stall_of_the_womens_a_boy_may_use_the_toilet`、`test_layout_prototypes::test_the_player_can_push_in_shut_lock_and_use_every_stall`、`test_floor_plan::test_walking_from_the_desk_into_a_stall_and_using_it_wins`、`test_stairs::test_going_up_a_floor_to_a_restroom_there_and_using_it_wins`（用 `get_it_out`）；`test_hud3d::test_the_keys_are_put_into_chinese_one_by_one`（「E：坐上馬桶」）。
 - 已知（未修）：`test_floor_plan::test_walking_from_the_desk_into_a_stall_and_using_it_wins` 從 B8（fb16319）起卡在走廊（2173, 489），前一個 commit 06949ac 通過；推測是 B8 的撞到倒退，與 G4-5a 無關。
 
+### G4-6b 大腸跟著假便意蠕動，超過 100 掉出來
+
+- 使用者：括約肌在 97% 開始打開，1 秒開到最大；100% 時史萊姆掉出來懸在空中，只要不動就自己退回去。
+- `colon3d`：`slime_reach` 改成 0～97% 從轉角到肛管口、97～100% 通過肛管；`drop_out`、`Pose.thread`：超過 100% 史萊姆掉出肛門，以細絲懸在下方，105%（`MOST_FILL`）時最遠 `DROP_PX` 14 px，回落時收回（取代 G4-3 的圓頂與 `OVERFLOW_PX`）；`Sphincter.wanted(fill)`：`OPEN_AT` 97% 以上全開，`OPEN_S` 0.3 → 1.0 秒（取代 `NEAR_PX`）；`ColonView` 預設不再每 8 秒自動一波，`squeeze(waves)` 開始假便意送來的新蠕動。`hud3d.HudView.tick(dt, running, waves)`，`game3d` 傳 `manager.felt.waves`。
+- 測試：`test_colon3d` 改寫 `test_at_100_the_slime_bulges_out_of_the_anus_as_a_dome_and_no_further` → `test_by_100_the_slime_is_through_the_anal_canal_and_only_from_97_in_it`，新增 `test_over_100_the_slime_drops_out_and_hangs_below_the_anus_on_a_thread`，`test_out_of_the_anus_it_can_go_back_in`（105% 才在外面），`test_the_anus_opens_as_the_slime_comes_and_shuts_as_it_goes_back` → `test_the_anus_opens_from_97_all_the_way_in_a_second_and_shuts_below_it`；`test_hud3d::test_the_gut_moves_each_moment_and_shakes_as_the_player_runs`（不再自己蠕動，收到假便意的蠕動才動、同一個不重複）。
+
 ### G4-6a 假便意
 
 - 使用者規則見 `docs/DESIGN_DECISIONS.md`「真便意與假便意」；數字：絞痛平均間隔 50 秒、冷卻 10 秒、撞到暴衝 85～95、上課變化 40／40／20。「快忍不住了！」跟假便意。
@@ -1667,7 +1673,7 @@ Commit：419657f
   | 一直走、約 20 秒撞一次 | 3～25 秒 | 8/8 第 1～2 節假便意失敗 |
 
   每節絞痛 2～6 次（第一節下課開頭必有一次）；假便意低於真便意的時間 0～8%（上課後「退」的那幾節）。
-- 測試：新增 `tests/test_felt_urgency.py`（53 個，含接到遊戲的 8 個）。修改：`test_hud3d::test_the_gut_fills_as_far_as_the_urgency_and_warns_from_80` → `test_the_gut_fills_as_far_as_the_felt_urgency_and_warns_from_80`、`test_a_whiles_urgency_looks_the_same_as_the_lasting_kind` → `test_the_true_urgency_does_not_show_on_the_gut`、`test_the_slime_goes_further_along_the_gut_as_it_gets_worse_and_the_gut_is_made_once`（設假便意）；`test_debug3d::test_the_true_urgency_stands_top_right_with_the_overlay`（多一行假便意）。
+- 測試：新增 `tests/test_felt_urgency.py`（53 個，含接到遊戲的 8 個）。修改：`test_hud3d::test_the_gut_fills_as_far_as_the_urgency_and_warns_from_80` → `test_the_gut_fills_as_far_as_the_felt_urgency_and_warns_from_80`、`test_a_whiles_urgency_looks_the_same_as_the_lasting_kind` → `test_the_true_urgency_does_not_show_on_the_gut`、`test_the_slime_goes_further_along_the_gut_as_it_gets_worse_and_the_gut_is_made_once`（設假便意；最後一格 103%）；`test_debug3d::test_the_true_urgency_stands_top_right_with_the_overlay`（多一行假便意）。
 
 ### B8.1 取消撞到倒退
 

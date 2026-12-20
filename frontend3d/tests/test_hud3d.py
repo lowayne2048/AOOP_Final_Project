@@ -59,6 +59,8 @@ def test_the_keys_are_put_into_chinese_one_by_one() -> None:
 def test_the_gut_fills_as_far_as_the_felt_urgency_and_warns_from_80() -> None:
     """G4-6 (the user): what the gut shows is the felt urgency, and the
     warning goes by it too (nothing on the screen is to be trusted)."""
+    from frontend3d.colon3d import MOST_FILL
+
     manager = replay.start_route("restroom")
     felt = manager.felt
     felt.value = 70.0
@@ -66,8 +68,10 @@ def test_the_gut_fills_as_far_as_the_felt_urgency_and_warns_from_80() -> None:
     assert (hud.fill, hud.percent, hud.alarm, hud.floor) == (0.7, 70, False, "2 樓")
     felt.value = 80.0
     assert hud_of(manager).alarm
-    felt.value = 115.0
-    assert hud_of(manager).fill == 1.0  # not past its end
+    felt.value = 103.0
+    assert hud_of(manager).fill == pytest.approx(1.03, abs=1 / 240)  # (out of the anus; in FILL_STEPS)
+    felt.value = 130.0
+    assert hud_of(manager).fill == MOST_FILL  # not past its end
     manager.change_character()
     assert hud_of(manager) is None
 
@@ -97,7 +101,7 @@ def test_the_slime_goes_further_along_the_gut_as_it_gets_worse_and_the_gut_is_ma
     gut = view.gut
     made = _nodes(gut)
     reach = []
-    for total in (5.0, 40.0, 75.0, 100.0):
+    for total in (5.0, 40.0, 75.0, 103.0):
         manager.felt.value = total  # (G4-6: the felt urgency)
         view.show(hud_of(manager), SIZE)
         view.tick(0.5, False)  # (the anus opening as the slime comes)
@@ -128,15 +132,20 @@ def test_the_slime_goes_further_along_the_gut_as_it_gets_worse_and_the_gut_is_ma
 def test_the_gut_moves_each_moment_and_shakes_as_the_player_runs() -> None:
     """G4-3 (the user): the gut squeezes the slime on; running, all of it
     shakes, the anchor staying where it is."""
-    from frontend3d.colon3d import BUZZ_PX, SETTLE_S, WAVE_EVERY_S
+    from felt_urgency import Wave
+    from frontend3d.colon3d import BUZZ_PX, SETTLE_S
     from frontend3d.hud3d import GUT_AT
 
     manager = replay.start_route("restroom")
     view = HudView(NodePath("render2d"))
     view.show(hud_of(manager), SIZE)
     made, texts = _nodes(view.root), sorted(n.node().getText() for n in view.root.findAllMatches("**/+TextNode"))
-    view.tick(WAVE_EVERY_S + 0.5, False)
+    view.tick(10.0, False)  # (G4-6: no wave of its own)
+    assert not view.colon.peristalsis.swells()
+    view.tick(0.5, False, [Wave(1, 1.0)])  # (the felt urgency's)
     assert view.colon.peristalsis.swells() and view.colon.to_screen((0, 0)) == pytest.approx(GUT_AT)
+    view.tick(0.1, False, [Wave(1, 1.0)])  # (that one started already)
+    assert len(view.colon.peristalsis.waves) == 1
     places = []
     for _ in range(30):
         view.tick(1 / 60, True)

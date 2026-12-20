@@ -7,7 +7,7 @@ from math import inf
 import pytest
 
 from frontend3d import colon3d
-from frontend3d.colon3d import OPEN_S, OVERFLOW_PX, Peristalsis, Shake, Sphincter, pose, shape, walls
+from frontend3d.colon3d import DROP_PX, MOST_FILL, OPEN_AT, OPEN_S, Peristalsis, Shake, Sphincter, pose, shape, walls
 
 
 @pytest.fixture(autouse=True)
@@ -17,31 +17,42 @@ def _fresh_gut():
     shape.cache_clear()
 
 
-def test_at_100_the_slime_bulges_out_of_the_anus_as_a_dome_and_no_further() -> None:
-    """G4-1.1 (the user): at 100% past the anus; G4-3 (the user): a round
-    dome out of the open anus, not a drip."""
+def test_by_100_the_slime_is_through_the_anal_canal_and_only_from_97_in_it() -> None:
+    """G4-1.1 (the user): at 100% to the anus; G4-6 (the user): it comes to
+    the anal canal at 97% and is through it at 100%."""
     gut = shape()
-    points = len(gut.line)
-    assert colon3d.slime_reach(1.0) == points == colon3d.slime_reach(1.4)
-    assert colon3d.slime_reach(0.9) < gut.gut  # (not out before then)
-    assert colon3d.slime_reach(0.25) < colon3d.slime_reach(0.5) < colon3d.slime_reach(0.75) < gut.gut
+    assert colon3d.slime_reach(1.0) == gut.gut == colon3d.slime_reach(1.4)
+    assert colon3d.slime_reach(OPEN_AT) == gut.canal
+    assert colon3d.slime_reach(0.9) < gut.canal  # (not in the canal before then)
+    assert gut.canal < colon3d.slime_reach(0.985) < gut.gut
+    assert colon3d.slime_reach(0.25) < colon3d.slime_reach(0.5) < colon3d.slime_reach(0.75) < gut.canal
     start = colon3d.slime_reach(0.0)
-    assert abs(colon3d.slime_reach(0.5) - (start + points) / 2) <= 1
-    out = pose(gut, 1.0, opening=1.0)
-    assert out.out_px == pytest.approx(OVERFLOW_PX) and out.head == gut.gut - 1
-    x, y, ux, uy, across, along = out.head_blob(gut)
+    assert abs(colon3d.slime_reach(OPEN_AT / 2) - (start + gut.canal) / 2) <= 1
+    at_100 = pose(gut, 1.0, opening=1.0)
+    assert at_100.out_px == 0 and at_100.head == gut.gut - 1 and at_100.ahead_px == 0
+
+
+def test_over_100_the_slime_drops_out_and_hangs_below_the_anus_on_a_thread() -> None:
+    """G4-6 (the user): over 100% it drops out of the anus and hangs in the
+    air, further the more over (DROP_PX at the most)."""
+    gut = shape()
     anus = gut.line[gut.gut - 1]
-    reach = (x - anus[0]) * ux + (y - anus[1]) * uy + along
-    assert reach == pytest.approx(OVERFLOW_PX) and uy > 0.9  # out, down
-    assert (x - anus[0]) * ux + (y - anus[1]) * uy - along <= 0  # (on from the anus)
-    assert across > along  # (wider than it is long: a dome)
-    assert across > out.slime[gut.gut - 1]  # (spreading as it comes out)
+    little, most = pose(gut, 1.01, opening=1.0), pose(gut, MOST_FILL, opening=1.0)
+    assert 0 < little.out_px < most.out_px == pytest.approx(DROP_PX)
+    assert pose(gut, 2.0, opening=1.0).out_px == pytest.approx(DROP_PX)
+    x, y, ux, uy, across, along = most.head_blob(gut)
+    assert uy > 0.9  # (down)
+    assert (x - anus[0]) * ux + (y - anus[1]) * uy == pytest.approx(DROP_PX)
+    assert across == along > 0  # (round: a drop)
+    thread = most.thread(gut)
+    assert thread[gut.gut - 1] > 0 and 0 < sum(1 for w in thread if w) <= len(gut.line) - gut.gut + 1
+    assert not any(pose(gut, 1.0, opening=1.0).thread(gut))
 
 
 def test_out_of_the_anus_it_can_go_back_in() -> None:
     """G4-3 (the user): out, the slime can go back in again."""
     gut = shape()
-    assert pose(gut, 1.0, opening=1.0).out_px > 0
+    assert pose(gut, MOST_FILL, opening=1.0).out_px > 0
     back = pose(gut, 0.92, opening=1.0)
     assert back.out_px == 0 and back.head < gut.gut - 1
     assert back.ahead_px <= (gut.gut - 1 - back.head) * colon3d.STEP_PX  # (its head not out)
@@ -141,19 +152,20 @@ def test_a_new_wave_can_start_before_the_last_is_through() -> None:
     assert not wave.active and wave.swells() == ()
 
 
-def test_the_anus_opens_as_the_slime_comes_and_shuts_as_it_goes_back() -> None:
-    """G4-3 (the user): a ring of muscle that opens for the slime."""
+def test_the_anus_opens_from_97_all_the_way_in_a_second_and_shuts_below_it() -> None:
+    """G4-3 (the user): a ring of muscle that opens for the slime; G4-6
+    (the user): from 97% on, a second to open all the way."""
     gut = shape()
     anus = Sphincter()
-    far, near = gut.canal - 20, gut.gut - 1
-    assert anus.tick(1.0, gut, far) == 0.0
-    assert 0 < anus.tick(OPEN_S / 3, gut, near) < 0.5  # (not all at once)
-    assert anus.tick(OPEN_S, gut, near) == 1.0
+    assert OPEN_S == pytest.approx(1.0) and OPEN_AT == pytest.approx(0.97)
+    assert anus.tick(1.0, 0.96) == 0.0
+    assert 0 < anus.tick(OPEN_S / 3, OPEN_AT) < 0.5  # (not all at once)
+    assert anus.tick(OPEN_S, OPEN_AT) == 1.0
     shut, open_ = walls(gut, opening=0.0), walls(gut, opening=1.0)
     assert open_[gut.gut - 1] >= 1.8 * shut[gut.gut - 1]
     assert open_[: gut.canal] == shut[: gut.canal]
-    assert anus.tick(OPEN_S / 2, gut, far) == pytest.approx(0.5)
-    assert anus.tick(OPEN_S, gut, far) == 0.0
+    assert anus.tick(OPEN_S / 2, 0.96) == pytest.approx(0.5)
+    assert anus.tick(OPEN_S, 0.96) == 0.0
 
 
 def test_inside_a_turn_the_gut_does_not_fold_over() -> None:

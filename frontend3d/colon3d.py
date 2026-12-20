@@ -11,10 +11,11 @@ G4-3 (the user): the gut moves.
 - It squeezes the slime on (``Peristalsis``): one pouch swells and
   shrinks again as the next one swells, a wave from the caecum to the
   rectum; a new one can start before the last is through (a bad cramp).
-  For now one every WAVE_EVERY_S; later the urgency shown will say when.
-- The anus is a ring of muscle (``Sphincter``): it opens as the slime
-  comes to it, the slime bulges out of it (at 100%, OVERFLOW_PX) and can
-  go back in, and it shuts again (no dripping: the user).
+  G4-6: when, the felt urgency says (``ColonView.squeeze``: its waves).
+- The anus is a ring of muscle (``Sphincter``). G4-6 (the user): from 97%
+  it opens, all the way in OPEN_S (1 s); the slime is through the anal
+  canal by 100%, and over 100% it drops out and hangs below the anus on a
+  thread (``DROP_PX`` at most), going back in as it falls again.
 - The slime is as wide as the gut round it (SLIME_FILL of it), fatter in
   the pouches, thinner between them and in the anal canal.
 - Running, the whole of it buzzes as a phone does (``Shake``), on its
@@ -67,12 +68,16 @@ TURN_SPAN, ROOM = 3, 0.7  # G4-3: (GutShape.room) points each way the turn is me
 # G4-3: the wave: each pouch swells (at most SWELL wider than it is) and
 # shrinks again in POUCH_S, the next starting LAG_S after it.
 POUCH_S, LAG_S, SWELL = 0.3, 0.15, 0.35  # (G4-3.1: twice as fast)
-WAVE_EVERY_S = 8.0  # (G4-3: for now; G4-4 is to say when)
-# The anus: open, the canal this wide (half, px); it opens or shuts in
-# OPEN_S, opening as the slime's head comes within NEAR_PX of the canal.
-OPEN_HALF, OPEN_S, NEAR_PX = 6.0, 0.3, 4.0
-OVERFLOW_PX = 6.0  # at 100% the slime bulges this far out of the anus
-DOME_MIDDLE, DOME_WIDER = 0.45, 0.3  # the dome's middle (of how far out), how much wider than in the canal
+WAVE_EVERY_S = 8.0  # (G4-3; G4-6: the game says when instead, every_s=None)
+# The anus: open, the canal this wide (half, px); G4-6 (the user): it
+# opens from OPEN_AT (the fill: 97%) on, all the way in OPEN_S, and shuts
+# again below it; the slime comes to the canal at OPEN_AT and is through
+# it at 1.
+OPEN_HALF, OPEN_S, OPEN_AT = 6.0, 1.0, 0.97
+# G4-6 (the user): over 100% the slime drops out and hangs below the anus
+# on a thread, DROP_PX out at MOST_FILL (felt_urgency's most, 105%).
+MOST_FILL = 1.05
+DROP_PX, DROP_HALF, THREAD_HALF = 14.0, 4.2, 0.9
 LIP_PX = 1.9  # the ring of muscle at the anus, each side
 SLIME_FILL = 0.7  # of the gut's half-width round it
 SLIME_EDGE_PX = 1.4
@@ -146,7 +151,7 @@ def _width(along: float) -> float:
 class GutShape:
     """The gut as it is drawn, still: worked out once (``shape``)."""
 
-    line: tuple[tuple[float, float], ...]  # the gut's middle, and on out of the anus (OVERFLOW_PX)
+    line: tuple[tuple[float, float], ...]  # the gut's middle, and on out of the anus (DROP_PX)
     normals: tuple[tuple[float, float], ...]  # (each of line's, to its left)
     gut: int  # how many of line's points are in the gut (the rest: out of the anus)
     plain: tuple[float, ...]  # the gut's half-width, no pouches (the anal canal shut)
@@ -191,7 +196,7 @@ def shape() -> GutShape:
         spans.append((points[0], points[-1] + 1))
     (ax, ay), (bx, by) = line[-2], line[-1]
     way = ((bx - ax) / STEP_PX, (by - ay) / STEP_PX)
-    out = [(bx + way[0] * STEP_PX * k, by + way[1] * STEP_PX * k) for k in range(1, round(OVERFLOW_PX / STEP_PX) + 1)]
+    out = [(bx + way[0] * STEP_PX * k, by + way[1] * STEP_PX * k) for k in range(1, round(DROP_PX / STEP_PX) + 1)]
     everywhere = line + out
     normals = _normals(everywhere)
     return GutShape(
@@ -226,10 +231,19 @@ def flexure() -> int:
 
 
 def slime_reach(fill: float) -> int:
-    """How many of shape().line's points the slime is over at ``fill``
-    (0-1): at 0 up to the flexure, at 1 out of the anus."""
-    start, last = flexure(), len(shape().line) - 1
-    return start + round(max(0.0, min(1.0, fill)) * (last - start)) + 1
+    """How many of the gut's points the slime is over at ``fill``: at 0 up
+    to the flexure, at OPEN_AT to the anal canal, at 1 through it (G4-6)."""
+    gut = shape()
+    start, canal, last = flexure(), gut.canal, gut.gut - 1
+    fill = max(0.0, min(1.0, fill))
+    if fill <= OPEN_AT:
+        return start + round(fill / OPEN_AT * (canal - 1 - start)) + 1
+    return canal + round((fill - OPEN_AT) / (1 - OPEN_AT) * (last - canal)) + 1
+
+
+def drop_out(fill: float) -> float:
+    """G4-6: how far below the anus the slime hangs (px; 0: not out)."""
+    return DROP_PX * max(0.0, min(1.0, (fill - 1) / (MOST_FILL - 1)))
 
 
 def walls(gut: GutShape, swells=(), opening: float = 0.0) -> list[float]:
@@ -254,30 +268,38 @@ class Pose:
     slime: list[float]  # the slime's (0: not as far)
     head: int  # the last gut point the slime is over
     ahead_px: float  # how far its round head goes on past that (along the gut)
-    out_px: float  # how far it is out of the anus (0: not out)
+    out_px: float  # G4-6: how far below the anus the dropped slime hangs (0: not out)
 
     def head_blob(self, gut: GutShape) -> tuple[float, float, float, float, float, float]:
         """The slime's head: (x, y, along x, along y, half across, half
-        along). Out of the anus a round dome, wider as it comes further."""
+        along). Out of the anus (G4-6) a round drop hanging there."""
         (x, y), (nx, ny) = gut.line[self.head], gut.normals[self.head]
         ux, uy = ny, -nx  # (on along the gut)
         width = self.slime[self.head]
         if not self.out_px:
             return x, y, ux, uy, width, self.ahead_px
-        middle = DOME_MIDDLE * self.out_px
-        return (x + ux * middle, y + uy * middle, ux, uy,
-                width * (1 + DOME_WIDER * self.out_px / OVERFLOW_PX), self.out_px - middle)
+        size = DROP_HALF * min(1.0, 0.5 + self.out_px / DROP_PX)
+        return x + ux * self.out_px, y + uy * self.out_px, ux, uy, size, size
+
+    def thread(self, gut: GutShape) -> list[float]:
+        """G4-6: the thread the dropped slime hangs on: its half-width at
+        each of the line's points (0: none)."""
+        out = [0.0] * len(gut.line)
+        if self.out_px:
+            for k in range(gut.gut - 1, len(gut.line)):
+                if (k - (gut.gut - 1)) * STEP_PX < self.out_px:
+                    out[k] = THREAD_HALF
+        return out
 
 
 def pose(gut: GutShape, fill: float, swells=(), opening: float = 0.0) -> Pose:
-    reach = slime_reach(fill)
+    inside = slime_reach(fill)
     wall = walls(gut, swells, opening)
-    inside = min(reach, gut.gut)
     slime = [SLIME_FILL * w for w in wall[:inside]] + [0.0] * (gut.gut - inside)
     head = inside - 1
-    out_px = max(0, reach - gut.gut) * STEP_PX
-    # (its head round, but not out of the anus before it is out)
-    ahead = out_px if out_px else min(slime[head], (gut.gut - 1 - head) * STEP_PX)
+    out_px = drop_out(fill)
+    # (its head round, but not out of the anus: what is out has dropped)
+    ahead = min(slime[head], (gut.gut - 1 - head) * STEP_PX)
     return Pose(wall, slime, head, ahead, out_px)
 
 
@@ -328,19 +350,18 @@ class Peristalsis:
 
 
 class Sphincter:
-    """G4-3: the anus, opening (0-1) as the slime's head comes to the anal
-    canal, shutting as it goes back, OPEN_S for all the way."""
+    """G4-3: the anus, opening (0-1); G4-6 (the user): from OPEN_AT on,
+    OPEN_S for all the way, shutting again below it."""
 
     def __init__(self) -> None:
         self.opening = 0.0
 
     @staticmethod
-    def wanted(gut: GutShape, head: int) -> float:
-        near = NEAR_PX / STEP_PX
-        return max(0.0, min(1.0, (head - (gut.canal - near)) / near))
+    def wanted(fill: float) -> float:
+        return 1.0 if fill >= OPEN_AT else 0.0
 
-    def tick(self, dt: float, gut: GutShape, head: int) -> float:
-        wanted, most = self.wanted(gut, head), max(0.0, dt) / OPEN_S
+    def tick(self, dt: float, fill: float) -> float:
+        wanted, most = self.wanted(fill), max(0.0, dt) / OPEN_S
         self.opening += max(-most, min(most, wanted - self.opening))
         return self.opening
 
@@ -466,13 +487,14 @@ class ColonView:
     ``box`` is laid at ``at`` (screen px, its top left) ``scale`` times as
     large, shaking about it."""
 
-    def __init__(self, layer, at: tuple[float, float], scale: float, every_s: float | None = WAVE_EVERY_S) -> None:
+    def __init__(self, layer, at: tuple[float, float], scale: float, every_s: float | None = None) -> None:
         self.at, self.scale = at, scale
         self.gut = shape()
         self.peristalsis = Peristalsis(len(self.gut.spans), every_s)
         self.sphincter = Sphincter()
         self.shake = Shake()
         self.fill = 0.0
+        self.waved = 0  # G4-6: the last of the game's waves started (squeeze)
         self.offset = (0.0, 0.0, 0.0)  # (Shake's)
         self.box = layer.root.attachNewNode("gut")
         self.box.setScale(scale)
@@ -501,6 +523,9 @@ class ColonView:
         parts = [(start, start + each // 2 + 1) for start in range(each // 4, last - each // 2, each)]
         self.gleam = _Band(inner, gut, parts, SHINE, scale=0.11, side=4.6)
         # (SLIME_FILL of the gut to its edge's outside)
+        out = [(gut.gut - 1, len(gut.line))]  # (G4-6: the thread out of the anus)
+        self.thread_edge = _Band(inner, gut, out, SLIME_EDGE, grow=0.7)
+        self.thread = _Band(inner, gut, out, SLIME_BLUE)
         self.slime_edge = _Band(inner, gut, whole, SLIME_EDGE)
         self.slime_edge_ends = _Blobs(inner, 2, SLIME_EDGE)
         self.slime = _Band(inner, gut, whole, SLIME_BLUE, grow=-SLIME_EDGE_PX)
@@ -521,6 +546,13 @@ class ColonView:
             self.fill = fill
             self.draw()
 
+    def squeeze(self, waves) -> None:
+        """G4-6: start each of ``waves`` (felt_urgency.Wave) not started yet."""
+        for wave in waves:
+            if wave.number > self.waved:
+                self.waved = wave.number
+                self.peristalsis.wave(wave.strength)
+
     def tick(self, dt: float, running: bool) -> None:
         self.peristalsis.tick(dt)
         self.offset = self.shake.tick(dt, running)
@@ -536,8 +568,7 @@ class ColonView:
 
     def draw(self, dt: float = 0.0) -> None:
         gut = self.gut
-        head = min(slime_reach(self.fill), gut.gut) - 1
-        opening = self.sphincter.tick(dt, gut, head)
+        opening = self.sphincter.tick(dt, self.fill)
         now = self.now = pose(gut, self.fill, self.peristalsis.swells(), opening)
         line, normals, wall, slime = gut.line, gut.normals, now.walls, now.slime
         for band in (*self.walls, self.gleam):
@@ -547,6 +578,9 @@ class ColonView:
             blobs.set([(x, y, 1.0, 0.0, wall[0] + grow, wall[0] + grow)])
         for band in (self.slime_edge, self.slime, self.slime_shine):
             band.set(slime)
+        thread = now.thread(gut)
+        self.thread_edge.set(thread)
+        self.thread.set(thread)
         # its two ends: round at the caecum, its head round (out of the
         # anus: as far out as it is)
         hx, hy, ux, uy, across, along = now.head_blob(gut)
