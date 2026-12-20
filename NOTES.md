@@ -8,7 +8,7 @@
 
 ## 目前進度
 
-主線是完整遊戲流程（`main.py --map`，Panda3D 第一人稱）。**G 系列（大地圖）到 G3.1 ，G4是便意重構**（G4-1 便意的大腸、G4-2 大腸是假的進度條、G4-3 大腸蠕動／括約肌／跑步震動、G4-4 真便意（從 0、上課 +10、獎勵、取消倒數）完成）。規則全在 `docs/DESIGN_DECISIONS.md`「真便意與假便意」。接下來依序：**G4-5 拉肚子**（細節待定：每 1% 真便意按 1 下、每秒最多計 10 下；異性廁所沒拉完就上課的懲罰（提案永久 +15%、下一節開頭假便意暴衝）；是否必須鎖門（提案不必）；鐘響前 20 秒異性廁所的 NPC 離開）、**G4-6 假便意核心**（`FeltUrgency`、絞痛、撞到暴衝、上課變化、80% 後下限、超過 100 三秒失敗；`Peristalsis.wave()`、`ColonView.show(fill)` 是接口，`Peristalsis` 的每 8 秒自動一波要關掉）、**G4-7 假便意細節**（預兆、空檔、假警報、獎勵的假便意部分）、**G4-8 成就**、**B9 下課 4 分鐘**（使用者傾向；`urgency_settings` 會依下課長度自動調；排在哪裡由使用者決定），內容見 `docs/CHANGELOG.md`。原本 M3 的黑暈歸到完整流程系列G4。
+主線是完整遊戲流程（`main.py --map`，Panda3D 第一人稱）。**G 系列（大地圖）到 G3.1 ，G4是便意重構**（G4-1 便意的大腸、G4-2 大腸是假的進度條、G4-3 大腸蠕動／括約肌／跑步震動、G4-4 真便意（從 0、上課 +10、獎勵、取消倒數）完成）。規則全在 `docs/DESIGN_DECISIONS.md`「真便意與假便意」。G4-5a 拉肚子完成。接下來依序：**G4-5b 異性廁所的收尾**（拉完要在上課前走出那間廁所且沒被看到才過關，鐘響時還在裡面失敗（新失敗原因 `LATE`「上課鐘響時還在異性廁所」）；沒拉完就上課永久 +15%（G4-6 後再加假便意暴衝）；玩家在異性廁所隔間裡時，鐘響前 20 秒除了在隔間裡的 NPC（`ENTERING`、`USING`、`OPENING_TO_LEAVE`、`STEPPING_OUT`），其他人離開、這節不再有人進來（`RestroomTraffic.clear_out()`，改 `TRANSITIONS` 時同步 `_steps` 與狀態圖）；數據只跑新版：種子 1～8 清場人數、清空時間、重疊與穿過）、**G4-6 假便意核心**（`FeltUrgency`、絞痛、撞到暴衝、上課變化、80% 後下限、超過 100 三秒失敗；`Peristalsis.wave()`、`ColonView.show(fill)` 是接口，`Peristalsis` 的每 8 秒自動一波要關掉）、**G4-7 假便意細節**（預兆、空檔、假警報、獎勵的假便意部分）、**G4-8 成就**、**G4-9 測試情境**（使用者 2026-12-21：機制太複雜，已經無法靠人力手測；G4 系列結束後在 `--debug` 加字母鍵，一鍵切換到能測某個機制的情境，例如坐在某間隔間、在異性廁所、絞痛中、真便意 80% 等，清單到時再定）、**B9 下課 4 分鐘**（使用者傾向；`urgency_settings` 會依下課長度自動調；排在哪裡由使用者決定），內容見 `docs/CHANGELOG.md`。原本 M3 的黑暈歸到完整流程系列G4。
 
 ## G 系列：完整流程與介面（2026-12-19 使用者定案，進行中）
 
@@ -25,6 +25,7 @@
 - 已知（B3 完整 pytest 時發現，未修）：
   - 測試沒跟上程式：`test_main_3d` 9 個（G5-1 起 `main.py` 傳 `sound=`，假 `Game3D` 不收）；`test_retry_starts_fresh_traffic`、`test_retry_starts_back_on_the_home_floor`（G1 移除 `retry_current_character`）。
   - B3-3 改了長時間占用的時間（60～150 秒、1F 也會），NPC 時序變了，固定種子的情境測試超過門檻：`test_restroom_lane::test_busy_restrooms_keep_moving_and_nobody_overlaps[2-where3]`（重疊 36 幀，門檻 30）、`test_hallway_jams::test_two_each_in_the_others_way_do_not_wait...`（穿過 5 次，門檻 2）、`test_debug3d::test_who_found_a_restroom_full...`（那個人剛好被擋，標籤結尾多了「被…擋住」，測試寫得太死）。改回舊時間就通過（B8 後：`test_restroom_lane[2-where3]` 改成穿過 7 次（門檻 2）失敗、重疊已在門檻內；`test_hallway_jams` 穿過 3 次）。另兩個（樓梯口並排、`test_desks3d` 座位人形）B4 已修。
+- 已知（G4-5a 時發現，未修）：`test_floor_plan::test_walking_from_the_desk_into_a_stall_and_using_it_wins` 從 B8（fb16319）起卡在走廊（2173, 489），06949ac 通過；推測是 B8 的撞到倒退。
 - 已知（B7 時發現，未修；修改前的 HEAD 8cfc77f 同樣失敗，與 B7 無關）：`test_game3d` 的 `test_on_the_big_map_the_camera_climbs_the_stairs_through_the_floors`、`test_the_hud_tells_the_floor`、`test_the_stairs_replay_is_the_same_in_the_game_loop_and_in_3d`（單獨跑也失敗，不是逾時）：stairs 路線只到過 2F、3F（測試要 1F、2F、3F），`stairs` replay 的 `floors` 也是 [2, 3]，路線腳本可能沒跟上 B3/B4 的時序。`test_the_hud_says_what_the_game_says` 停在「成績單」對「成功！」。
 
 ## 大地圖的已知問題（未修）

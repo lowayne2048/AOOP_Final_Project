@@ -424,7 +424,8 @@ class Stall:
         """Whether a player standing at ``position`` may use this toilet.
 
         All of these must hold: inside this stall, stall available, no one
-        else inside, next to the toilet, door fully closed, door locked.
+        else inside, next to the toilet, door fully closed (G4-5a: locked
+        or not).
         The first unmet condition is reported. Nothing is changed.
         """
         if not self.is_inside(position):
@@ -463,12 +464,8 @@ class Stall:
                 "必須先關門。",
                 success=False,
             )
-        if self._lock_state is not LockState.LOCKED:
-            return self._result(
-                ResultCode.DOOR_MUST_BE_LOCKED,
-                "必須先鎖門。",
-                success=False,
-            )
+        # G4-5a (the user): shut is enough, locked or not (quicker, but
+        # someone may push it open)
         return self._result(ResultCode.PLAYER_CAN_USE, "可以使用。")
 
     def is_near_interaction_point(self, position: Point) -> bool:

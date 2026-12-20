@@ -29,7 +29,7 @@ from map_data import (
 from render_geometry import cast_ray
 from floor_scene import PlayScene
 from scenes import GameState, SceneManager
-from tests.big_map import ROOMS, stalls_of, start_in_restroom
+from tests.big_map import ROOMS, get_it_out, stalls_of, start_in_restroom
 from stall_manager import StallManager
 
 LAYOUT_IDS = [layout.name for layout in LAYOUTS]
@@ -290,7 +290,7 @@ def test_the_player_can_push_in_shut_lock_and_use_every_stall(layout, index) -> 
     assert scene.current_stall() is stall
     assert stall.door.is_fully_closed
     manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_l}))
-    manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_e}))
+    get_it_out(manager)  # (G4-5a)
     assert manager.state is GameState.SUCCESS
 
 

@@ -11,7 +11,7 @@ from caught import CAUGHT_AFTER_S, CAUGHT_LINE, Watch, other_kind
 from game_session import FailureReason
 from npc_trip import TripPhase
 from scenes import CAUGHT_S, GameState, SceneManager
-from tests.big_map import keys, stand_at
+from tests.big_map import get_it_out, keys, stand_at
 
 FRAME = 1 / 60
 # The 2F women's restroom, just in from its doorway (its aisle).
@@ -173,5 +173,5 @@ def test_unseen_in_a_shut_stall_of_the_womens_a_boy_may_use_the_toilet() -> None
     _watcher(manager, "womens", IN_THE_WOMENS)
     _run(manager, 2.0)
     assert manager.state is GameState.PLAYING
-    scene._try_use_toilet(stall)
+    get_it_out(manager)  # (G4-5a: sitting, then pushing it all out)
     assert manager.state is GameState.SUCCESS

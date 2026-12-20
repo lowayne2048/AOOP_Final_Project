@@ -33,6 +33,7 @@ from stall_events import StallEvents
 from player import Player, held
 from player_sight import sees
 from traffic_settings import BREAK_LENGTH_S
+from defecation import Defecation
 from rewards import Moment, Rewards
 from urgency import Activity, UrgencySettings, UrgencySystem
 
@@ -166,6 +167,8 @@ class SceneManager:
         # seen by nobody (from _caught, each frame)
         self.rewards = Rewards()
         self.sneaking = False
+        # G4-5a: sitting on a toilet, getting it out (None: not)
+        self.defecation: Defecation | None = None
         # 07T-2a, debug only: the player's urgency stands still.
         self.urgency_frozen = False
         # 07B-3a.2: how long the player has stood where they are (NPCs wait
@@ -318,12 +321,33 @@ class SceneManager:
         if self._caught(dt):
             return
         self._end_of_break()
-        if self.urgency_frozen:
+        if self.urgency_frozen or self.defecation is not None:  # (G4-5a: sitting, it grows no more)
             return
         self.urgency.update_values(dt, activity, actual_speed)
         self.rewards.tick(dt, Moment(self.sneaking, self._line_stall()), self.urgency)
         if self.urgency.check_failure():
             self.finish_attempt(FailureReason.URGENCY)
+
+    def sit_down(self, stall) -> None:
+        """G4-5a: on the toilet of ``stall``, to get it out."""
+        if self.urgency is not None:
+            self.defecation = Defecation(stall, self.urgency)
+
+    def push(self) -> bool:
+        """G4-5a: a push (E, the left button): whether it counted; all
+        out, it is a success."""
+        sitting = self.defecation
+        if sitting is None or self.urgency is None or self.state is not GameState.PLAYING:
+            return False
+        counted = sitting.push(self.break_s, self.urgency)
+        if sitting.done:
+            self.defecation = None
+            self.complete_attempt()
+        return counted
+
+    def stand_up(self) -> None:
+        """G4-5a: off the toilet; what is out stays out."""
+        self.defecation = None
 
     def _line_stall(self):
         """G4-4: the stall whose line the player is in (None: none)."""
@@ -423,6 +447,7 @@ class SceneManager:
         self.bumps.clear()
         self.watch.clear()
         self.player_still_s = 0.0
+        self.defecation = None  # G4-5a: not out by the bell: back at the desk as it is
         self.state = GameState.PLAYING
         self._start_at_desk(self.floor_plan)
         if self.school.stall_events is not None:
@@ -505,6 +530,7 @@ class SceneManager:
         self.urgency = UrgencySystem(urgency_settings(self.break_length_s))
         self.rewards = Rewards()
         self.sneaking = False
+        self.defecation = None
         gender = self.character_session.gender
         class_number = self.character_session.class_number
         player = Player(*classroom_spawn(class_number))
@@ -619,6 +645,7 @@ class SceneManager:
         self.player = None
         self.floor = HOME_FLOOR
         self.urgency = None
+        self.defecation = None
         self.mouse_position = (-1, -1)
         self.current_scene = StartScene(self)
         self.state = GameState.START

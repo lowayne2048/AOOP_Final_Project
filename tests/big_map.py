@@ -96,3 +96,19 @@ def press(manager: SceneManager, key: int) -> None:
 def stalls_of(scene: FloorScene, restroom: str) -> list:
     """The StallConfigs of ``restroom`` on the scene's floor."""
     return [config for config in scene.game_map.data.stalls if config.stall_id.startswith(f"{restroom}-")]
+
+
+def get_it_out(manager: SceneManager) -> int:
+    """G4-5a: E by the toilet sits down, then a push (E) each PUSH_GAP_S
+    until it is all out (or the game is no longer on); how many pushes."""
+    from defecation import PUSH_GAP_S
+    from scenes import GameState
+
+    manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_e}))
+    assert manager.defecation is not None
+    pushes = 0
+    while manager.defecation is not None and manager.state is GameState.PLAYING:
+        manager.update(PUSH_GAP_S, keys())
+        manager.handle_event(pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_e}))
+        pushes += 1
+    return pushes

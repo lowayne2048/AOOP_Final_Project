@@ -752,8 +752,10 @@ def test_walking_from_the_desk_into_a_stall_and_using_it_wins(plan, monkeypatch)
     assert scene.current_stall() is scene.stall_manager.stalls["mens-2"]
     for _ in range(3 * 60):  # the door swings shut behind
         manager.update(FRAME_S, keys)
-    for key in (pygame.K_l, pygame.K_e):
-        manager.handle_event(pygame.event.Event(pygame.KEYDOWN, key=key))
+    manager.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_l))
+    from tests.big_map import get_it_out
+
+    get_it_out(manager)  # (G4-5a: sit down, push it all out)
 
     assert manager.state is GameState.SUCCESS
 

@@ -1640,6 +1640,15 @@ Commit：419657f
 - 測試：新增 `tests/test_rewards.py`（7 個）。修改 `test_urgency` 5 個（開局 30→0）、`test_scenes` 3 個（`test_blocked_running_does_not_apply_running_urgency_rates` 改用遊戲的 `base_rate`、`test_actual_hallway_walking_and_running_set_matching_rates` 與 `test_pause_freezes_player_and_urgency_and_blocks_interaction` 開局 0）、`test_breaks::test_the_clock_and_the_dark_screen`（畫面只有「第 1 節下課」）、`test_hud3d::test_what_is_said_stands_in_the_font_and_goes_away`（同）、`test_debug3d::test_the_true_urgency_stands_top_right_with_the_overlay`（多了下課時鐘）。
 - 規則（使用者）：舊版的對照數據一律從記錄中拿，只有使用者說「跑新舊對照」才重跑舊版（CLAUDE.md、`docs/AI_PROJECT_RULES.md`）。
 
+### G4-5a 拉肚子
+
+- 使用者：按 E 不再直接過關，要真正拉肚子；拉的速率與點擊滑鼠（或按 E）的速率成正比，所需時長與真便意成正比；真假便意按比例減少；沒拉完就上課直接傳送回教室。決定：每 1% 真便意按 1 下、每秒最多算 10 下；拉到一半按 WASD 站起來，減掉的不還；開始拉只要關門、不必鎖（較快，但可能被推開）；坐下時鏡頭降低。
+- `defecation.py`（新）：`Defecation`（`needed`、`push`、`left`、`done`），`PUSHES_PER_PERCENT` 1、`PUSH_GAP_S` 0.1、`SIT_DROP_PX` 22.5。
+- `scenes.py`：`defecation`、`sit_down`、`push`、`stand_up`；坐著時不更新便意；`_next_break` 清掉。`floor_scene.py`：E 坐下／用力，滑鼠左鍵用力，WASD 站起來，坐著不能移動，鏡頭降低，按鍵提示。`stall.py`：`check_player_use` 不再要求鎖門。`hud3d`：「E：坐上馬桶」「連按 E 或滑鼠左鍵：用力」「WASD：站起來」。
+- `replay` 的 `restroom` 路線：坐下後再按一次 E（`replay` 凍結便意，開局 0：一下就拉完）。digest `3fdc42ff` → `6115777d`（遊戲迴圈與 `--panda --offscreen` 相同）；`stairs` 不變 `53fb4196`。
+- 測試：新增 `tests/test_defecation.py`（6 個），`tests/big_map.get_it_out`（坐下後每 0.1 秒按一次 E 到拉完）。修改：`test_toilet_use` 的 `test_every_stall_can_be_used_to_win`、`test_using_the_other_restroom_still_counts`、`_win`（用 `get_it_out`），`test_success_freezes_the_game_and_records_the_attempt`（多一下，6.0→6.1 秒；最後便意 0），`test_use_requires_the_door_locked` → `test_use_needs_the_door_shut_not_locked`，`test_e_with_door_closed_but_unlocked_asks_to_lock_it` → `test_e_with_the_door_shut_but_unlocked_sits_down`；`test_caught::test_unseen_in_a_shut_stall_of_the_womens_a_boy_may_use_the_toilet`、`test_layout_prototypes::test_the_player_can_push_in_shut_lock_and_use_every_stall`、`test_floor_plan::test_walking_from_the_desk_into_a_stall_and_using_it_wins`、`test_stairs::test_going_up_a_floor_to_a_restroom_there_and_using_it_wins`（用 `get_it_out`）；`test_hud3d::test_the_keys_are_put_into_chinese_one_by_one`（「E：坐上馬桶」）。
+- 已知（未修）：`test_floor_plan::test_walking_from_the_desk_into_a_stall_and_using_it_wins` 從 B8（fb16319）起卡在走廊（2173, 489），前一個 commit 06949ac 通過；推測是 B8 的撞到倒退，與 G4-5a 無關。
+
 ### G5-1 基礎音效
 
 - `frontend3d/sound3d.py`：每幀比較前後兩個 `Snapshot`，得到要播的 `cues`。進上課、回到下課響鐘（合成的西敏寺鐘聲前兩句）；失敗那 2.5 秒的雞叫；成功時沖水加 approved；結算的不及格男女各一；隔間門開關的吱聲（三種隨機、音高略變）；門栓；NPC 用完隔間沖水（三段隨機）；選單換選項的輕點聲；確定與敲門由 `Game3D` 的按鍵、點擊直接播。

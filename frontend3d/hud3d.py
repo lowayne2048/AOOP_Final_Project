@@ -32,7 +32,9 @@ MESSAGES = {
     "The toilet is clogged.": "馬桶塞住了。",
 }
 KEYS = {
-    "E: Use Toilet": "E：使用馬桶",
+    "E: Sit Down": "E：坐上馬桶",  # G4-5a
+    "E / Click: Push": "連按 E 或滑鼠左鍵：用力",
+    "WASD: Stand Up": "WASD：站起來",
     "K: Knock": "K：敲門",
     "L: Lock": "L：上鎖",
     "L: Unlock": "L：解鎖",

@@ -12,7 +12,7 @@ from scenes import RESULTS_S, GameState, SceneManager
 from stall import Availability, LockState, ResultCode
 from stall_manager import StallManager
 from behavior import LongUseBehavior
-from tests.big_map import go_into, start_in_restroom
+from tests.big_map import get_it_out, go_into, start_in_restroom
 
 
 @pytest.fixture(autouse=True)
@@ -168,13 +168,14 @@ def test_use_requires_the_door_fully_closed() -> None:
     assert result.result_code is ResultCode.DOOR_MUST_BE_CLOSED
 
 
-def test_use_requires_the_door_locked() -> None:
+def test_use_needs_the_door_shut_not_locked() -> None:
+    """G4-5a (the user): shut is enough (it was: locked too)."""
     stall, by_toilet = _ready_stall()
+    assert stall.lock_state is not LockState.LOCKED
 
     result = stall.check_player_use(by_toilet)
 
-    assert not result.success
-    assert result.result_code is ResultCode.DOOR_MUST_BE_LOCKED
+    assert result.success
 
 
 @pytest.mark.parametrize("map_data", [MENS_RESTROOM_MAP, WOMENS_RESTROOM_MAP])
@@ -197,7 +198,7 @@ def test_every_stall_can_be_used_to_win(restroom_id: str, gender: str, stall_id:
 
     _press(manager, pygame.K_l)
     assert stall.lock_state is LockState.LOCKED
-    _press(manager, pygame.K_e)
+    get_it_out(manager)  # (G4-5a: sit down, push it all out)
 
     assert manager.state is GameState.SUCCESS
     assert manager.attempt.succeeded
@@ -245,14 +246,15 @@ def test_e_inside_with_door_still_open_asks_to_close_it() -> None:
     assert scene.interaction_message == "Close the door first."
 
 
-def test_e_with_door_closed_but_unlocked_asks_to_lock_it() -> None:
+def test_e_with_the_door_shut_but_unlocked_sits_down() -> None:
+    """G4-5a (the user): shut is enough (it was: lock it first)."""
     manager, scene = _start_in_restroom("mens", "male")
-    _walk_to_toilet(manager, scene, "mens-1")
+    stall = _walk_to_toilet(manager, scene, "mens-1")
 
     _press(manager, pygame.K_e)
 
-    assert manager.state is GameState.PLAYING
-    assert scene.interaction_message == "Lock the door first (L)."
+    assert manager.state is GameState.PLAYING and stall.lock_state is not LockState.LOCKED
+    assert manager.defecation is not None and manager.defecation.stall is stall
 
 
 def test_e_inside_but_away_from_the_toilet_does_nothing() -> None:
@@ -329,7 +331,7 @@ def test_using_the_other_restroom_still_counts() -> None:
     _walk_to_toilet(manager, scene, "womens-1")
     _press(manager, pygame.K_l)
 
-    _press(manager, pygame.K_e)
+    get_it_out(manager)
 
     assert manager.state is GameState.SUCCESS
 
@@ -387,7 +389,7 @@ def test_locked_door_cannot_be_opened_from_inside_until_unlocked() -> None:
 def _win(manager: SceneManager, scene: PlayScene) -> None:
     _walk_to_toilet(manager, scene, "mens-1")
     _press(manager, pygame.K_l)
-    _press(manager, pygame.K_e)
+    get_it_out(manager)
     assert manager.state is GameState.SUCCESS
 
 
@@ -398,8 +400,8 @@ def test_success_freezes_the_game_and_records_the_attempt() -> None:
     urgency = manager.urgency.total_urgency
     position = manager.player.position.copy()
 
-    assert attempt.elapsed_s == pytest.approx(6.0, abs=0.05)
-    assert attempt.final_urgency == pytest.approx(urgency)
+    assert attempt.elapsed_s == pytest.approx(6.1, abs=0.05)  # (G4-5a: and a push)
+    assert attempt.final_urgency == pytest.approx(urgency) == 0  # (all out)
 
     _walk(manager, pygame.K_a, RESULTS_S - 0.5)  # (G1: then choosing again)
 
@@ -407,7 +409,7 @@ def test_success_freezes_the_game_and_records_the_attempt() -> None:
     assert manager.attempt is attempt
     assert manager.urgency.total_urgency == urgency
     assert manager.player.position == position
-    assert attempt.elapsed_s == pytest.approx(6.0, abs=0.05)
+    assert attempt.elapsed_s == pytest.approx(6.1, abs=0.05)
 
 
 def test_success_cannot_be_counted_twice_or_after_game_over() -> None:

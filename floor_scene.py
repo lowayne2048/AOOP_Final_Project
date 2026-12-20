@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 
 import pygame
 
+from defecation import SIT_DROP_PX
 from floor_plan import FLIGHT, MAP_FLOORS, STAIR_WALL, TREAD, FloorPlan, floor_plan
 from fp_camera import FirstPersonCamera
 from campus_ground import campus_ground
@@ -71,11 +72,20 @@ class PlayScene:
         event: pygame.event.Event,
         logical_mouse_position: tuple[int, int] | None = None,
     ) -> None:
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            # G4-5a: sitting, the left button pushes as E does
+            if self.manager.defecation is not None:
+                self.manager.push()
+            return
         if event.type != pygame.KEYDOWN:
             return
 
         if event.key == pygame.K_e:
-            # B6: E is the toilet only (inside a stall).
+            # B6: E is the toilet only (inside a stall); G4-5a: it sits
+            # down, then each one pushes.
+            if self.manager.defecation is not None:
+                self.manager.push()
+                return
             own_stall = self.current_stall()
             if own_stall is not None:
                 self._try_use_toilet(own_stall)
@@ -124,6 +134,11 @@ class PlayScene:
         npcs = self.manager.school.npcs_at(self.stall_manager.restroom_id)
         # R1c: the player can run in a restroom too.
         running = held(pressed_keys, pygame.K_LSHIFT) or held(pressed_keys, pygame.K_RSHIFT)
+        if self.manager.defecation is not None:  # G4-5a: sitting, the way keys stand up
+            if any(held(pressed_keys, key) for key in (pygame.K_w, pygame.K_a, pygame.K_s, pygame.K_d)):
+                self.manager.stand_up()
+            else:
+                pressed_keys = dict.fromkeys((pygame.K_w, pygame.K_a, pygame.K_s, pygame.K_d), False)
         self.player.update(
             dt,
             pressed_keys,
@@ -156,10 +171,12 @@ class PlayScene:
         the screen (T1-2a: read by the 3D view too)."""
         stall = self.nearby_stall()
         own_stall = self.current_stall()
+        if self.manager.defecation is not None:  # G4-5a
+            return "  |  ".join(("E / Click: Push", "WASD: Stand Up"))
         if own_stall is not None:
             parts = []
             if own_stall.is_near_toilet(self.player.rect.center):
-                parts.append("E: Use Toilet")
+                parts.append("E: Sit Down")
             parts.append(
                 "L: Unlock" if own_stall.lock_state is LockState.LOCKED else "L: Lock"
             )
@@ -238,7 +255,7 @@ class PlayScene:
     def _try_use_toilet(self, stall: Stall) -> None:
         result = stall.check_player_use(self.player.rect.center)
         if result.success:
-            self.manager.complete_attempt()
+            self.manager.sit_down(stall)  # G4-5a: out only once it is all out
             return
         message = self.USE_FAILURE_MESSAGES.get(result.result_code)
         if message is not None:
@@ -302,6 +319,8 @@ class FloorScene(PlayScene):
     def fp_camera(self) -> FirstPersonCamera:
         camera = super().fp_camera()
         camera.eye_height = FP_EYE_HEIGHT + self.eye_elevation
+        if self.manager.defecation is not None:  # G4-5a: sitting on the toilet
+            camera.eye_height -= SIT_DROP_PX
         return camera
 
     # --- M2a: the stairs ------------------------------------------------------

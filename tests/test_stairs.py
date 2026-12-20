@@ -268,8 +268,10 @@ def test_going_up_a_floor_to_a_restroom_there_and_using_it_wins(monkeypatch) -> 
     assert scene.current_stall() is scene.stall_manager.stalls[stall_id]
     for _ in range(3 * 60):
         manager.update(FRAME_S, KEYS)
-    for key in (pygame.K_l, pygame.K_e):
-        manager.handle_event(pygame.event.Event(pygame.KEYDOWN, key=key))
+    manager.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_l))
+    from tests.big_map import get_it_out
+
+    get_it_out(manager)  # (G4-5a: sit down, push it all out)
     assert manager.state is GameState.SUCCESS
 
 

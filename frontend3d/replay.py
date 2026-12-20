@@ -57,7 +57,9 @@ SCRIPT: list[tuple[int, tuple[str, ...], tuple[int, int]]] = [
     (10, (), (0, 0)),
     (2, ("p",), (0, 0)),  # locked: "Unlock the door first"
     (10, (), (0, 0)),
-    (2, ("e",), (0, 0)),  # use the toilet
+    (2, ("e",), (0, 0)),  # sit down on the toilet (G4-5a)
+    (10, (), (0, 0)),
+    (2, ("e",), (0, 0)),  # push: all out (the urgency, frozen, is none: one push)
     (60, (), (0, 0)),
 ]
 POINTER_START = (640, 360)
