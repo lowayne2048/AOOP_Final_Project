@@ -1649,6 +1649,30 @@ Commit：419657f
 - 測試：新增 `tests/test_defecation.py`（6 個），`tests/big_map.get_it_out`（坐下後每 0.1 秒按一次 E 到拉完）。修改：`test_toilet_use` 的 `test_every_stall_can_be_used_to_win`、`test_using_the_other_restroom_still_counts`、`_win`（用 `get_it_out`），`test_success_freezes_the_game_and_records_the_attempt`（多一下，6.0→6.1 秒；最後便意 0），`test_use_requires_the_door_locked` → `test_use_needs_the_door_shut_not_locked`，`test_e_with_door_closed_but_unlocked_asks_to_lock_it` → `test_e_with_the_door_shut_but_unlocked_sits_down`；`test_caught::test_unseen_in_a_shut_stall_of_the_womens_a_boy_may_use_the_toilet`、`test_layout_prototypes::test_the_player_can_push_in_shut_lock_and_use_every_stall`、`test_floor_plan::test_walking_from_the_desk_into_a_stall_and_using_it_wins`、`test_stairs::test_going_up_a_floor_to_a_restroom_there_and_using_it_wins`（用 `get_it_out`）；`test_hud3d::test_the_keys_are_put_into_chinese_one_by_one`（「E：坐上馬桶」）。
 - 已知（未修）：`test_floor_plan::test_walking_from_the_desk_into_a_stall_and_using_it_wins` 從 B8（fb16319）起卡在走廊（2173, 489），前一個 commit 06949ac 通過；推測是 B8 的撞到倒退，與 G4-5a 無關。
 
+### G4-7a 預兆、假警報、獎勵也減假便意
+
+- 使用者同意計畫（2026-12-21）：每次絞痛前都有預兆；假警報平均 90 秒一次、一半有預兆；獎勵的假便意立刻多減同樣的量、20 秒淡掉。
+- `felt_urgency`：
+  - `Cramps.omen`：絞痛前 2～4 秒（`omen_s`），預兆沒滿那麼久絞痛不開始（`soon()` 也一樣）；`until_s`。
+  - `FalseAlarm`：到期時絞痛、冷卻、預兆、撞到暴衝中就跳過；一半先有預兆（絞痛要來了就取消，由絞痛的預兆接手）；衝到 97 停 0.5～1.5 秒，以每秒 20% 縮回；衝上去時蠕動一波接一波；不會超過 97。
+  - `Relief`、`relieve(amount)`：假便意在所有效果之後再減這麼多，每秒最多降 15%，20 秒淡掉。
+  - `omen`、`doing()` 多「預兆」「假警報」「獎勵 -x」。新的亂數在原本的抽取之後另取（G4-6 的絞痛順序不變）。
+- `scenes.py`：`Rewards.tick` 的減量交給 `felt.relieve`。`debug3d.felt_line`：「下次絞痛」改用 `until_s`（含冷卻）。
+- `replay` digest 不變（`6115777d`、`6b9fb93d`）。
+- 數據（只跑新版，腳本同 G4-6a 加計假警報：scratchpad `g47/felt_probe.py`，約 5 秒；舊版見 G4-6a）：
+
+  | 玩家 | 假便意超過 100 | 結果 |
+  |---|---|---|
+  | 站著不動 | 0 秒（最高 97） | 8/8 第 6 節下課結束時真便意滿（同 G4-6a） |
+  | 絞痛時停下的走路玩家 | 0～0.1 秒 | 7/8 第 6 節下課真便意滿，1 個在第 6 節前的上課（同 G4-6a） |
+  | 絞痛時停下的跑步玩家 | 0～0.2 秒 | 8/8 第 3～4 節真便意滿（同 G4-6a） |
+  | 一直走、絞痛也不停 | 15～50 秒 | 3/8 第 1～3 節假便意失敗，5/8 第 3 節真便意滿（G4-6a：6/8 假便意失敗） |
+  | 一直跑、絞痛也不停 | 7～38 秒 | 8/8 第 1～2 節假便意失敗（同 G4-6a） |
+  | 一直走、約 20 秒撞一次 | 3～25 秒 | 8/8 第 1～2 節假便意失敗（同 G4-6a） |
+
+  假警報每節 0～3 次（多半 0～2）：90 秒的平均間隔裡，絞痛（每節 2～6 次，每次 8～25 秒）、冷卻、預兆占掉大半時間，期間到期就跳過。站著不動與絞痛時停下的玩家不因假警報失敗。
+- 測試：`tests/test_felt_urgency.py` 新增 24 個（共 77 個）：每次絞痛前 2～4 秒有預兆（8 個種子）、補差距的絞痛也有、要絞痛立刻來也等預兆滿、假警報到 97 又較快縮回不超過 100（8 個種子）、絞痛／冷卻／預兆／撞到暴衝中沒有假警報、約 90 秒一次一半有預兆、有預兆的假警報像絞痛一樣蠕動、假警報預兆中絞痛來了就取消、獎勵立刻減（絞痛中也減）20 秒淡掉、在遊戲裡偷溜獎勵也減假便意。既有測試沒有修改。
+
 ### G4-6b 大腸跟著假便意蠕動，超過 100 掉出來
 
 - 使用者：括約肌在 97% 開始打開，1 秒開到最大；100% 時史萊姆掉出來懸在空中，只要不動就自己退回去。

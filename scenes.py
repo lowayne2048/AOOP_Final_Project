@@ -332,7 +332,9 @@ class SceneManager:
         if self.urgency_frozen or self.defecation is not None:  # (G4-5a: sitting, it grows no more)
             return
         self.urgency.update_values(dt, activity, actual_speed)
-        self.rewards.tick(dt, Moment(self.sneaking, self._line_stall()), self.urgency)
+        eased = self.rewards.tick(dt, Moment(self.sneaking, self._line_stall()), self.urgency)
+        if eased > 0 and self.felt is not None:  # G4-7: the felt one too, at once
+            self.felt.relieve(eased)
         if self.felt is not None:  # G4-6: felt, from the true one and what the player does
             self.felt.tick(dt, Reading(self.urgency.total_urgency, activity))
         if self.urgency.check_failure() or (self.felt is not None and self.felt.failed):

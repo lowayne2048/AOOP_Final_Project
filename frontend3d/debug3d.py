@@ -151,12 +151,13 @@ def true_urgency(manager) -> tuple[float, float, str, str] | None:
 
 
 def felt_line(felt) -> str:
-    """G4-6: ``假 87%　絞痛、撞到　超過 100：1.2 秒`` (what the gut shows)."""
+    """G4-6: ``假 87%　絞痛、撞到　超過 100：1.2 秒`` (what the gut shows);
+    G4-7: the omen, a false alarm, a reward's ease among what is on."""
     if felt is None:
         return ""
     on = "、".join(felt.doing())
     if not felt.cramping:
-        on = (on + "　" if on else "") + f"下次絞痛 {max(0.0, felt.cramps.next_in_s):.0f} 秒"
+        on = (on + "　" if on else "") + f"下次絞痛 {max(0.0, felt.cramps.until_s):.0f} 秒"
     over = f"　超過 100：{felt.over_s:.1f} 秒" if felt.over_s > 0 else ""
     return f"假 {felt.value:.0f}%　{on}{over}"
 

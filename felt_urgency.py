@@ -5,6 +5,12 @@ bump, a class may leave it worse or better, and it does not go on at an
 even pace (``Curve``, ``Drift``, ``Stall``): the player is not to work it
 out, as with a belly that hurts and then does not, or a download bar.
 
+G4-7 (the user): a cramp is always told before it comes (``Cramps.omen``,
+the belly rumbling and the gut trembling: a chance to stop); a false
+alarm now and then (``FalseAlarm``: to the brink of the anus and back,
+never over 100; half of them told before too); a reward (rewards.py)
+eases it at once, a cramp or a surge too (``Relief``).
+
 Each way it lies is a ``Distortion`` (Strategy: a list of them, each one
 on its own); ``Bounds`` keeps it fair whatever they come to:
 - from the true urgency's ``floor_from`` (80) on, never below it;
@@ -90,6 +96,23 @@ class FeltSettings:
     calm_wave: float = 0.4
     cramp_wave_s: tuple[float, float] = (0.6, 1.2)
     cramp_wave: float = 1.0
+    # G4-7: the omen, this long before each cramp (the user: the belly
+    # rumbles, the gut trembles).
+    omen_s: tuple[float, float] = (2.0, 4.0)
+    # G4-7: a false alarm, on average this far apart (never in a cramp, its
+    # cool-down or omen, or a bump's surge): up to ``false_alarm_level``
+    # (the anus open), held, then back at ``false_alarm_fall_per_s``;
+    # ``false_alarm_omen`` of them told before as a cramp is.
+    false_alarm_every_s: float = 90.0
+    false_alarm_omen: float = 0.5
+    false_alarm_level: float = 97.0
+    false_alarm_hold_s: tuple[float, float] = (0.5, 1.5)
+    false_alarm_fall_per_s: float = 20.0
+    false_alarm_up_most_s: float = 4.0  # (held from then even if not up yet)
+    # G4-7: a reward takes as much off at once (at up to
+    # ``relief_fall_per_s``), going over ``relief_fade_s``.
+    relief_fade_s: float = 20.0
+    relief_fall_per_s: float = 15.0
 
 
 SETTINGS = FeltSettings()
@@ -132,12 +155,16 @@ class Cramp:
 class Cramps:
     """When the belly cramps, how hard, for how long."""
 
-    def __init__(self, rng: Random, settings: FeltSettings) -> None:
+    def __init__(self, rng: Random, settings: FeltSettings, omen_rng: Random | None = None) -> None:
         self.rng, self.settings = rng, settings
         self.now: Cramp | None = None
         self.next_in_s = rng.uniform(*settings.first_cramp_s)  # (the first: the user, the very start)
         self.cooling_s = 0.0
         self.count = 0
+        # G4-7: how long the next one's omen is, and has been on so far
+        self.omen_rng = Random(0) if omen_rng is None else omen_rng
+        self.lead_s = self.omen_rng.uniform(*settings.omen_s)
+        self.omen_s = 0.0
 
     def tick(self, dt: float, real: float) -> None:
         settings = self.settings
@@ -150,13 +177,27 @@ class Cramps:
             return
         self.cooling_s = max(0.0, self.cooling_s - dt)
         self.next_in_s -= dt
-        if self.next_in_s <= 0 and self.cooling_s <= 0:
+        if self.omen:
+            self.omen_s += dt
+        # (G4-7: never before its omen has been on all its length)
+        if self.next_in_s <= 0 and self.cooling_s <= 0 and self.omen_s >= self.lead_s - EPSILON:
             self.start()
 
     def start(self) -> None:
         settings, rng = self.settings, self.rng
         self.now = Cramp(rng.uniform(*settings.cramp_level), rng.uniform(*settings.cramp_s), rng.uniform(*settings.cramp_sway_s))
         self.count += 1
+        self.omen_s, self.lead_s = 0.0, self.omen_rng.uniform(*settings.omen_s)
+
+    @property
+    def until_s(self) -> float:
+        """How long until the next one is due (its omen apart)."""
+        return max(self.next_in_s, self.cooling_s)
+
+    @property
+    def omen(self) -> bool:
+        """G4-7: one is coming (``lead_s`` before it, all of that long)."""
+        return self.now is None and (self.omen_s > 0 or self.until_s <= self.lead_s + EPSILON)
 
     def soon(self, within_s: float) -> None:
         """One within ``within_s`` (not before the cool-down is out)."""
@@ -296,6 +337,89 @@ class Held(Distortion):
         return self.level + (self._base - self.level) * min(1.0, back)
 
 
+class FalseAlarm(Distortion):
+    """G4-7 (the user): now and then up to the brink of the anus and back
+    (never over 100: ``Bounds``, nothing rushing), as if a cramp; some told
+    before (``phase`` "omen"), then "up" (held there), then "back" (quicker
+    than it goes down otherwise; ``FeltUrgency`` ends it)."""
+
+    label = "假警報"
+
+    def __init__(self, rng: Random, settings: FeltSettings, cramps: Cramps, bump: Held) -> None:
+        self.rng, self.settings, self.cramps, self.bump = rng, settings, cramps, bump
+        self.next_in_s = rng.expovariate(1 / settings.false_alarm_every_s)
+        self.phase: str | None = None
+        self.left_s = 0.0
+        self.up_s = 0.0
+        self.reached = False
+        self.count = 0
+
+    def free(self) -> bool:
+        """Nothing else on: no cramp (its cool-down, its omen), no bump."""
+        cramps = self.cramps
+        return cramps.now is None and cramps.cooling_s <= 0 and not cramps.omen and not self.bump.going
+
+    def tick(self, dt: float, reading: Reading, base: float) -> None:
+        settings, rng = self.settings, self.rng
+        if self.phase is None:
+            self.next_in_s -= dt
+            if self.next_in_s <= 0:
+                self.next_in_s = rng.expovariate(1 / settings.false_alarm_every_s)
+                if self.free():
+                    self.count += 1
+                    if rng.random() < settings.false_alarm_omen:
+                        self.phase, self.left_s = "omen", rng.uniform(*settings.omen_s)
+                    else:
+                        self._up()
+        elif self.phase == "omen":
+            if self.cramps.now is not None or self.cramps.omen:
+                self.phase = None  # (a cramp's coming: it is that one's omen)
+                return
+            self.left_s -= dt
+            if self.left_s <= 0:
+                self._up()
+        elif self.phase == "up":
+            self.up_s += dt
+            if self.reached or self.up_s >= settings.false_alarm_up_most_s:
+                self.left_s -= dt
+                if self.left_s <= 0:
+                    self.phase = "back"
+
+    def _up(self) -> None:
+        self.phase, self.left_s = "up", self.rng.uniform(*self.settings.false_alarm_hold_s)
+        self.up_s, self.reached = 0.0, False
+
+    def seen(self, value: float) -> None:
+        """Where it is now (held from when it is up there)."""
+        if self.phase == "up" and value >= self.settings.false_alarm_level - 0.5:
+            self.reached = True
+
+    def surge(self, reading: Reading) -> float | None:
+        return self.settings.false_alarm_level if self.phase == "up" else None
+
+
+class Relief(Distortion):
+    """G4-7: a reward's ease: as much off at once, whatever else is on,
+    going over ``relief_fade_s`` (the true one's eased for good, and with it
+    the curve)."""
+
+    label = "獎勵"
+
+    def __init__(self, settings: FeltSettings) -> None:
+        self.settings = settings
+        self.amount = 0.0
+        self.since_s = 0.0
+
+    def add(self, amount: float) -> None:
+        self.amount, self.since_s = self.now() + max(0.0, amount), 0.0
+
+    def tick(self, dt: float, reading: Reading, base: float) -> None:
+        self.since_s += dt
+
+    def now(self) -> float:
+        return self.amount * max(0.0, 1 - self.since_s / self.settings.relief_fade_s)
+
+
 class ClassShift(Distortion):
     """After a class, worse or better (going over the next break), or to
     the brink of the anus (``brink``)."""
@@ -377,17 +501,23 @@ class FeltUrgency:
         self.value = 0.0
         self.over_s = 0.0
         self.failed = False
-        self.cramps = Cramps(Random(rng.random()), settings)
+        cramps_rng, drift_rng, stall_rng = Random(rng.random()), Random(rng.random()), Random(rng.random())
         self.curve = Curve(settings)
         self.bounds = Bounds(settings)
-        self.drift = Drift(Random(rng.random()), settings)
-        self.stall = Stall(Random(rng.random()), settings)
-        self.cramp_surge = CrampSurge(self.cramps, settings)
+        self.drift = Drift(drift_rng, settings)
+        self.stall = Stall(stall_rng, settings)
         self.bump = Held("撞到")
         self.class_shift = ClassShift(settings)
-        self.distortions: list[Distortion] = [self.drift, self.stall, self.cramp_surge, self.bump, self.class_shift]
         self.waves: list[Wave] = []
         self._next_wave_s = rng.uniform(*settings.calm_wave_s)
+        # G4-7 (their own random numbers: G4-6's cramps as they were)
+        self.cramps = Cramps(cramps_rng, settings, Random(rng.random()))
+        self.cramp_surge = CrampSurge(self.cramps, settings)
+        self.false_alarm = FalseAlarm(Random(rng.random()), settings, self.cramps, self.bump)
+        self.relief = Relief(settings)
+        self.distortions: list[Distortion] = [
+            self.drift, self.stall, self.cramp_surge, self.bump, self.class_shift, self.false_alarm, self.relief,
+        ]
         self._numbered = 0
         self._since_bump_s = 0.0
         self._short_s = 0.0  # (how long it has been well short of a high true one)
@@ -397,7 +527,7 @@ class FeltUrgency:
         if self.failed or dt <= 0:
             return
         settings = self.settings
-        was_cramping = self.cramps.now is not None
+        was_rushing = self.cramps.now is not None or self.false_alarm.phase == "up"
         self.cramps.tick(dt, reading.real)
         base = self.curve(reading.real)
         for distortion in self.distortions:
@@ -407,16 +537,37 @@ class FeltUrgency:
         if surges:
             wanted = max(wanted, max(surges))
         wanted += self.drift.offset()
+        wanted -= self.relief.now()  # (G4-7: whatever else is on)
         rushing = self.cramping or self.bump.going
         target = self.target = self.bounds.target(wanted, reading, rushing)
         step = target - self.value
-        self.value += max(-settings.fall_per_s * dt, min(settings.rise_per_s * dt, step))
+        self.value += max(-self._fall_per_s() * dt, min(settings.rise_per_s * dt, step))
         self.value = self.bounds.floor(self.value, reading)
+        self.false_alarm.seen(self.value)
+        if self.false_alarm.phase == "back" and self.value <= target + EPSILON:
+            self.false_alarm.phase = None
         self.over_s = self.over_s + dt if self.value > 100.0 + EPSILON else 0.0
         if self.over_s >= settings.over_fail_s - EPSILON:
             self.failed = True
         self._catch_up(dt, reading)
-        self._wave(dt, started=self.cramps.now is not None and not was_cramping)
+        rushing_now = self.cramps.now is not None or self.false_alarm.phase == "up"
+        self._wave(dt, started=rushing_now and not was_rushing)
+
+    def _fall_per_s(self) -> float:
+        """How fast it may go down: quicker going back from a false alarm,
+        or eased by a reward (G4-7)."""
+        settings = self.settings
+        fall = settings.fall_per_s
+        if self.false_alarm.phase == "back":
+            fall = max(fall, settings.false_alarm_fall_per_s)
+        if self.relief.now() > EPSILON:
+            fall = max(fall, settings.relief_fall_per_s)
+        return fall
+
+    def relieve(self, amount: float) -> None:
+        """G4-7: a reward (rewards.py) took ``amount`` off the true one: as
+        much off this at once, going over ``relief_fade_s``."""
+        self.relief.add(amount)
 
     def bumped(self) -> None:
         """Walked into someone or something: up it shoots."""
@@ -442,17 +593,29 @@ class FeltUrgency:
         self.over_s = 0.0
         self.bump.going = False
         self.class_shift.brink.going = False
+        self.false_alarm.phase = None
+        self.relief.amount = 0.0
         self.class_shift.change = min(self.class_shift.change, self.class_shift.change * left)
 
     @property
     def cramping(self) -> bool:
         return self.cramps.now is not None
 
+    @property
+    def omen(self) -> bool:
+        """G4-7: the belly rumbling, the gut trembling (a cramp coming, or
+        a false alarm told as one)."""
+        return self.cramps.omen or self.false_alarm.phase == "omen"
+
     def doing(self) -> list[str]:
         """What is on now (the developer tools)."""
         on = []
+        if self.omen:
+            on.append("預兆")
         if self.cramping:
             on.append(self.cramp_surge.label)
+        if self.false_alarm.phase in ("up", "back"):
+            on.append(self.false_alarm.label)
         if self.bump.going:
             on.append(self.bump.label)
         if self.class_shift.brink.going:
@@ -461,6 +624,8 @@ class FeltUrgency:
             on.append(f"{self.class_shift.label} {self.class_shift.offset():+.0f}")
         if self.stall.active:
             on.append(self.stall.label)
+        if self.relief.now() > 0.5:
+            on.append(f"{self.relief.label} -{self.relief.now():.0f}")
         return on
 
     def _catch_up(self, dt: float, reading: Reading) -> None:
@@ -479,7 +644,7 @@ class FeltUrgency:
             self._next_wave_s = 0.0
         if self._next_wave_s > 0:
             return
-        if self.cramping:
+        if self.cramping or self.false_alarm.phase == "up":
             self._order(settings.cramp_wave)
             self._next_wave_s = self.rng.uniform(*settings.cramp_wave_s)
         else:
