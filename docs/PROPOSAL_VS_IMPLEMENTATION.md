@@ -10,7 +10,7 @@
 | `UrgencySystem`（`advance`、`is_failed`） | `UrgencySystem`（`urgency.py`）是真便意；另有 `FeltUrgency`（`felt_urgency.py`，以 `Distortion` 子類別合成），畫成大腸給玩家看（G4）。數值在 `UrgencySettings`、`FeltSettings` |
 | E 鍵互動、`InteractionController` | 走過去推門；K 敲門、在隔間裡 F 開門、L 上鎖、E 坐上馬桶，再連按 E 或滑鼠左鍵用力（`defecation.py`）。隔間的每個動作回傳 `InteractionResult` |
 | `Stall`（空閒、使用中、故障、清潔中） | `Stall`（`stall.py`）：`Availability` 只剩可用與故障；另有馬桶阻塞（`clogged`）。門是會旋轉的 `StallDoor`。清潔中在 B3 移除 |
-| `QueueManager`（廁所一條隊） | 每間隔間一條 `StallQueue`（FIFO，NPC 可插隊），由 `StallLines` 管理；玩家站進白圈才算排隊 |
+| `QueueManager`（企劃本來就是每間隔間各自排隊、由玩家決定排哪一間；以前這裡寫成「廁所一條隊」是誤植） | 每間隔間一條 `StallQueue`（FIFO，NPC 可插隊），由 `StallLines` 管理；玩家站進白圈才算排隊 |
 | `StallActivity` | `NPCBehavior`（`behavior.py`）：`NormalUseBehavior`、`LongUseBehavior`（長時間占用，B3 取代抽菸、吃東西） |
 | `NPC`（持有策略、記憶、行為） | `NPC` → `MaleNPC`／`FemaleNPC` → 個性（一般、不良、孤僻，用 mixin 組合）。NPC 只持有自己的行為與屬性；行程、走法、選廁所在 `NPCTrip`、`NPCWalker`、`restroom_choice.py` |
 | `NPCBehavior` FSM | 行程狀態機在 `npc_trip.py`（`TripPhase`、`TRANSITIONS`、`NPCTrip`），各狀態的動作在 `restroom_traffic.py`；狀態圖在 `docs/diagrams/npc_trip_states.md` |

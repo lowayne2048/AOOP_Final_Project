@@ -8,7 +8,7 @@ AOOP（物件導向程式設計）課程期末專題。Python 3.12 開發：遊�
 
 企劃書見 [PROJECT_PROPOSAL.md](PROJECT_PROPOSAL.md)，企劃與實作的差異見 [docs/PROPOSAL_VS_IMPLEMENTATION.md](docs/PROPOSAL_VS_IMPLEMENTATION.md)。
 
-**目錄**：[安裝與執行](#安裝與執行)｜[怎麼玩](#怎麼玩)｜[設計細節（劇透）](#設計細節劇透)｜[OOP 架構](#oop-架構)｜[技術特點](#技術特點)｜[與企劃書的差異](#與企劃書的差異)｜[開發者資訊](#開發者資訊)
+**目錄**：[安裝與執行](#安裝與執行)｜[怎麼玩](#怎麼玩)｜[設計細節（劇透）](#設計細節劇透)｜[專案結構](#專案結構)｜[OOP 架構](#oop-架構)｜[技術特點](#技術特點)｜[與企劃書的差異](#與企劃書的差異)｜[開發者資訊](#開發者資訊)
 
 ## 安裝與執行
 
@@ -240,6 +240,52 @@ python main.py --no-mouse-look     # 改用按住左鍵拖曳轉視角
 - 只有同一間廁所裡、不在隔間內的 NPC 會看到你。視野是前方 120 度：走動的看行進方向，排隊的看隔間門。中間有牆或隔板就看不到。
 - 連續被看到 1 秒開始警告，3 秒失敗。警告後 2 秒內躲開，警告音效會停。
 
+## 專案結構
+
+這一節說明檔案放在哪、每個檔案負責什麼，方便找程式碼。執行時物件之間怎麼組合、怎麼繼承，見下一節「OOP 架構」。
+
+```
+AOOP_Final_Project/
+├── main.py              進入點：解析啟動選項，開 Panda3D 視窗
+├── *.py                 遊戲規則（模擬端，58 個模組，分組見下表）
+├── frontend3d/          Panda3D 畫面（只讀遊戲狀態）：建築、人物、介面、聲音
+│   └── tests/           畫面端的測試
+├── tests/               模擬端的 pytest 測試
+├── tools/               輔助工具：音效截取、開場照片、校園俯視圖、NPC 行為探查（probes/）
+├── assets/              字型（fonts/）、開場照片（intro/）、音效（sounds/，來源見 CREDITS.md）
+├── docs/                設計文件、版本紀錄、開發歷程、狀態圖（diagrams/）
+├── PROJECT_PROPOSAL.md  原企劃書
+└── saves/               排行榜（執行時產生，不進 Git）
+```
+
+模擬端的模組都放在專案根目錄，依功能分組：
+
+| 分組 | 檔案 | 負責什麼 |
+|---|---|---|
+| 進入點與開發工具 | `main.py`、`debug_tools.py`、`debug_scenarios.py` | 啟動選項；開發工具的時鐘（暫停、逐幀、快轉）；字母鍵的測試情境 |
+| 遊戲流程 | `scenes.py`、`floor_scene.py`、`game_session.py`、`leaderboard.py`、`hud.py` | 遊戲狀態機（`SceneManager`）與選角色畫面；玩家在大地圖上的互動；每局紀錄與失敗原因；排行榜；選單按鈕的位置與點擊 |
+| 玩家 | `player.py`、`body_shape.py`、`collision.py`、`bumps.py`、`caught.py`、`player_sight.py`、`fp_camera.py` | 玩家移動與推門；身體的方向；每幀的碰撞快照（`Bodies`）；撞人冷卻；在異性廁所被看到；某個位置看不看得到；第一人稱鏡頭 |
+| 便意與獎勵 | `urgency.py`、`felt_urgency.py`、`defecation.py`、`rewards.py`、`achievements.py` | 真實便意；大腸顯示的便意（絞痛、假警報等）；坐上馬桶連按用力；減便意的獎勵；21 個成就 |
+| 隔間與隊伍 | `stall.py`、`stall_door.py`、`stall_manager.py`、`stall_queue.py`、`stall_lines.py`、`stall_events.py` | 隔間的狀態與互動；會旋轉的門；一間廁所的所有隔間；每間隔間的隊伍；各隊伍與玩家的白圈；馬桶阻塞與故障 |
+| NPC | `npc.py`、`gender.py`、`behavior.py`、`npc_trip.py`、`class_roster.py`、`classmates.py` | NPC 類別階層（性別 × 個性）；性別；隔間裡的行為；行程狀態機；每班名冊與學生編號；坐在座位上的同學 |
+| NPC 移動與尋路 | `npc_walker.py`、`routing_walker.py`、`floor_walker.py`、`walk_grid.py`、`queue_space.py` | 走路、前瞻繞行與讓路；被擋時用 A\* 找路；大地圖上教室與走廊的走法；A\* 的格子；隊伍占用的空間 |
+| 廁所交通 | `school.py`、`restroom_traffic.py`、`restroom_routes.py`、`line_walking.py`、`arrivals.py`、`restroom_outside.py`、`floor_journey.py`、`floor_stairs.py`、`restroom_choice.py`、`traffic_settings.py` | 全校的廁所與 NPC；一間廁所的 NPC 交通與它的組件（路線、隊伍裡的走法、新 NPC 與出發時間）；廁所外的走法策略；從教室到廁所、走樓梯換層；選哪一間廁所；各樓層的 NPC 設定 |
+| 校園 | `outings.py`、`campus_walker.py`、`campus_sight.py`、`campus_plan.py`、`campus_ground.py` | 下課走出大樓的學生與其他大樓的學生；校園上的人怎麼走；玩家看不看得到校園；校園配置；校園的碰撞 |
+| 地圖與幾何 | `map_data.py`、`floor_plan.py`、`layout_prototypes.py`、`restroom_layout.py`、`classroom_ways.py`、`game_map.py`、`render_geometry.py` | 位置 ID 與共用座標；每層樓的地圖；廁所布局 V5；廁所裡的走道、隊伍、出入口；教室與走廊的路網；碰撞地圖與撞牆；牆段與射線 |
+
+畫面端（`frontend3d/`）：
+
+| 分組 | 檔案 | 負責什麼 |
+|---|---|---|
+| 主程式與輸入 | `game3d.py`、`view3d.py`、`input3d.py`、`mouse_look.py`、`camera3d.py`、`world3d.py`、`env.py`、`replay.py` | 視窗與每幀流程；把遊戲狀態畫成 3D；鍵盤滑鼠轉成遊戲讀的輸入；滑鼠轉視角；鏡頭；地圖座標轉 3D 座標；顯示卡設定；逐幀重播與比對 |
+| 建築與場景 | `building3d.py`、`scene3d.py`、`geometry.py`、`shapes3d.py`、`classroom3d.py`、`hallway3d.py`、`restroom3d.py`、`garden3d.py`、`surroundings3d.py`、`campus3d.py`、`campus_buildings3d.py`、`sports3d.py`、`campus_green3d.py` | 整棟大樓與樓梯；組成場景的方塊與門；幾何與形狀；教室、走廊、廁所、花圃、周圍；校園、其他大樓、運動場、綠地 |
+| 光影與顏色 | `lighting3d.py`、`sunlight3d.py`、`outline3d.py`、`colors3d.py` | 燈光；窗外照進來的陽光；描邊；全遊戲的顏色 |
+| 人物 | `looks3d.py`、`figure3d.py`、`motion3d.py`、`people3d.py`、`desks3d.py`、`sight3d.py` | 每個學生的長相；人形；走路、坐下等動作；NPC 面向哪裡；坐在座位上的人；只畫看得到的人 |
+| 介面 | `screen2d.py`、`hud3d.py`、`colon3d.py`、`menu3d.py`、`intro3d.py`、`pictogram.py`、`failing3d.py`、`debug3d.py` | 畫在畫面上的 2D 圖形與文字；遊戲資訊與小地圖；便意的大腸；選單、成績單、排行榜；開頭照片、飛進教室、上課過場；廁所牌的小人圖示；失敗時的鏡頭；除錯顯示 |
+| 聲音 | `sound3d.py` | 比較前後兩幀的遊戲狀態，找出要播的音效 |
+
+測試檔大致和模組同名（例如 `stall_queue.py` 的測試在 `tests/test_stall_queue.py`），另有一些情境測試（例如 `test_hallway_jams.py`、`test_crowd_waiting.py`）。各模組的詳細說明見 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+
 ## OOP 架構
 
 遊戲規則全在 Python 模擬端，畫面（`frontend3d/`）只讀遊戲狀態、不寫回。以下列出類別怎麼分工，以及物件導向的四大特性和設計模式分別用在哪裡。各模組的詳細說明見 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
@@ -431,7 +477,7 @@ RF-3b 拆分時討論過用 mixin 還是組合，最後選組合（has-a）：�
 | 一條便意條，80% 警告 | 大腸 + 假便意，真實便意藏起來 | 玩家不能只靠數字計算，要判斷身體的訊號 |
 | 便意滿就失敗 | 另外加上被當成變態、鐘響時還在異性廁所、史萊姆掉出肛門超過 3 秒 | 異性廁所成為高風險的捷徑 |
 | 走到隔間按 E 過關 | 關門、坐下、連按用力拉完 | 過關前的最後一段也有壓力（沒鎖門可能被推開） |
-| 整間廁所一條隊（`QueueManager`） | 每間隔間各一條隊（`StallQueue`），玩家站進白圈才算排隊 | 「排哪一間」變成賭注；規則看得見，玩家和 NPC 判斷一致 |
+| 隊伍由 `QueueManager` 管理（企劃本來就是每間隔間各自排隊，由玩家決定排哪一間） | 每間隔間一個 `StallQueue`，由 `StallLines` 管理；玩家站進地上的白圈才算排隊 | 每條隊伍跟著自己的隔間，隊伍的位置畫在地上，規則看得見，玩家和 NPC 判斷一致 |
 | NPC 的 FSM（`NPCBehavior`） | 行程狀態機（`npc_trip.py` 的 `TripPhase`、`TRANSITIONS`）；`NPCBehavior` 改成隔間裡的行為 | 概念相同，狀態更多（推門、換層、出教學大樓） |
 | A\* 全程尋路（`AStarPathfinder`） | 固定動線 + 前瞻繞行，只在廁所裡被擋時用 A\* | 可預測、可重現、好測試 |
 | `ObservationSystem`、`RestroomMemory` | NPC 只依看得到的資訊判斷（門開著、有人排隊、推門結果）；`RestroomMemory` 記得看過哪間很滿，過期作廢 | 一樣是非全知，結構較簡單 |
