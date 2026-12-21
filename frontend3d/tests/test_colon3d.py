@@ -32,9 +32,10 @@ def test_by_100_the_slime_is_through_the_anal_canal_and_only_from_97_in_it() -> 
     assert at_100.out_px == 0 and at_100.head == gut.gut - 1 and at_100.ahead_px == 0
 
 
-def test_over_100_the_slime_drops_out_and_hangs_below_the_anus_on_a_thread() -> None:
-    """G4-6 (the user): over 100% it drops out of the anus and hangs in the
-    air, further the more over (DROP_PX at the most)."""
+def test_over_100_the_slime_comes_out_of_the_anus_as_one_strand() -> None:
+    """G4-6 (the user): over 100% it comes out of the anus, further the
+    more over (DROP_PX at the most); G4-6.1 (the user): one strand as wide
+    as at the anus, not a drop on a thread."""
     gut = shape()
     anus = gut.line[gut.gut - 1]
     little, most = pose(gut, 1.01, opening=1.0), pose(gut, MOST_FILL, opening=1.0)
@@ -43,10 +44,15 @@ def test_over_100_the_slime_drops_out_and_hangs_below_the_anus_on_a_thread() -> 
     x, y, ux, uy, across, along = most.head_blob(gut)
     assert uy > 0.9  # (down)
     assert (x - anus[0]) * ux + (y - anus[1]) * uy == pytest.approx(DROP_PX)
-    assert across == along > 0  # (round: a drop)
-    thread = most.thread(gut)
-    assert thread[gut.gut - 1] > 0 and 0 < sum(1 for w in thread if w) <= len(gut.line) - gut.gut + 1
-    assert not any(pose(gut, 1.0, opening=1.0).thread(gut))
+    width = most.slime[gut.gut - 1]
+    assert across == along == width > 0  # (its end round, as wide as the strand)
+    out = most.slime[gut.gut:]
+    assert out[0] == width and all(w in (0.0, width) for w in out)  # (never thinner)
+    strand = [w for w in out if w]
+    assert out[: len(strand)] == strand and (len(strand) + 1) * colon3d.STEP_PX > DROP_PX  # (in one piece, all the way)
+    shorter = [w for w in little.slime[gut.gut:] if w]
+    assert len(shorter) < len(strand) and little.head_blob(gut)[5] == pytest.approx(little.out_px)
+    assert not any(pose(gut, 1.0, opening=1.0).slime[gut.gut:])
 
 
 def test_out_of_the_anus_it_can_go_back_in() -> None:

@@ -117,6 +117,12 @@ def test_the_slime_goes_further_along_the_gut_as_it_gets_worse_and_the_gut_is_ma
         # (screen px; y is down the screen, -z)
         assert corner[0] - 1 <= low.x and high.x <= far[0] and -high.z >= corner[1] - 1 and -low.z <= far[1]
     assert reach == sorted(reach) and len(set(reach)) == 4 and view.colon.now.out_px > 0
+    # G4-6.1 (the user): out of the anus the slime's own band goes on, one strand
+    colon = view.colon
+    anus_y = colon.gut.line[colon.gut.gut - 1][1]
+    for band in (colon.slime, colon.slime_edge):
+        low, _ = band.node.getTightBounds(colon.inner)
+        assert -low.z > anus_y + colon.now.out_px / 2  # (y is down, -z)
     # G4-2 (the user): as a while's urgency goes, it goes back (G4-3: in
     # at the anus again)
     manager.felt.value = 50.0
