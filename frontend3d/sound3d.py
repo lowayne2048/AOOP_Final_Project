@@ -27,7 +27,15 @@ VOLUME = {
     "bell": 0.8, "creak": 0.55, "lock": 1.0, "unlock": 1.0, "knock": 0.9, "flush": 0.75,
     "hover": 0.5, "confirm": 0.7, "pass": 0.9, "fail_female": 0.9, "fail_male": 0.9, "failing": 0.8,
     "growl": 0.9, "achieved": 0.8,
+    # G5-3 (the user)
+    "spotted": 1.0, "poop": 0.9, "barged": 0.9, "cut_in": 0.9, "joined": 0.8, "lost": 0.8,
+    "push": 0.8, "class": 0.6, "npc_fart": 0.7, "running": 0.6,
 }
+# G5-3: the panting goes on while the player runs, and stops once they have
+# not run this long (a frame's slower step, against a wall, does not cut it)
+PANT_STOP_S = 0.3
+# G5-3: each its own copy, a little higher or lower (several at once)
+SPREAD = ("creak", "push", "npc_fart")
 VARIANTS = {"creak": ("creak1", "creak2", "creak3"), "flush": ("flush1", "flush2", "flush3"), "growl": ("growl1", "growl2", "growl3"),
             "achieved": ("confirm",)}
 # The bolt apart from the door's creak (the user could not hear an NPC's):
@@ -55,6 +63,15 @@ class Snapshot:
     menu: str | None = None  # Menu.style of the menu shown
     omen: bool = False  # G4-7: the felt urgency's omen (felt_urgency.FeltUrgency.omen)
     achieved: int = 0  # G4-8: how many achievements reached this game
+    # G5-3: seen in the other gender's restroom, to get away (caught.Watch.spotted)
+    spotted: bool = False
+    joined: int = 0  # places got in a line (all restrooms' StallLines)
+    lost: int = 0  # and lost
+    barged: int = 0  # doors pushed open on someone (scenes.SceneManager's)
+    cut_in: int = 0
+    pushes: int = 0
+    poop: int = 0
+    running: bool = False  # the player running (scenes.SceneManager.running)
 
 
 def snapshot(manager, scene, menu=None, pointer=None) -> Snapshot:
@@ -65,6 +82,19 @@ def snapshot(manager, scene, menu=None, pointer=None) -> Snapshot:
     now = Snapshot(manager.state, session.gender if session is not None else "male")
     now.omen = manager.felt is not None and manager.felt.omen
     now.achieved = len(manager.rewards.achievements.earned)
+    from scenes import GameState
+
+    watch = getattr(manager, "watch", None)
+    now.spotted = manager.state is GameState.PLAYING and watch is not None and watch.spotted
+    now.running = manager.state is GameState.PLAYING and getattr(manager, "running", False)
+    now.barged = getattr(manager, "barged_count", 0)
+    now.cut_in = getattr(manager, "cut_in_count", 0)
+    now.pushes = getattr(manager, "push_count", 0)
+    now.poop = len(getattr(manager, "poop_found", ()))
+    for traffic in manager.school.traffic.values():
+        lines = getattr(traffic, "lines", None)
+        now.joined += getattr(lines, "joined", 0)
+        now.lost += getattr(lines, "lost", 0)
     if menu is not None:
         now.menu = menu.style
         under = menu.button_at(pointer)
@@ -105,7 +135,7 @@ def cues(before: Snapshot | None, now: Snapshot) -> list[Cue]:
     found: list[Cue] = []
     if now.state is not before.state:
         if now.state is GameState.IN_CLASS:
-            found.append(Cue("bell"))  # the class starts
+            found.append(Cue("class"))  # the class starts (G5-3: its music, not the bell)
         elif now.state is GameState.PLAYING and before.state is not GameState.PAUSED:
             found.append(Cue("bell"))  # a break starts (after a class, or the first)
         elif now.state is GameState.FAILING:
@@ -132,7 +162,33 @@ def cues(before: Snapshot | None, now: Snapshot) -> list[Cue]:
             found.append(Cue("growl"))  # (heard wherever the player is: their own belly)
         if now.achieved > before.achieved:
             found.append(Cue("achieved"))
+        # G5-3 (the user)
+        if now.spotted and not before.spotted:
+            found.append(Cue("spotted"))
+        for npc_id, where in now.using.items():
+            if npc_id not in before.using:
+                found.append(Cue("npc_fart", where))
+        for name in ("joined", "lost", "barged", "cut_in", "poop"):
+            if getattr(now, name) > getattr(before, name):
+                found.append(Cue(name))
+    if now.pushes > before.pushes:
+        found.append(Cue("push"))  # (the last one's frame is the success's)
     return found
+
+
+def stops(before: Snapshot | None, now: Snapshot) -> list[str]:
+    """G5-3: sounds to be cut short: the class's music, the class over;
+    the spotted one, got away."""
+    from scenes import GameState
+
+    if before is None:
+        return []
+    cut = []
+    if before.state is GameState.IN_CLASS and now.state is not GameState.IN_CLASS:
+        cut.append("class")
+    if before.spotted and not now.spotted and now.state is GameState.PLAYING:
+        cut.append("spotted")
+    return cut
 
 
 def timing(found: list[Cue]) -> list[tuple[float, Cue]]:
@@ -163,6 +219,7 @@ class Sounds:
         self.random = random.Random("sounds")  # not the game's
         self.bell = None
         self.waiting: list[tuple[float, Cue, float]] = []  # when, what, how loud
+        self.pant_off_since: float | None = None  # G5-3: since when not running (None: running)
 
     def _sound(self, name: str):
         if name not in self.loaded:
@@ -175,7 +232,7 @@ class Sounds:
         if volume <= 0.0:
             return
         name = self.random.choice(VARIANTS[cue.name]) if cue.name in VARIANTS else cue.name
-        if cue.name == "flush" and cue.room is not None or cue.name == "creak":
+        if cue.name == "flush" and cue.room is not None or cue.name in SPREAD:
             # Each its own copy (two doors at once), a little higher or lower.
             from panda3d.core import Filename
 
@@ -193,6 +250,8 @@ class Sounds:
     def update(self, manager, scene, menu=None, pointer=None) -> list[Cue]:
         now = snapshot(manager, scene, menu, pointer)
         found = cues(self.before, now)
+        for name in stops(self.before, now):
+            self.stop(name)
         self.before = now
         from time import perf_counter
 
@@ -202,7 +261,30 @@ class Sounds:
         self.waiting = [item for item in self.waiting if item[0] > clock]
         for _, cue, volume in due:
             self.play(cue, volume)
+        self.pant(now.running, clock)
         return found
+
+    def pant(self, running: bool, clock: float) -> None:
+        """G5-3 (the user): panting, looped, while the player runs."""
+        sound = self._sound("running")
+        if running:
+            self.pant_off_since = None
+            if sound.status() != sound.PLAYING:
+                sound.setLoop(True)
+                sound.setVolume(VOLUME["running"])
+                sound.play()
+            return
+        if self.pant_off_since is None:
+            self.pant_off_since = clock
+        if clock - self.pant_off_since >= PANT_STOP_S and sound.status() == sound.PLAYING:
+            sound.stop()
+
+    def stop(self, name: str) -> None:
+        """G5-3: ``name`` (one played from its one copy) cut short."""
+        self.waiting = [item for item in self.waiting if item[1].name != name]
+        sound = self.loaded.get(name)
+        if sound is not None:
+            sound.stop()
 
     def cue(self, name: str) -> None:
         """One the frame cannot see (the knock, a confirm)."""

@@ -202,6 +202,8 @@ class PlayScene:
             code = result.result_code
             if code is ResultCode.DOOR_OPENED and stall.occupant is not None:
                 self.manager.barged_in(stall.occupant)  # G4-8
+            elif code is ResultCode.DOOR_OPENED and stall.clogged:
+                self.manager.found_poop(stall)  # G5-3
             if code is ResultCode.DOOR_LOCKED:
                 self._show_message("It's locked.")
             elif code is ResultCode.STALL_UNAVAILABLE:

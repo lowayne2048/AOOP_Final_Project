@@ -1,7 +1,8 @@
 """B5 (the user): the player in the other gender's restroom. Nobody seeing
 them, nothing happens (they may even use a toilet there); seen by someone
 in there for CAUGHT_AFTER_S on end, that one cries out CAUGHT_LINE and the
-game is over (FailureReason.CAUGHT).
+game is over (FailureReason.CAUGHT); G5-3: from SPOTTED_AFTER_S they are
+told to get away (``spotted``).
 
 Who sees: an NPC in that restroom, not inside a stall, looking within
 SIGHT_DEG of the way it faces, with no wall or stall partition between
@@ -24,7 +25,11 @@ from npc_trip import NPCTrip, TripPhase
 from player_sight import sees
 
 SIGHT_DEG = 120.0  # the whole of an NPC's view (the user)
-CAUGHT_AFTER_S = 1.0  # seen this long on end (the user)
+# G5-3 (the user): seen SPOTTED_AFTER_S on end, they are spotted (the
+# sound starts); out of everyone's sight within the next 2 s, they get away;
+# seen CAUGHT_AFTER_S on end, caught (was 1 s).
+SPOTTED_AFTER_S = 1.0
+CAUGHT_AFTER_S = 3.0
 CAUGHT_LINE = "啊啊啊！有變態～"
 # A move shorter than this in a frame keeps the way it faced (px).
 MOVED_PX = 0.5
@@ -55,6 +60,11 @@ class Watch:
         self._moved: dict[str, tuple[float, float]] = {}
         self.seen_s = 0.0
         self.seen_by: NPC | None = None
+
+    @property
+    def spotted(self) -> bool:
+        """G5-3: seen long enough that they are told to get away."""
+        return self.seen_s >= SPOTTED_AFTER_S - 1e-9
 
     def clear(self) -> None:
         self._last.clear()

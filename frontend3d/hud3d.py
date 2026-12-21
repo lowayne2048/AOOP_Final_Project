@@ -73,6 +73,7 @@ STRIP_M = 1.0  # round things (the track, the pond) in strips this deep
 FADE_S = 0.8
 SHADE_STEPS = 16  # (drawn again only this often in a fade)
 IN_CLASS_TEXT = "上課中……"
+CHEER_TEXT = "成功！"  # G5-3: cheered, before the results (scenes.CHEER_S)
 # G4-8 (the user): an achievement reached: its name (never how much it
 # eased), this long, at the top in the middle.
 ACHIEVED_SHOW_S = 3.0
@@ -102,6 +103,7 @@ class Hud:
     achieved: str = ""  # G4-8: the achievement(s) just reached ("": none)
     held_back: bool = False  # G4-11: the slime just back in ("憋回去了！")
     passing: float | None = None  # G4-11: sitting, the share pushed out (colon3d.pose)
+    cheering: bool = False  # G5-3: a success cheered, before the results
 
 
 def chinese(hint: str) -> str:
@@ -186,6 +188,7 @@ def hud_of(manager) -> Hud | None:
         achieved_now(manager),
         held_back=felt_now is not None and felt_now.held_back_s > 0,
         passing=passing,
+        cheering=manager.cheering,
     )
 
 
@@ -278,6 +281,8 @@ class HudView(Layer):
             self.text(hud.achieved, *ACHIEVED_PLACE, 30, ACHIEVED_COLOR, behind=DARK)
         if hud.in_class:
             self.text(IN_CLASS_TEXT, SCREEN_SIZE[0] / 2, SCREEN_SIZE[1] / 2, 44, WHITE)
+        if hud.cheering:  # G5-3
+            self.text(CHEER_TEXT, SCREEN_SIZE[0] / 2, SCREEN_SIZE[1] / 2, 56, ACHIEVED_COLOR, behind=DARK)
 
 
 class MapView(Layer):

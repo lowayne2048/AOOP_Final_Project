@@ -80,8 +80,9 @@ FP_PITCH_DEG_S = 90.0
 FLOOR_START_YAW_DEG = 0.0
 # M5-3b (the user): the break over, class is passed over (the screen dark
 # this long) to the next break: nobody still on their way back is waited
-# for.
-CLASS_TIME_S = 5.0
+# for. G5-3 (the user): as long as the class's music (was 5 s), skipped
+# by a key or a click.
+CLASS_TIME_S = 12.0
 # G1 (the user): the last break of the day; not done by its end is a
 # failure (urgency would be full by then anyway).
 LAST_BREAK = 7
@@ -95,8 +96,16 @@ RESULTS_S = 5.0
 RESULTS_CALM_S = 1.0  # G4-11: a click closes the results only after this
 # B5 (the user): caught in the other gender's restroom, the cry is heard
 # this long, then the player shakes their head this long (frontend3d).
-CAUGHT_SAY_S = 1.5
-CAUGHT_SHAKE_S = 1.5
+# G5-3 (the user): the cry is heard from when they are spotted (caught.py),
+# so the head is shaken at once, as the sound ends (assets/sounds/game/spotted).
+CAUGHT_SAY_S = 0.0
+CAUGHT_SHAKE_S = 1.7
+SPOTTED_LINE = "被看到了！快躲起來！"
+# G5-3 (the user): a success cheered this long (the sound), then the results
+CHEER_S = 4.0
+# G5-3: a class is skipped (a key, a click) only after this (keys mashed at
+# the bell's do not skip it)
+CLASS_CALM_S = 1.0
 CAUGHT_S = CAUGHT_SAY_S + CAUGHT_SHAKE_S
 # G4-5b (the user): hidden in a stall of the other gender's restroom this
 # long before the bell, everyone else leaves it (RestroomTraffic.clear_out).
@@ -183,6 +192,14 @@ class SceneManager:
         # the rewards last looked
         self.bumped_since = False
         self.knocked_since: list = []
+        # G5-3: for the sounds (frontend3d.sound3d): doors pushed open on
+        # someone, those who cut in ahead of the player, pushes, and the
+        # clogged toilets found (each once a break)
+        self.running = False
+        self.barged_count = 0
+        self.cut_in_count = 0
+        self.push_count = 0
+        self.poop_found: set = set()
         self.bumped_people_since: list = []
         self.tried_since: list = []
         self.barged_since: list = []
@@ -222,7 +239,11 @@ class SceneManager:
             return
 
         clicked = event.type == pygame.MOUSEBUTTONDOWN and event.button == 1
-        if self.state in (GameState.IN_CLASS, GameState.FAILING):  # nothing to do then
+        if self.state is GameState.IN_CLASS:  # G5-3 (the user): a key or a click skips it
+            if (clicked or event.type == pygame.KEYDOWN) and self.class_left_s <= CLASS_TIME_S - CLASS_CALM_S:
+                self.class_left_s = 0.0
+            return
+        if self.state is GameState.FAILING:  # nothing to do then
             return
 
         if self.state is GameState.FLY_IN:  # B6 (the user): skipped too, at once at the desk
@@ -241,6 +262,10 @@ class SceneManager:
                 self.state = GameState.START
             return
 
+        if self.cheering:  # G5-3: F or a click goes on to the results at once
+            if (event.type == pygame.KEYDOWN and event.key == pygame.K_f) or clicked:
+                self.ending_left_s = RESULTS_S
+            return
         if self.state in (GameState.GAME_OVER, GameState.SUCCESS):  # G1: the results
             # G4-11 (the user): F or a click closes them (E, mashed to push,
             # did at once; a click mashed so, not in the first RESULTS_CALM_S)
@@ -338,6 +363,7 @@ class SceneManager:
         else:
             self.player_still_s = 0.0
         activity = self._activity_for_speed(actual_speed)
+        self.running = activity is Activity.RUNNING  # G5-3: for the panting (frontend3d.sound3d)
         self._clear_out()
         self._update_restrooms(dt)
         if self._caught(dt):
@@ -375,10 +401,20 @@ class SceneManager:
             bumped=bumped, moving=activity is not Activity.IDLE, moved_px=moved_px,
             cramping=felt is not None and felt.cramping, knocked=knocked,
             bumped_people=people, tried=tried, barged=barged,
-            cut_ahead=tuple(pupil_of(npc) for npc in self.school.take_cut_ahead()),
+            cut_ahead=self._cut_ahead(),
             over_s=0.0 if felt is None else felt.over_s, felt=0.0 if felt is None else felt.value,
             near=self._pupils_near() if self.rewards.achievements.wants_near else (),
         )
+
+    def _cut_ahead(self) -> tuple[str, ...]:
+        cut = tuple(pupil_of(npc) for npc in self.school.take_cut_ahead())
+        self.cut_in_count += len(cut)  # G5-3
+        return cut
+
+    def found_poop(self, stall) -> None:
+        """G5-3: the player saw ``stall``'s clogged toilet (pushed its door
+        open, or tried it)."""
+        self.poop_found.add((self.break_number, self.floor, stall.restroom_id, stall.stall_id))
 
     def _pupils_near(self) -> tuple[str, ...]:
         """G4-8: who is within MEET_M of the player (the pupils they are)."""
@@ -405,10 +441,13 @@ class SceneManager:
         """G4-8: the player tried ``stall``'s toilet (sat down, or it was
         clogged)."""
         self.tried_since.append(((self.floor, stall.restroom_id, stall.stall_id), clogged))
+        if clogged:
+            self.found_poop(stall)
 
     def barged_in(self, npc) -> None:
         """G4-8: the player pushed open the unlocked door of ``npc``'s stall."""
         self.barged_since.append(pupil_of(npc))
+        self.barged_count += 1
 
     def knocked_on(self, stall) -> None:
         """G4-8: the player knocked on ``stall``'s door (FloorScene)."""
@@ -426,6 +465,8 @@ class SceneManager:
         if sitting is None or self.urgency is None or self.state is not GameState.PLAYING:
             return False
         counted = sitting.push(self.break_s, self.urgency)
+        if counted:
+            self.push_count += 1  # G5-3
         if sitting.done:
             self.defecation = None
             if self._other_kinds(sitting.stall.restroom_id):
@@ -516,6 +557,8 @@ class SceneManager:
             walls,
             lambda point: scene.stall_manager.stall_containing(point) is not None,
         )
+        if seen_by is None and self.watch.spotted:  # G5-3: to get away
+            scene._show_message(SPOTTED_LINE)
         if seen_by is None:
             # G4-4: in there, out of the stalls, seen by nobody
             self.sneaking = (
@@ -678,6 +721,7 @@ class SceneManager:
         self.bumped_people_since = []
         self.tried_since = []
         self.barged_since = []
+        self.poop_found = set()
         self.sneaking = False
         self.defecation = None
         self.sneak_out_of = None
@@ -783,7 +827,7 @@ class SceneManager:
         self.character_session.successes += 1
         self.rewards.achievements.won(self.break_number, self.break_left_s, self.break_s)  # G4-8
         self._keep_record(True, None)
-        self.ending_left_s = RESULTS_S
+        self.ending_left_s = CHEER_S + RESULTS_S  # G5-3: cheered first
         self.state = GameState.SUCCESS
         return True
 
@@ -793,6 +837,11 @@ class SceneManager:
         self.attempt.breaks, self.attempt.break_s = self.break_number, self.break_s
         record = new_record(succeeded, reason, self.break_number, self.break_s, self.character_session.gender)
         self.last_place = self.leaderboard.add(record)
+
+    @property
+    def cheering(self) -> bool:
+        """G5-3: a success cheered (CHEER_S), the results not yet shown."""
+        return self.state is GameState.SUCCESS and self.ending_left_s > RESULTS_S + 1e-9
 
     def change_character(self) -> None:
         self.school.clear()

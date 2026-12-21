@@ -44,7 +44,7 @@ CUTS: dict[str, tuple[str, float, float | None, float, float]] = {
     "flush3": (FLUSH, 71.4, 83.5, 1.0, 1.2),
     "hover": ("選單游標移到選項上（輕點聲).mp3", 0.0, None, 0.6, FADE_S),
     "confirm": ("選單確定（較重的點擊聲）.mp3", 0.0, None, 0.8, FADE_S),
-    "pass": ("approved-me.mp3", 0.0, None, 1.0, 0.1),
+    "pass": ("kids-saying-yay-sound-effect_3.mp3", 0.0, 4.0, 1.0, 0.4),  # G5-3 (the user): the first 4 s (scenes.CHEER_S)
     "fail_female": ("aww-im-a-failure.mp3", 0.0, None, 1.0, 0.1),
     "fail_male": ("failure_QNQBqjY.mp3", 0.0, None, 1.0, 0.1),
     "failing": ("chicken-on-tree-screaming.mp3", 0.0, 2.9, 1.0, 0.6),  # scenes.FAILING_S 2.5
@@ -53,6 +53,18 @@ CUTS: dict[str, tuple[str, float, float | None, float, float]] = {
     "growl1": (GROWL, 28.6, 30.2, 1.0, 0.2),
     "growl2": (GROWL, 151.0, 152.9, 1.0, 0.2),
     "growl3": (GROWL, 176.9, 178.6, 1.0, 0.2),
+    # G5-3 (the user): seen in the other gender's restroom (2 s to get away,
+    # then the head shaken: caught.SPOTTED_AFTER_S, CAUGHT_AFTER_S)
+    "spotted": ("wait-a-minute-who-are-you_TKLepzC.mp3", 0.0, None, 1.0, 0.2),
+    "poop": ("among-us-role-reveal-sound.mp3", 0.0, None, 1.0, 0.3),  # a clogged toilet found
+    "barged": ("movie_1.mp3", 0.0, None, 1.0, 0.1),  # a door pushed open on someone
+    "cut_in": ("shocked-sound-effect.mp3", 0.0, None, 1.0, 0.1),  # one cuts in ahead of the player
+    "joined": ("discord-notification.mp3", 0.0, None, 0.8, FADE_S),  # a place in a line
+    "lost": ("undertakers-bell_2UwFCIe.mp3", 0.0, None, 1.0, 0.3),  # the place lost
+    "push": ("dry-fart.mp3", 0.0, None, 1.0, 0.03),  # each push
+    "class": ("elevator_2jN6tnc.mp3", 0.0, None, 0.8, 1.0),  # the class (scenes.CLASS_TIME_S)
+    "npc_fart": ("fart-meme-sound.mp3", 0.0, None, 0.9, 0.1),  # an NPC sits down
+    "running": ("huss-huss-huss_LEJDb5h.mp3", 0.0, None, 0.8, 0.05),  # the player running (looped)
 }
 # The bell (the Westminster quarters, as Taiwan's schools ring them): two
 # phrases of four, each note a struck bell (a few partials, dying away).

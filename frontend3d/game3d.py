@@ -269,8 +269,8 @@ class Game3D:
                 from scenes import GameState
 
                 manager = self.frontend.manager
-                if manager.state in (GameState.LOADING, GameState.FLY_IN):
-                    self.frontend.input.click((0, 0))  # B6 (the user): a click skips them, as a key does
+                if manager.state in (GameState.LOADING, GameState.FLY_IN, GameState.IN_CLASS) or manager.cheering:
+                    self.frontend.input.click((0, 0))  # B6 (the user): a click skips them, as a key does (G5-3: the class, the cheer)
                 elif manager.state is GameState.PLAYING and manager.defecation is not None:
                     self.frontend.input.click((0, 0))  # G4-11: sitting, a click pushes as E does
         self._sound_of_key(name)

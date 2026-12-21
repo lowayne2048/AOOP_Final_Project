@@ -30,7 +30,8 @@ SLIDES = (
     ("track", "撐住。這節下課，一定要搶到隔間。", ((1.1, 0.5, 0.5), (1.0, 0.5, 0.5))),
 )
 # G2.1: the class between two breaks: two of these, the next two each time
-# (``class_photos``), so one class never shows the last one's.
+# (``class_photos``), so one class never shows the last one's. G5-3 (the
+# user): the class as long as its music, CLASS_SHOWN of them.
 CLASS_SLIDES = (
     ("class_hallway", ((1.0, 0.43, 0.5), (1.0, 0.57, 0.5))),  # from the hallway, panned right
     ("class_aisle", ((1.0, 0.5, 0.5), (1.16, 0.5, 0.45))),  # low in the aisle, in to the front
@@ -39,6 +40,7 @@ CLASS_SLIDES = (
     ("class_ceiling", ((1.15, 0.5, 0.5), (1.0, 0.5, 0.5))),  # from the ceiling, a little forward
     ("class_corner", ((1.0, 0.5, 0.5), (1.14, 0.5, 0.5))),  # the back corner on the track's side, high
 )
+CLASS_SHOWN = 4
 WIDE = 1600  # the wide photos' width (720 high), as if the camera stood back
 # Where tools/intro_shots.py stood the camera for each photo, and where it
 # looked: campus metres (x east, y north) and metres up, or ("map", x px,
@@ -203,11 +205,10 @@ class IntroView(Layer):
 
     @staticmethod
     def class_photos(break_number: int) -> tuple:
-        """The two photos (CLASS_SLIDES) of the class after ``break_number``:
-        the next two in turn (an even number of them: never the last
-        class's)."""
-        first = 2 * break_number % len(CLASS_SLIDES)
-        return CLASS_SLIDES[first], CLASS_SLIDES[(first + 1) % len(CLASS_SLIDES)]
+        """The CLASS_SHOWN photos (CLASS_SLIDES) of the class after
+        ``break_number``: the next ones in turn."""
+        first = CLASS_SHOWN * break_number % len(CLASS_SLIDES)
+        return tuple(CLASS_SLIDES[(first + i) % len(CLASS_SLIDES)] for i in range(CLASS_SHOWN))
 
     def show(self, manager, size: tuple[int, int]) -> None:
         from scenes import CLASS_TIME_S, FLY_IN_S, SLIDE_S, GameState
@@ -233,14 +234,18 @@ class IntroView(Layer):
                 name, _, motion = SLIDES[-1]
                 layers.append((name, slide_at(motion, 1e9, SLIDE_S), 1.0 - gone / FADE_S))
         elif state is GameState.IN_CLASS:
-            (first, first_motion), (second, second_motion) = self.class_photos(manager.break_number)
+            photos = self.class_photos(manager.break_number)
             t = CLASS_TIME_S - manager.class_left_s
-            half = CLASS_TIME_S / 2
-            if t < half + FADE_S:
-                layers.append((first, slide_at(first_motion, t, half + FADE_S), min(1.0, t / FADE_S)))
-            if t >= half:
-                layers.append((second, slide_at(second_motion, t - half, half), min(1.0, (t - half) / FADE_S)))
+            each = CLASS_TIME_S / len(photos)
+            index = min(int(t / each), len(photos) - 1)
+            at = t - index * each
+            if index > 0 and at < FADE_S:  # the one before, under it as it fades in
+                name, motion = photos[index - 1]
+                layers.append((name, slide_at(motion, each + at, each + FADE_S), 1.0))
+            name, motion = photos[index]
+            layers.append((name, slide_at(motion, at, each + FADE_S), min(1.0, t / FADE_S) if index == 0 else min(1.0, at / FADE_S)))
             texts.append((f"第 {manager.break_number + 1} 節上課中……", CAPTION_Y, 30, WHITE))
+            texts.append(("按任意鍵略過", 30, 20, PALE, "right"))  # G5-3
         key = (tuple((name, tuple(round(v, 4) for v in at), round(a, 2)) for name, at, a in layers), tuple(texts), size)
         if key == self._shown:
             return

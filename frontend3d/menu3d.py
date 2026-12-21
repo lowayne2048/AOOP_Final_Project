@@ -127,7 +127,7 @@ def menu_of(manager, fullscreen: bool = False) -> Menu | None:
             share = max(0.0, (gone - CAUGHT_SAY_S) / CAUGHT_SHAKE_S)
         return Menu((), (), shade=(0, 0, 0, 0), style="failing", extra=(round(share, 3),))
     attempt = manager.attempt
-    if manager.state in (GameState.GAME_OVER, GameState.SUCCESS) and attempt is not None:
+    if manager.state in (GameState.GAME_OVER, GameState.SUCCESS) and attempt is not None and not manager.cheering:
         return _report_card(manager, attempt, manager.state is GameState.SUCCESS, RESULTS_S)
     scene = manager.current_scene
     if isinstance(scene, StartScene):

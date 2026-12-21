@@ -1649,6 +1649,16 @@ Commit：419657f
 - 測試：新增 `tests/test_defecation.py`（6 個），`tests/big_map.get_it_out`（坐下後每 0.1 秒按一次 E 到拉完）。修改：`test_toilet_use` 的 `test_every_stall_can_be_used_to_win`、`test_using_the_other_restroom_still_counts`、`_win`（用 `get_it_out`），`test_success_freezes_the_game_and_records_the_attempt`（多一下，6.0→6.1 秒；最後便意 0），`test_use_requires_the_door_locked` → `test_use_needs_the_door_shut_not_locked`，`test_e_with_door_closed_but_unlocked_asks_to_lock_it` → `test_e_with_the_door_shut_but_unlocked_sits_down`；`test_caught::test_unseen_in_a_shut_stall_of_the_womens_a_boy_may_use_the_toilet`、`test_layout_prototypes::test_the_player_can_push_in_shut_lock_and_use_every_stall`、`test_floor_plan::test_walking_from_the_desk_into_a_stall_and_using_it_wins`、`test_stairs::test_going_up_a_floor_to_a_restroom_there_and_using_it_wins`（用 `get_it_out`）；`test_hud3d::test_the_keys_are_put_into_chinese_one_by_one`（「E：坐上馬桶」）。
 - 已知（未修）：`test_floor_plan::test_walking_from_the_desk_into_a_stall_and_using_it_wins` 從 B8（fb16319）起卡在走廊（2173, 489），前一個 commit 06949ac 通過；推測是 B8 的撞到倒退，與 G4-5a 無關。
 
+### G5-3 事件音效、上課過場、過關歡呼
+
+- 使用者（2026-12-21）：指定每個音檔的時機；yay 截前 4 秒。依使用者指示未跑自動測試（只做不開視窗的冒煙檢查）；寫死舊時序的測試與 replay digest 待更新。
+- `tools/make_sounds.py`：新增 `spotted`（wait-a-minute）、`poop`（among-us）、`barged`（movie_1）、`cut_in`（shocked）、`joined`（discord）、`lost`（undertaker's bell）、`push`（dry-fart）、`class`（elevator）、`npc_fart`（fart-meme）、`running`（huss-huss-huss）；`pass` 改為 kids-yay 前 4 秒。
+- 被看到（`caught.py`、`scenes.py`）：連續被看到 1 秒（`SPOTTED_AFTER_S`）開始播 `spotted` 並顯示「被看到了！快躲起來！」；之後 2 秒內躲出所有人的視線就停掉音效；連續 3 秒（`CAUGHT_AFTER_S`，原 1 秒）才失敗，失敗時直接搖頭 1.7 秒（`CAUGHT_SAY_S` 0、`CAUGHT_SHAKE_S` 1.7，接在音效尾巴）。
+- 過關：沖水＋yay 4 秒（`CHEER_S`），畫面中央「成功！」（`hud3d.CHEER_TEXT`），點一下或按 F 跳到成績單；`SceneManager.cheering`，成績單在歡呼後才出現（`menu3d`）。
+- 上課：12 秒（`CLASS_TIME_S`，原 5 秒，配電梯音樂，取代上課鐘），4 張照片（`intro3d.CLASS_SHOWN`），右下「按任意鍵略過」；上課 1 秒後（`CLASS_CALM_S`）按鍵或點一下跳過，音樂停止。
+- 聲音事件（`sound3d`，只讀遊戲）：排進隊伍、失去位置（`StallLines.joined`／`lost`；排第一個走進隔間不算）、推開沒鎖的有人隔間（`barged_count`）、被插隊（`cut_in_count`）、推門或按 E 發現阻塞（`found_poop`，同一間每節一次）、每下算到的用力（`push_count`）、玩家所在廁所的 NPC 開始使用、跑步時循環喘氣（`SceneManager.running`，停跑 0.3 秒後停止）。`Sounds.stop`、`stops`：上課結束停音樂、躲開後停 `spotted`。
+- `game3d`：上課與歡呼時點滑鼠也能略過。
+
 ### G4-11 平衡（第二輪）與手玩回饋
 
 - 使用者（2026-12-21）：G4-10 太容易；走廊人太多是主因。依手玩回饋直接調數字與修手感，未跑自動測試（demo 前趕時間；寫死舊數字、舊按鍵的測試之後再照新規格改，replay digest 也會變）。

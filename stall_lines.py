@@ -71,6 +71,10 @@ class StallLines:
         # while in it).
         self._player_out_since: float | None = None
         self._said = False  # G4-11: the one behind has said they will move up
+        # G5-3: how often the player has got a place in a line, and lost one
+        # (not by going in at its head), for the sounds (frontend3d.sound3d)
+        self.joined = 0
+        self.lost = 0
         # R1d-3c-2e: where the player's place in line was last frame, and
         # the place they may still stand at since the one ahead moved up
         # (since when). Where, not which: someone squeezing in ahead or going
@@ -114,6 +118,7 @@ class StallLines:
         if position is None:
             if mine is not None:
                 mine.remove(PLAYER)
+                self.lost += 1
             self._out_of_line()
             return
         joining = next(
@@ -133,6 +138,7 @@ class StallLines:
                 joining.remove(turned_away.npc)
                 turned_away.queue = None
             joining.join(PLAYER)
+            self.joined += 1
             if turned_away is not None:
                 self._turn_away(turned_away)
             place = self._next_place_before(joining)
@@ -166,6 +172,7 @@ class StallLines:
         out_s = now - self._player_out_since
         if out_s >= SAY_AFTER_S + TAKE_AFTER_S:
             mine.remove(PLAYER)
+            self.lost += 1
             self._out_of_line()
         elif out_s >= SAY_AFTER_S and not self._said:
             self._said = True
@@ -250,6 +257,7 @@ class StallLines:
         members = queue.members
         behind = members[index + 1] if index is not None and index + 1 < len(members) else None
         queue.remove(PLAYER)
+        self.lost += 1
         self._out_of_line()
         if isinstance(behind, NPC):
             self._notify(behind.MOVE_UP_LINE)
