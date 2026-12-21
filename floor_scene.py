@@ -387,6 +387,14 @@ class FloorScene(PlayScene):
         self.manager.floor = floor
         self.eye_elevation -= offset * FP_FLOOR_HEIGHT
 
+    def go_to_floor(self, floor: int) -> None:
+        """G4-9: the developer tools: on ``floor`` at once (any floor, the
+        roof too), standing on it, off any stairs, the eyes there too."""
+        if floor != self.floor:
+            self._change_floor(floor - self.floor)
+        self.elevation = self.eye_elevation = 0.0
+        self._auto_pitch, self._pitch_hold_s = False, 0.0
+
     def _tilt_on_stairs(self, dt: float, uphill: float | None) -> None:
         """Towards half the stairs' slope on a flight (more the more the
         player faces along it), back to level off it; not while the player

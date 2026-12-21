@@ -1,7 +1,8 @@
 """G4-9 (the user): the mechanics are too many to try out by hand, so the
 developer tools (``--debug`` or ``--speed``) put the game, at a letter's
 press, where one of them can be tried: a cramp now, a false alarm, the
-true urgency high, the break all but over (G4-9a).
+true urgency high, the break all but over (G4-9a); somewhere to stand
+(G4-9b).
 
 Each is a ``Scenario`` (Strategy): its ``key`` (a letter the game itself
 does not use), its ``name`` and ``apply(manager)``, which says what it did
@@ -12,6 +13,7 @@ from the game's random numbers, and none of it ever happens without them.
 
 from __future__ import annotations
 
+import math
 from abc import ABC, abstractmethod
 
 
@@ -103,9 +105,191 @@ class BellSoon(Scenario):
         return self.name
 
 
+# --- G4-9b: somewhere to stand ---------------------------------------------------
+
+
+class Teleport(Scenario):
+    """The player put somewhere at once (off the toilet, off the stairs,
+    on any floor), facing a way; what is there is as it was. A restroom is
+    one of the floor the player is on (the home floor's from the roof)."""
+
+    def _apply(self, manager) -> str:
+        from floor_scene import FloorScene
+
+        if not isinstance(manager.current_scene, FloorScene):
+            return "不在大地圖上"
+        return self._go(manager, manager.current_scene)
+
+    @abstractmethod
+    def _go(self, manager, scene) -> str:
+        ...
+
+    @staticmethod
+    def put(manager, scene, floor: int, point, toward) -> None:
+        """On ``floor``, the player's middle at ``point``, facing ``toward``
+        (a point, or a direction as (dx, dy) given as ``("way", dx, dy)``)."""
+        if toward[0] == "way":
+            dx, dy = toward[1], toward[2]
+        else:
+            dx, dy = toward[0] - point[0], toward[1] - point[1]
+        manager.stand_up()
+        scene.go_to_floor(floor)
+        player = manager.player
+        player.yaw_deg, player.pitch_deg = math.degrees(math.atan2(dy, dx)), 0.0
+        player.stagger_s = 0.0
+        player.set_body(player.body)  # (turned to it)
+        player.position.update(point[0] - player.width / 2, point[1] - player.height / 2)
+
+    @staticmethod
+    def room(manager, scene, own: bool):
+        """The player's own (or the other gender's) restroom (FloorRestroom)
+        and its floor."""
+        from caught import other_kind
+        from map_data import FLOORS, HOME_FLOOR, restroom_kind
+
+        floor = manager.floor if manager.floor in FLOORS else HOME_FLOOR
+        other = other_kind(manager.player.gender)
+        room = next(room for room in scene.plans[floor].npc_restrooms if (restroom_kind(room.room_id) != other) == own)
+        return room, floor
+
+    @staticmethod
+    def stalls(scene, room, floor) -> list:
+        return [scene.maps[floor].stall_manager.get_stall(config.stall_id) for config in room.map.stalls]
+
+    @classmethod
+    def empty_stall(cls, manager, scene, own: bool) -> str | None:
+        """Into an empty stall of the restroom (one nobody is lined up for
+        first, its door shut first; a door swinging shuts by itself): which
+        is said; None: none empty."""
+        room, floor = cls.room(manager, scene, own)
+        lines = {queue.stall: len(queue) for traffic in manager.school.traffic_at(room.room_id) for queue in traffic.queues}
+        empty = [
+            stall for stall in cls.stalls(scene, room, floor)
+            if stall.can_use() and not stall.clogged
+        ]
+        if not empty:
+            return None
+        stall = min(empty, key=lambda stall: (lines.get(stall, 0), not stall.door.is_fully_closed, stall.stall_id))
+        inward = stall.inward_direction
+        # by the toilet, where its user stands (clear of the door's swing)
+        cls.put(manager, scene, floor, stall.npc_use_point, ("way", -inward[0], -inward[1]))
+        return stall.stall_id
+
+
+class IntoOwnStall(Teleport):
+    """In an empty stall of the player's own restroom, its door shut."""
+
+    key, name = "t", "自己廁所的空隔間"
+
+    def _go(self, manager, scene) -> str:
+        stall = self.empty_stall(manager, scene, own=True)
+        return "沒有空隔間" if stall is None else f"{self.name} {stall}"
+
+
+class OtherEntrance(Teleport):
+    """Just inside the other gender's restroom, facing its stalls."""
+
+    key, name = "x", "異性廁所入口"
+
+    def _go(self, manager, scene) -> str:
+        room, floor = self.room(manager, scene, own=False)
+        points = [config.interaction_point for config in room.map.stalls]
+        toward = (sum(x for x, _ in points) / len(points), sum(y for _, y in points) / len(points))
+        self.put(manager, scene, floor, room.map.npc_layout.entry, toward)
+        return self.name
+
+
+class IntoOtherStall(Teleport):
+    """In an empty stall of the other gender's restroom, the break all but
+    over (the clearing out, the bell)."""
+
+    key, name = "y", "異性廁所的空隔間，下課剩 25 秒"
+    LEFT_S = 25.0
+
+    def _go(self, manager, scene) -> str:
+        stall = self.empty_stall(manager, scene, own=False)
+        if stall is None:
+            return "沒有空隔間"
+        manager.break_s = max(manager.break_s, manager.break_length_s - self.LEFT_S)
+        return f"{self.name}（{stall}）"
+
+
+class LongestLine(Teleport):
+    """At the back of the longest line (with room) of the player's own
+    restroom, in its circle: lined up from the next frame."""
+
+    key, name = "q", "最長隊伍的隊尾"
+
+    def _go(self, manager, scene) -> str:
+        room, floor = self.room(manager, scene, own=True)
+        found = [
+            (len(queue), queue.stall.stall_id, queue, point)
+            for traffic in manager.school.traffic_at(room.room_id)
+            for queue in traffic.queues
+            if (point := traffic.lines.join_point(queue)) is not None
+        ]
+        if not found:
+            return "沒有排得進去的隊伍"
+        length, stall_id, queue, point = max(found, key=lambda entry: (entry[0], entry[1]))
+        direction = queue.line.direction
+        self.put(manager, scene, floor, point, ("way", -direction[0], -direction[1]))
+        return f"{self.name}（{stall_id}，前面 {length} 人）"
+
+
+class Clogged(Teleport):
+    """Two stalls of the player's own restroom clogged (nobody in them),
+    the player at the door of the first."""
+
+    key, name = "g", "兩間馬桶阻塞"
+    COUNT = 2
+
+    def _go(self, manager, scene) -> str:
+        from stall import Availability
+
+        room, floor = self.room(manager, scene, own=True)
+        stalls = [
+            stall for stall in self.stalls(scene, room, floor)
+            if stall.occupant is None and stall.availability is Availability.AVAILABLE
+        ][: self.COUNT]
+        if not stalls:
+            return "沒有能阻塞的隔間"
+        for stall in stalls:
+            stall.clog()
+        first = stalls[0]
+        self.put(manager, scene, floor, first.interaction_point, ("way", *first.inward_direction))
+        return f"{self.name}（{'、'.join(stall.stall_id for stall in stalls)}）"
+
+
+class Roof(Teleport):
+    key, name = "h", "頂樓"
+
+    def _go(self, manager, scene) -> str:
+        from floor_plan import ROOF
+
+        x, y, width, height = scene.plans[ROOF].map.walkable_bounds
+        self.put(manager, scene, ROOF, (x + width / 2, y + height / 2), ("way", 0.0, 1.0))
+        return self.name
+
+
+class Track(Teleport):
+    """On the running track's south straight, facing along it."""
+
+    key, name = "j", "校園跑道"
+
+    def _go(self, manager, scene) -> str:
+        import campus_plan
+        from map_data import FLOORS
+
+        track = campus_plan.TRACK
+        point = campus_plan.to_map(track.middle_x, track.south + track.width / 2)
+        self.put(manager, scene, min(FLOORS), point, ("way", 1.0, 0.0))
+        return self.name
+
+
 def every_scenario() -> list[Scenario]:
     return [
         Cramp(), FalseAlarm(), Bump(), TrueUrgency(), OutOfTheAnus(), BellSoon(),
+        IntoOwnStall(), OtherEntrance(), IntoOtherStall(), LongestLine(), Clogged(), Roof(), Track(),
     ]
 
 

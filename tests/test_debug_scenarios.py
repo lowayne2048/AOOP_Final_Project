@@ -8,6 +8,7 @@ import pytest
 from debug_scenarios import BellSoon, OutOfTheAnus, Scenarios, TrueUrgency, every_scenario
 from felt_urgency import SETTINGS
 from scenes import GameState, SceneManager
+from stall_queue import PLAYER
 from tests.big_map import keys
 
 GAME_KEYS = set("wasdeklpmr")
@@ -125,3 +126,179 @@ def test_none_of_it_draws_the_games_random_numbers() -> None:
     for scenario in every_scenario():
         scenarios.press(scenario.key, manager)
     assert manager.rng.getstate() == state
+
+
+# --- G4-9b: somewhere to stand -------------------------------------------------
+
+
+def _free(manager) -> bool:
+    scene = manager.current_scene
+    return not scene.game_map.blocks_player(manager.player.rect)
+
+
+def _press(manager, key: str, scenarios: Scenarios | None = None) -> str:
+    said = (scenarios or Scenarios()).press(key, manager)
+    assert said
+    return said
+
+
+def _restroom(manager) -> str | None:
+    room = manager._restroom_here()
+    return None if room is None else room.room_id
+
+
+def _stall_around(manager):
+    at = manager.player.rect.center
+    return next((stall for stall in manager.current_scene.stall_manager.stalls.values() if stall.is_inside(at)), None)
+
+
+@pytest.mark.parametrize("gender, kind", [("male", "mens"), ("female", "womens")])
+def test_t_in_an_empty_stall_of_ones_own_its_door_shut_and_e_sits(gender, kind) -> None:
+    from pygame import K_e, KEYDOWN, event
+
+    manager = SceneManager(npc_traffic=False, rng_seed=0)
+    manager.start_game(gender)
+    said = _press(manager, "t")
+    stall = _stall_around(manager)
+    assert stall is not None and stall.restroom_id == kind and stall.stall_id in said
+    assert stall.occupant is None and stall.door.is_fully_closed and _free(manager)
+    manager.handle_event(event.Event(KEYDOWN, {"key": K_e}))
+    assert manager.defecation is not None and manager.defecation.stall is stall
+
+
+def test_t_from_the_roof_back_down_to_the_home_floor() -> None:
+    from map_data import HOME_FLOOR
+
+    manager = _game()
+    scenarios = Scenarios()
+    _press(manager, "h", scenarios)
+    _press(manager, "t", scenarios)
+    assert manager.floor == HOME_FLOOR and _stall_around(manager) is not None
+    assert manager.current_scene.eye_elevation == 0.0
+
+
+def test_t_with_every_door_open_the_one_it_is_in_shuts() -> None:
+    manager = _game()
+    for stall in manager.current_scene.stall_manager.stalls.values():
+        stall.door.request_open()
+    _run(manager, 0.3)  # (all swinging shut)
+    _press(manager, "t")
+    stall = _stall_around(manager)
+    assert not stall.door.is_fully_closed
+    _run(manager, 3.0)
+    assert stall.door.is_fully_closed
+
+
+def test_t_with_no_stall_empty_it_says_so_and_stays() -> None:
+    manager = _game()
+    for stall in manager.current_scene.stall_manager.stalls.values():
+        stall.clog()
+    before = manager.player.rect
+    assert _press(manager, "t") == "沒有空隔間" and manager.player.rect == before
+
+
+def test_x_just_inside_the_other_genders_facing_its_stalls() -> None:
+    manager = _game()
+    assert _press(manager, "x") == "異性廁所入口"
+    assert _restroom(manager) == "womens" and _free(manager)
+    assert -135 < manager.player.yaw_deg < -45  # (its stalls up the map)
+    _run(manager, 0.1)
+    assert _restroom(manager) == "womens"
+
+
+def test_y_in_an_empty_stall_of_the_other_genders_25_seconds_left() -> None:
+    from scenes import CLEAR_OUT_S
+
+    manager = _game()
+    said = _press(manager, "y")
+    stall = _stall_around(manager)
+    assert stall is not None and stall.restroom_id == "womens" and stall.stall_id in said
+    assert manager.break_left_s == pytest.approx(25.0) and 25.0 > CLEAR_OUT_S
+
+
+def test_q_at_the_back_of_the_longest_line_lined_up_next_frame() -> None:
+    manager = SceneManager(npc_traffic=True, rng_seed=0)
+    manager.start_game("male")
+    manager.felt.cramps.next_in_s = 999.0
+    (traffic,) = manager.school.traffic_at("mens")
+    standing = lambda queue: sum(member in traffic.lines._settled for member in queue.members)
+    for _ in range(90 * 60):  # (till two stand in one line)
+        manager.update(1 / 60, keys())
+        if max(standing(queue) for queue in traffic.queues) >= 2 and all(
+            standing(queue) == len(queue) for queue in traffic.queues
+        ):
+            break
+    longest = max(len(queue) for queue in traffic.queues)
+    assert longest >= 2
+    said = _press(manager, "q")
+    assert f"前面 {longest} 人" in said and _free(manager)
+    manager.update(1 / 60, keys())
+    place = manager._line_stall()
+    assert place is not None and place.stall_id in said
+    queue = traffic.queue_for(place)
+    assert queue.position_of(PLAYER) == longest == len(queue) - 1  # (at the back)
+
+
+def test_q_no_line_without_room() -> None:
+    from stall import Availability
+    from tests.big_map import restroom_traffic
+
+    traffic = restroom_traffic("mens")
+    queue = traffic.queues[0]
+    assert traffic.lines.join_point(queue) == queue.spot(0)  # (nobody in it)
+    queue.stall.set_availability(Availability.OUT_OF_ORDER)
+    assert traffic.lines.join_point(queue) is None
+
+
+def test_g_two_stalls_clogged_at_the_door_of_one() -> None:
+    manager = _game()
+    said = _press(manager, "g")
+    clogged = [stall for stall in manager.current_scene.stall_manager.stalls.values() if stall.clogged]
+    assert len(clogged) == 2 and all(stall.restroom_id == "mens" for stall in clogged)
+    assert all(stall.stall_id in said for stall in clogged)
+    at = manager.player.rect.center
+    assert clogged[0].is_near_interaction_point(at) and not clogged[0].is_inside(at) and _free(manager)
+
+
+def test_h_on_the_roof_its_wind_reached() -> None:
+    from floor_plan import ROOF
+
+    manager = _game()
+    assert _press(manager, "h") == "頂樓"
+    assert manager.floor == ROOF and manager.current_scene.eye_elevation == 0.0 and _free(manager)
+    _run(manager, 0.1)
+    assert manager.floor == ROOF and "頂樓的風" in manager.rewards.achievements.names
+
+
+def test_j_on_the_track_on_the_campus() -> None:
+    from map_data import FLOORS
+
+    manager = _game()
+    assert _press(manager, "j") == "校園跑道"
+    assert manager.floor == min(FLOORS) and _free(manager)
+    _run(manager, 0.1)
+    assert "跑道上的便意" in manager.rewards.achievements.names
+
+
+def test_the_body_turns_the_way_it_faces() -> None:
+    from body_shape import body_size
+
+    manager = _game()
+    player = manager.player
+    assert player.body is not None
+    _press(manager, "j")  # (along the track: across the map)
+    assert (player.width, player.height) == body_size(player.body, True)
+    _press(manager, "h")  # (down the map)
+    assert (player.width, player.height) == body_size(player.body, False)
+
+
+def test_each_place_off_the_toilet_first() -> None:
+    manager = _game()
+    scenarios = Scenarios()
+    _press(manager, "t", scenarios)
+    from pygame import K_e, KEYDOWN, event
+
+    manager.handle_event(event.Event(KEYDOWN, {"key": K_e}))
+    assert manager.defecation is not None
+    _press(manager, "h", scenarios)
+    assert manager.defecation is None

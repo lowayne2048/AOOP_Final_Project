@@ -256,6 +256,13 @@ class StallLines:
             place += 1
         return place
 
+    def join_point(self, queue: StallQueue) -> Point | None:
+        """G4-9: the circle the player steps into to join ``queue`` at its
+        back (None: no room in it)."""
+        if not self._has_room(queue):
+            return None
+        return self._place_now(queue, self._next_place(queue))
+
     def _next_place_before(self, queue: StallQueue) -> int:
         """The player just joined ``queue`` at its back: ahead of anyone
         still on their way to it (R1d-3c-2e: they stood there first)."""

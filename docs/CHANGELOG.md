@@ -1649,6 +1649,14 @@ Commit：419657f
 - 測試：新增 `tests/test_defecation.py`（6 個），`tests/big_map.get_it_out`（坐下後每 0.1 秒按一次 E 到拉完）。修改：`test_toilet_use` 的 `test_every_stall_can_be_used_to_win`、`test_using_the_other_restroom_still_counts`、`_win`（用 `get_it_out`），`test_success_freezes_the_game_and_records_the_attempt`（多一下，6.0→6.1 秒；最後便意 0），`test_use_requires_the_door_locked` → `test_use_needs_the_door_shut_not_locked`，`test_e_with_door_closed_but_unlocked_asks_to_lock_it` → `test_e_with_the_door_shut_but_unlocked_sits_down`；`test_caught::test_unseen_in_a_shut_stall_of_the_womens_a_boy_may_use_the_toilet`、`test_layout_prototypes::test_the_player_can_push_in_shut_lock_and_use_every_stall`、`test_floor_plan::test_walking_from_the_desk_into_a_stall_and_using_it_wins`、`test_stairs::test_going_up_a_floor_to_a_restroom_there_and_using_it_wins`（用 `get_it_out`）；`test_hud3d::test_the_keys_are_put_into_chinese_one_by_one`（「E：坐上馬桶」）。
 - 已知（未修）：`test_floor_plan::test_walking_from_the_desk_into_a_stall_and_using_it_wins` 從 B8（fb16319）起卡在走廊（2173, 489），前一個 commit 06949ac 通過；推測是 B8 的撞到倒退，與 G4-5a 無關。
 
+### G4-9b 測試情境：傳送
+
+- 使用者同意計畫（2026-12-21）：拆成 G4-9a、G4-9b；傳送後不自動暫停（需要時按 2）。
+- `debug_scenarios.py`：`Teleport` 抽象類別（起身、換層、站位、轉向並轉身體；廁所用玩家所在樓層的，頂樓時用 2F）與 7 個情境：T 自己廁所的空隔間（站在馬桶前 `npc_use_point`：隔間裡的互動點在門板掃過的範圍，門會卡在玩家身上）、X 異性廁所入口、Y 異性廁所的空隔間並把下課調到剩 25 秒、Q 自己廁所最長隊伍的隊尾、G 兩間隔間阻塞並站到第一間門外、H 頂樓、J 校園跑道。沒有空隔間或排得進去的隊伍時說明原因、不移動。
+- `floor_scene.py`：`FloorScene.go_to_floor(floor)`（換到任一層，高度與視線歸零）。`stall_lines.py`：`StallLines.join_point(queue)`（玩家排進去的白圈）。兩者只有除錯情境用。
+- 兩條 replay（遊戲迴圈）digest 不變。
+- 測試：`tests/test_debug_scenarios.py` 新增 14 個（每個傳送的結果、男女各一次的 T、從頂樓回 2F、門開著時站位不擋門、沒有空隔間、排隊下一幀就排進隊尾、`join_point` 沒位置時 None、身體跟著轉、先起身）。關閉檢查 20 項都會失敗。
+
 ### G4-9a 測試情境：便意與時間
 
 - 使用者（2026-12-21）：機制太多，已無法靠人力手測；`--debug` 或 `--speed` 時按字母鍵切到能測某個機制的情境。
