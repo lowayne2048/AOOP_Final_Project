@@ -261,6 +261,26 @@ def test_each_screen_is_drawn_as_the_thing_it_is() -> None:
             assert {"成績單", "及格"} <= words
 
 
+def test_the_report_card_names_the_achievements_reached() -> None:
+    """G4-8 (the user): their names only (as many as fit, and how many)."""
+    from achievements import Earned
+    from frontend3d.menu3d import ACHIEVED_CHARS, achieved_text
+
+    assert achieved_text([]) == "沒有"
+    assert achieved_text(["頂樓的風", "放風"]) == "頂樓的風、放風"
+    many = ["頂樓的風", "廁所巡禮", "放風", "跑道上的便意", "先買包衛生紙", "水聲好近", "差點翹課"]
+    text = achieved_text(many)
+    assert text.startswith("頂樓的風、") and text.endswith(f"等 {len(many)} 個") and len(text) <= ACHIEVED_CHARS
+    view = menu3d.MenuView(NodePath("render2d"))
+    for earned, shown in (([], "沒有"), ([Earned("放風", 1, 2.0)], "放風")):
+        game = _game()
+        game.frontend.manager.rewards.achievements.earned += earned
+        _put(game, GameState.GAME_OVER)
+        view.show(game.menu(), None, (1280, 720))
+        words = {node.node().getText() for node in view.root.findAllMatches("**/+TextNode")}
+        assert {"成就", shown} <= words
+
+
 def test_failing_the_view_trembles_looks_down_and_goes_dark() -> None:
     """G3: the live view (the camera after the game placed it), then black."""
     from frontend3d.failing3d import darkness

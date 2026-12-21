@@ -62,6 +62,21 @@ def test_the_belly_rumbles_once_as_an_omen_starts() -> None:
     assert len(VARIANTS["growl"]) == 3
 
 
+def test_an_achievement_reached_clicks() -> None:
+    """G4-8: one for each time any are reached (the menus' confirm for now)."""
+    from achievements import Earned
+    from scenes import SceneManager
+
+    assert cues(Snapshot(GameState.PLAYING), Snapshot(GameState.PLAYING, achieved=1)) == [Cue("achieved")]
+    assert cues(Snapshot(GameState.PLAYING, achieved=1), Snapshot(GameState.PLAYING, achieved=1)) == []
+    assert VARIANTS["achieved"] == ("confirm",)
+    manager = SceneManager(npc_traffic=False, rng_seed=3)
+    manager.start_game("male")
+    assert sound3d.snapshot(manager, None).achieved == 0
+    manager.rewards.achievements.earned.append(Earned("放風", 1, 2.0))
+    assert sound3d.snapshot(manager, None).achieved == 1
+
+
 def test_the_game_tells_the_sounds_of_its_omen() -> None:
     from scenes import SceneManager
 

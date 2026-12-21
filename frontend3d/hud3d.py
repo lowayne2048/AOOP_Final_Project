@@ -73,6 +73,11 @@ STRIP_M = 1.0  # round things (the track, the pond) in strips this deep
 FADE_S = 0.8
 SHADE_STEPS = 16  # (drawn again only this often in a fade)
 IN_CLASS_TEXT = "上課中……"
+# G4-8 (the user): an achievement reached: its name (never how much it
+# eased), this long, at the top in the middle.
+ACHIEVED_SHOW_S = 3.0
+ACHIEVED_PLACE = (640, 104)
+ACHIEVED_COLOR = (255, 214, 110)
 
 
 def gut_moves(manager) -> tuple[tuple, bool]:
@@ -94,6 +99,7 @@ class Hud:
     clock: str = ""  # M5-3b: which break (G4-4: not how long it has left)
     shade: int = 0  # M5-3b: how dark the screen is, of SHADE_STEPS
     in_class: bool = False
+    achieved: str = ""  # G4-8: the achievement(s) just reached ("": none)
 
 
 def chinese(hint: str) -> str:
@@ -169,7 +175,18 @@ def hud_of(manager) -> Hud | None:
         floor_name(manager.floor), tuple(lines),
         break_name(manager.break_number), shade_of(manager),
         manager.state is GameState.IN_CLASS,
+        achieved_now(manager),
     )
+
+
+def achieved_now(manager) -> str:
+    """G4-8: ``成就達成：頂樓的風`` for ACHIEVED_SHOW_S after it is reached
+    ("": none just now)."""
+    names = [
+        earned.name for earned in manager.rewards.achievements.earned
+        if earned.break_number == manager.break_number and 0 <= manager.break_s - earned.second < ACHIEVED_SHOW_S
+    ]
+    return f"成就達成：{'、'.join(names)}" if names else ""
 
 
 class Pace:
@@ -245,6 +262,8 @@ class HudView(Layer):
             # (well past the game's screen: the window's bars too)
             reach = 4 * max(SCREEN_SIZE)
             self.card((-reach, -reach, 3 * reach, 3 * reach), (0, 0, 0, round(255 * hud.shade / SHADE_STEPS)))
+        if hud.achieved:  # G4-8
+            self.text(hud.achieved, *ACHIEVED_PLACE, 30, ACHIEVED_COLOR, behind=DARK)
         if hud.in_class:
             self.text(IN_CLASS_TEXT, SCREEN_SIZE[0] / 2, SCREEN_SIZE[1] / 2, 44, WHITE)
 

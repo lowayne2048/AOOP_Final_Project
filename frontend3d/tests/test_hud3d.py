@@ -172,6 +172,28 @@ def test_the_gut_moves_each_moment_and_shakes_as_the_player_runs() -> None:
     assert view.colon.to_screen((0, 0)) == pytest.approx(GUT_AT)
 
 
+def test_an_achievement_reached_is_named_at_the_top_for_3_seconds() -> None:
+    """G4-8 (the user): only its name, never how much it eased."""
+    from achievements import Earned
+    from frontend3d.hud3d import ACHIEVED_SHOW_S
+
+    manager = replay.start_route("restroom")
+    assert hud_of(manager).achieved == ""
+    earned = manager.rewards.achievements.earned
+    earned.append(Earned("頂樓的風", manager.break_number, manager.break_s))
+    hud = hud_of(manager)
+    assert hud.achieved == "成就達成：頂樓的風"
+    view = HudView(NodePath("render2d"))
+    view.show(hud, SIZE)
+    assert "成就達成：頂樓的風" in {n.node().getText() for n in view.root.findAllMatches("**/+TextNode")}
+    earned.append(Earned("放風", manager.break_number, manager.break_s))
+    assert hud_of(manager).achieved == "成就達成：頂樓的風、放風"
+    manager.break_s += ACHIEVED_SHOW_S + 0.1
+    assert hud_of(manager).achieved == ""
+    earned.append(Earned("定力", manager.break_number - 1, manager.break_s))  # (another break's)
+    assert hud_of(manager).achieved == ""
+
+
 def test_the_gut_is_moved_by_the_felt_urgencys_waves_and_omen() -> None:
     """G4-6, G4-7: what Game3D hands the gut each frame."""
     from frontend3d.hud3d import gut_moves

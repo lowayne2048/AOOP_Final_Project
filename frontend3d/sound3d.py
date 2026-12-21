@@ -3,7 +3,8 @@ the frame before's, and what happened between plays (cues): the bell when
 a class starts and ends, the stall doors (a creak opening and shutting,
 the bolt), the flush when someone in a stall is done, the player's knock,
 the menus (hover, confirm), the failure and the results; G4-7: the belly
-rumbling as an omen starts (a cramp coming, or a false alarm told as one). Only read, as the
+rumbling as an omen starts (a cramp coming, or a false alarm told as one);
+G4-8: a click as an achievement is reached (the menus' confirm, for now). Only read, as the
 rest of frontend3d: nothing of the game's is changed, so the replay is the
 same with sound or without.
 
@@ -25,9 +26,10 @@ SOUNDS = ROOT / "assets" / "sounds" / "game"
 VOLUME = {
     "bell": 0.8, "creak": 0.55, "lock": 1.0, "unlock": 1.0, "knock": 0.9, "flush": 0.75,
     "hover": 0.5, "confirm": 0.7, "pass": 0.9, "fail_female": 0.9, "fail_male": 0.9, "failing": 0.8,
-    "growl": 0.9,
+    "growl": 0.9, "achieved": 0.8,
 }
-VARIANTS = {"creak": ("creak1", "creak2", "creak3"), "flush": ("flush1", "flush2", "flush3"), "growl": ("growl1", "growl2", "growl3")}
+VARIANTS = {"creak": ("creak1", "creak2", "creak3"), "flush": ("flush1", "flush2", "flush3"), "growl": ("growl1", "growl2", "growl3"),
+            "achieved": ("confirm",)}
 # The bolt apart from the door's creak (the user could not hear an NPC's):
 # one locks once the door has shut, and unlocks before it opens (both the
 # same frame in the game).
@@ -52,6 +54,7 @@ class Snapshot:
     focus: object = None  # the menu's button under the pointer or chosen (None: none)
     menu: str | None = None  # Menu.style of the menu shown
     omen: bool = False  # G4-7: the felt urgency's omen (felt_urgency.FeltUrgency.omen)
+    achieved: int = 0  # G4-8: how many achievements reached this game
 
 
 def snapshot(manager, scene, menu=None, pointer=None) -> Snapshot:
@@ -61,6 +64,7 @@ def snapshot(manager, scene, menu=None, pointer=None) -> Snapshot:
     session = manager.character_session
     now = Snapshot(manager.state, session.gender if session is not None else "male")
     now.omen = manager.felt is not None and manager.felt.omen
+    now.achieved = len(manager.rewards.achievements.earned)
     if menu is not None:
         now.menu = menu.style
         under = menu.button_at(pointer)
@@ -126,6 +130,8 @@ def cues(before: Snapshot | None, now: Snapshot) -> list[Cue]:
                 found.append(Cue("flush", where))
         if now.omen and not before.omen:
             found.append(Cue("growl"))  # (heard wherever the player is: their own belly)
+        if now.achieved > before.achieved:
+            found.append(Cue("achieved"))
     return found
 
 

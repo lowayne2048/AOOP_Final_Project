@@ -155,19 +155,39 @@ def menu_of(manager, fullscreen: bool = False) -> Menu | None:
     return None
 
 
+# The report card's table: its top line, each row's height (G4-8: five rows).
+REPORT_TOP, REPORT_ROW, REPORT_ROWS = 182, 40, 5
+ACHIEVED_CHARS = 28  # (as many as the row holds, at its size)
+
+
+def achieved_text(names: list[str]) -> str:
+    """G4-8: the achievements reached, as many as fit (and how many more)."""
+    if not names:
+        return "沒有"
+    shown = []
+    for name in names:
+        if len("、".join(shown + [name])) > ACHIEVED_CHARS - 5:
+            break
+        shown.append(name)
+    more = len(names) - len(shown)
+    return "、".join(shown) + (f" 等 {len(names)} 個" if more else "")
+
+
 def _report_card(manager, attempt, won: bool, results_s: float) -> Menu:
     """G3: the results, a report card (hud.ResultsPanel's place)."""
     why = "及時趕上了！" if won else REASONS.get(manager.failure_reason.value, "")
     rows = (("結果", "成功" if won else "失敗", (46, 130, 80) if won else (190, 52, 52)),
             ("原因", why, INK),
             ("撐到", f"第 {attempt.breaks} 節下課 第 {attempt.break_s:.1f} 秒", INK),
-            ("名次", f"排行榜第 {manager.last_place} 名", INK))
+            ("名次", f"排行榜第 {manager.last_place} 名", INK),
+            ("成就", achieved_text(manager.rewards.achievements.names), INK))  # G4-8
     texts = [("成績單", 122, 42, INK), ("等廁所模擬器　期末成績", 160, 19, QUIET)]
     for index, (label, value, color) in enumerate(rows):
-        y = 205 + 45 * index
-        texts += [(label, y, 22, QUIET, 330, "left"), (value, y, 26, color, 452, "left")]
-    texts.append(("排行榜", 398, 22, QUIET, 330, "left"))
-    texts += [(record_line(place, record), 404 + 29 * place, 17, INK, 330, "left")
+        y = REPORT_TOP + REPORT_ROW / 2 + REPORT_ROW * index
+        size = 26 if label != "成就" else 20
+        texts += [(label, y, 22, QUIET, 330, "left"), (value, y, size, color, 452, "left")]
+    texts.append(("排行榜", 410, 22, QUIET, 330, "left"))
+    texts += [(record_line(place, record), 416 + 28 * place, 17, INK, 330, "left")
               for place, record in enumerate(manager.leaderboard.top(5), 1)]
     texts.append(("點一下回到選角色", 590, 19, QUIET))
     return Menu(
@@ -394,9 +414,9 @@ class MenuView(Layer):
         self.card(menu.panel, (251, 248, 240))
         self.outline((x + 18, y + 18, width - 36, height - 36), (196, 78, 70), 2)
         self.outline((x + 24, y + 24, width - 48, height - 48), (196, 78, 70), 1)
-        for row in range(5):
-            self.card((310, 182 + 45 * row, 660, 1.5), (200, 196, 186))
-        self.card((436, 182, 1.5, 180), (200, 196, 186))
+        for row in range(REPORT_ROWS + 1):
+            self.card((310, REPORT_TOP + REPORT_ROW * row, 660, 1.5), (200, 196, 186))
+        self.card((436, REPORT_TOP, 1.5, REPORT_ROW * REPORT_ROWS), (200, 196, 186))
         (won,) = menu.extra
         red = (204, 48, 48, 210)
         self.ring(872, 480, (52, 52), (60, 60), red, red)

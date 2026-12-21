@@ -1649,6 +1649,15 @@ Commit：419657f
 - 測試：新增 `tests/test_defecation.py`（6 個），`tests/big_map.get_it_out`（坐下後每 0.1 秒按一次 E 到拉完）。修改：`test_toilet_use` 的 `test_every_stall_can_be_used_to_win`、`test_using_the_other_restroom_still_counts`、`_win`（用 `get_it_out`），`test_success_freezes_the_game_and_records_the_attempt`（多一下，6.0→6.1 秒；最後便意 0），`test_use_requires_the_door_locked` → `test_use_needs_the_door_shut_not_locked`，`test_e_with_door_closed_but_unlocked_asks_to_lock_it` → `test_e_with_the_door_shut_but_unlocked_sits_down`；`test_caught::test_unseen_in_a_shut_stall_of_the_womens_a_boy_may_use_the_toilet`、`test_layout_prototypes::test_the_player_can_push_in_shut_lock_and_use_every_stall`、`test_floor_plan::test_walking_from_the_desk_into_a_stall_and_using_it_wins`、`test_stairs::test_going_up_a_floor_to_a_restroom_there_and_using_it_wins`（用 `get_it_out`）；`test_hud3d::test_the_keys_are_put_into_chinese_one_by_one`（「E：坐上馬桶」）。
 - 已知（未修）：`test_floor_plan::test_walking_from_the_desk_into_a_stall_and_using_it_wins` 從 B8（fb16319）起卡在走廊（2173, 489），前一個 commit 06949ac 通過；推測是 B8 的撞到倒退，與 G4-5a 無關。
 
+### G4-8b 成就的提示與成績單
+
+- 使用者：達成只顯示名稱，不顯示減多少。
+- `hud3d`：`Hud.achieved`、`achieved_now`：達成後 3 秒（`ACHIEVED_SHOW_S`，同一節下課）在上方中間顯示「成就達成：名稱」（同時達成的以「、」連接），金黃色。
+- `sound3d`：`Snapshot.achieved`（這局達成幾個），增加時播 `achieved`（暫用選單的 `confirm`）。
+- `menu3d`：成績單多一列「成就」（`achieved_text`：放得下幾個就列幾個，其餘「等 N 個」；沒有就「沒有」），表格 5 列（`REPORT_TOP`、`REPORT_ROW` 40、`REPORT_ROWS`），排行榜往下移。
+- `restroom` 的 `--panda --offscreen` digest 不變。
+- 測試：新增 `test_hud3d::test_an_achievement_reached_is_named_at_the_top_for_3_seconds`、`test_sound3d::test_an_achievement_reached_clicks`、`test_menu3d::test_the_report_card_names_the_achievements_reached`。
+
 ### G4-8a 成就
 
 - 使用者同意計畫（2026-12-21）：清單照初稿 11 個，只算這一局，每個都減 5%。之後使用者再加 10 個：You can't see me、橄欖球員、狗屎運、懸崖勒馬、控分狂魔、天荒地老、頗有故人之姿、血海深仇、壓線、一次就中（後兩個過關時判定，只記名稱）；不要忘了鎖門、樓梯健將。
