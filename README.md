@@ -8,7 +8,20 @@ AOOP（物件導向程式設計）課程期末專題。Python 3.12 開發：遊�
 
 企劃書見 [PROJECT_PROPOSAL.md](PROJECT_PROPOSAL.md)，企劃與實作的差異見 [docs/PROPOSAL_VS_IMPLEMENTATION.md](docs/PROPOSAL_VS_IMPLEMENTATION.md)。
 
-**目錄**：[安裝與執行](#安裝與執行)｜[怎麼玩](#怎麼玩)｜[設計細節（劇透）](#設計細節劇透)｜[專案結構](#專案結構)｜[OOP 架構](#oop-架構)｜[技術特點](#技術特點)｜[與企劃書的差異](#與企劃書的差異)｜[開發者資訊](#開發者資訊)
+**目錄**：[遊戲畫面](#遊戲畫面)｜[安裝與執行](#安裝與執行)｜[怎麼玩](#怎麼玩)｜[設計細節（劇透）](#設計細節劇透)｜[專案結構](#專案結構)｜[OOP 架構](#oop-架構)｜[技術特點](#技術特點)｜[與企劃書的差異](#與企劃書的差異)｜[開發者資訊](#開發者資訊)
+
+## 遊戲畫面
+
+| | | |
+|---|---|---|
+| ![封面](docs/screenshots/cover.jpg) | ![選角色](docs/screenshots/start.jpg) | ![教室](docs/screenshots/desk.jpg) |
+| 封面 | 選角色：男廁門、女廁門、排行榜、緊急出口 | 下課鐘響，從座位出發；左上角的大腸正在絞痛 |
+| ![走廊](docs/screenshots/hallway.jpg) | ![排隊](docs/screenshots/line.jpg) | ![跑道](docs/screenshots/track.jpg) |
+| 走廊上去廁所的人潮 | 排隊：站進地上的白圈才算加入隊伍 | 走出教學大樓到操場，達成成就 |
+| ![暫停](docs/screenshots/pause.jpg) | ![隔間](docs/screenshots/stall.jpg) | ![成績單](docs/screenshots/results.jpg) |
+| 暫停選單 | 鎖門、坐上馬桶，連按用力 | 過關後的成績單 |
+
+截圖由 `tools/readme_shots.py` 在遊戲裡實際執行拍下（種子 7）。
 
 ## 安裝與執行
 
@@ -251,9 +264,9 @@ AOOP_Final_Project/
 ├── frontend3d/          Panda3D 畫面（只讀遊戲狀態）：建築、人物、介面、聲音
 │   └── tests/           畫面端的測試
 ├── tests/               模擬端的 pytest 測試
-├── tools/               輔助工具：音效截取、開場照片、校園俯視圖、NPC 行為探查（probes/）
+├── tools/               輔助工具：音效截取、開場照片、README 截圖、校園俯視圖、NPC 行為探查（probes/）
 ├── assets/              字型（fonts/）、開場照片（intro/）、音效（sounds/，來源見 CREDITS.md）
-├── docs/                設計文件、版本紀錄、開發歷程、狀態圖（diagrams/）
+├── docs/                設計文件、版本紀錄、開發歷程、狀態圖（diagrams/）、README 截圖（screenshots/）
 ├── PROJECT_PROPOSAL.md  原企劃書
 └── saves/               排行榜（執行時產生，不進 Git）
 ```
@@ -545,6 +558,13 @@ python -m pytest -q -n auto --dist worksteal
 ```
 
 用 pytest-xdist 平行執行，全套約 4 分鐘（16 核心）；只跑少數測試時可以不加 `-n`。3D 版的測試在 `frontend3d/tests`。
+
+### README 截圖
+
+```bash
+python tools/readme_shots.py              # 重拍 docs/screenshots/ 的 9 張（要跑幾分鐘，會開一個遊戲視窗）
+python tools/readme_shots.py --only line  # 只重拍其中幾張
+```
 
 ### 文件
 
