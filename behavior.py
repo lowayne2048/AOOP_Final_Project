@@ -17,7 +17,7 @@ BehaviorContext = Mapping[str, object]
 class NPCBehavior(ABC):
     overrides_personality = False
     # How long (seconds) an NPC doing this stays in the stall.
-    DURATION_RANGE_S: tuple[float, float] = (15.0, 45.0)
+    DURATION_RANGE_S: tuple[float, float] = (10.0, 25.0)  # (G4-10: was 15-45)
 
     def get_duration(self, npc: NPC, rng: Random) -> float:
         low, high = self.DURATION_RANGE_S
@@ -69,7 +69,7 @@ class LongUseBehavior(NPCBehavior):
     phone: from outside nobody can tell which, so one kind). Its knock and
     door lines are the NPC's own (personality)."""
 
-    DURATION_RANGE_S = (60.0, 150.0)
+    DURATION_RANGE_S = (30.0, 60.0)  # (G4-10: was 60-150)
 
     def can_start(
         self,

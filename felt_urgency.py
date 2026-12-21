@@ -43,10 +43,13 @@ class FeltSettings:
     # ``cramp_every_s`` apart (end to start; at a true 100 ``sooner`` of
     # it), never within ``cramp_cooldown_s`` of the last one's end.
     first_cramp_s: tuple[float, float] = (3.0, 8.0)
-    cramp_every_s: float = 50.0
+    cramp_every_s: float = 70.0  # (G4-10: was 50)
     sooner: float = 0.5
     cramp_cooldown_s: float = 10.0
-    cramp_s: tuple[float, float] = (8.0, 25.0)
+    cramp_s: tuple[float, float] = (5.0, 12.0)  # (G4-10: was 8-25)
+    # G4-10 (the user): no cramp from the class on into the next break: its
+    # first this long into it (the first break's: first_cramp_s)
+    break_first_cramp_s: tuple[float, float] = (25.0, 60.0)
     cramp_level: tuple[float, float] = (85.0, 97.0)  # (%: from the descending colon to the rectum)
     cramp_sway: float = 6.0  # in and out about its level, % each way
     cramp_sway_s: tuple[float, float] = (1.8, 3.2)  # (once in and out)
@@ -58,14 +61,17 @@ class FeltSettings:
     # bump adds ``bump_on_top``.
     bump_level: tuple[float, float] = (85.0, 95.0)
     bump_hold_s: tuple[float, float] = (2.0, 8.0)
-    bump_back_s: float = 14.0
+    bump_back_s: float = 8.0  # (G4-10: was 14)
     bump_on_top: float = 5.0
     # A class: worse or better (each this much, going over
     # ``class_fade_s`` of the next break), or to the brink of the anus
     # (held, then back over ``brink_back_s``); this likely each.
-    class_odds: tuple[float, float, float] = (0.4, 0.4, 0.2)  # (better, worse, the brink)
-    class_change: tuple[float, float] = (10.0, 25.0)
-    class_fade_s: float = 60.0
+    # G4-10 (the user): a break starts anywhere, below the true one too
+    class_odds: tuple[float, float, float] = (0.5, 0.35, 0.15)  # (better, worse, the brink)
+    class_change: tuple[float, float] = (5.0, 20.0)  # (worse)
+    class_better: tuple[float, float] = (20.0, 60.0)
+    class_fade_s: float = 40.0
+    lowest: float = -40.0  # (below 0: the slime back up to the ascending colon)
     brink_level: tuple[float, float] = (95.0, 99.0)
     brink_hold_s: tuple[float, float] = (3.0, 6.0)
     brink_back_s: float = 15.0
@@ -81,7 +87,7 @@ class FeltSettings:
     still_most: float = 97.0
     most: float = 105.0
     rise_per_s: float = 40.0  # (shooting up: a bump's held 2 s at the least)
-    fall_per_s: float = 6.0
+    fall_per_s: float = 15.0  # (G4-10: was 6)
     over_fail_s: float = 3.0
     # Catching up: the true one from ``catch_up_from`` on and this one
     # ``catch_up_gap`` short of it, no bump for ``catch_up_after_s``: a
@@ -461,7 +467,7 @@ class ClassShift(Distortion):
         draw = rng.random()
         self.change, self.since_s = 0.0, 0.0
         if draw < better:
-            self.change, way = -rng.uniform(*settings.class_change), "better"
+            self.change, way = -rng.uniform(*settings.class_better), "better"
         elif draw < better + worse:
             self.change, way = rng.uniform(*settings.class_change), "worse"
         else:
@@ -494,7 +500,7 @@ class Bounds:
         may it go over 100)."""
         settings = self.settings
         most = settings.most if reading.moving and rushing else settings.still_most
-        return max(0.0, min(most, wanted))
+        return max(settings.lowest, min(most, wanted))
 
     def floor(self, value: float, reading: Reading) -> float:
         """From ``floor_from`` on, never below the true urgency."""
@@ -595,6 +601,10 @@ class FeltUrgency:
         """A class: worse, better or to the brink (``caught_short``: the
         brink anyway, G4-5b) at the next break."""
         self.bump.going = False
+        # G4-10 (the user): the cramp over; the next not at the break's start
+        cramps = self.cramps
+        cramps.now, cramps.cooling_s, cramps.omen_s = None, 0.0, 0.0
+        cramps.next_in_s = cramps.rng.uniform(*self.settings.break_first_cramp_s)
         return self.class_shift.to_class(self.rng, brink=caught_short)
 
     def relieve_to(self, value: float, left: float) -> None:

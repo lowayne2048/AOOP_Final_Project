@@ -46,7 +46,7 @@ class TroubleSettings:
     # Whoever has used a stall clogs it at this; going ahead of the player
     # in their line, at the other.
     clog_chance: float = 0.03
-    clog_chance_ahead: float = 0.30
+    clog_chance_ahead: float = 0.05  # (G4-10: was 0.30)
     # Clogged the break before: stays clogged, out of order, mended.
     after_clogged: tuple[float, float, float] = (0.3, 0.4, 0.3)
     after_clogged_players: tuple[float, float, float] = (0.2, 0.6, 0.2)

@@ -165,11 +165,11 @@ def hud_of(manager) -> Hud | None:
     # G4-1 (the user): the lasting urgency and a while's are one slime;
     # G4-6 (the user): what is shown is the felt urgency, the warning too
     # (nothing on the screen is to be trusted)
-    from frontend3d.colon3d import FILL_STEPS, MOST_FILL
+    from frontend3d.colon3d import FILL_STEPS, LOWEST_FILL, MOST_FILL
     from scenes import GameState
 
     felt = urgency.total_urgency if manager.felt is None else manager.felt.value
-    fill = round(FILL_STEPS * max(0.0, min(felt / 100, MOST_FILL))) / FILL_STEPS
+    fill = round(FILL_STEPS * max(LOWEST_FILL, min(felt / 100, MOST_FILL))) / FILL_STEPS
     return Hud(
         fill, round(felt), felt >= WARNING_AT,
         floor_name(manager.floor), tuple(lines),

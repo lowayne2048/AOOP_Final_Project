@@ -80,6 +80,10 @@ OPEN_HALF, OPEN_S, OPEN_AT = 6.0, 1.0, 0.97
 # at MOST_FILL (felt_urgency's most, 105%); G4-6.1 (the user): one strand,
 # as wide as at the anus, not a drop on a thread.
 MOST_FILL = 1.05
+# G4-10 (the user): below 0 (the felt urgency's lowest, -40%) the slime
+# goes back from the flexure, at LOWEST_FILL up the ascending colon
+# (ASCENDING of the way from the caecum to the flexure)
+LOWEST_FILL, ASCENDING = -0.4, 0.3
 DROP_PX = 14.0
 LIP_PX = 1.9  # the ring of muscle at the anus, each side
 SLIME_FILL = 0.7  # of the gut's half-width round it
@@ -242,7 +246,11 @@ def slime_reach(fill: float) -> int:
     to the flexure, at OPEN_AT to the anal canal, at 1 through it (G4-6)."""
     gut = shape()
     start, canal, last = flexure(), gut.canal, gut.gut - 1
-    fill = max(0.0, min(1.0, fill))
+    if fill < 0:
+        low = round(ASCENDING * start)
+        part = max(0.0, 1 - fill / LOWEST_FILL)
+        return low + round(part * (start - low)) + 1
+    fill = min(1.0, fill)
     if fill <= OPEN_AT:
         return start + round(fill / OPEN_AT * (canal - 1 - start)) + 1
     return canal + round((fill - OPEN_AT) / (1 - OPEN_AT) * (last - canal)) + 1
