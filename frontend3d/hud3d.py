@@ -75,6 +75,15 @@ SHADE_STEPS = 16  # (drawn again only this often in a fade)
 IN_CLASS_TEXT = "上課中……"
 
 
+def gut_moves(manager) -> tuple[tuple, bool]:
+    """G4-6, G4-7: what moves the gut, from the felt urgency: its waves
+    (felt_urgency.Wave) and whether in an omen (trembling)."""
+    felt = manager.felt
+    if felt is None:
+        return (), False
+    return tuple(felt.waves), felt.omen
+
+
 @dataclass(frozen=True)
 class Hud:
     fill: float  # G4-6: the felt urgency (0-1, over 1 out of the anus; in colon3d.FILL_STEPS; colon3d puts it along the gut)
@@ -202,13 +211,13 @@ class HudView(Layer):
         self.gut = self.colon.box
         self.gut.hide()
 
-    def tick(self, dt: float, running: bool, waves=()) -> None:
+    def tick(self, dt: float, running: bool, waves=(), omen: bool = False) -> None:
         """G4-3: the gut squeezing, its anus, shaking as the player runs;
         G4-6: each of the felt urgency's ``waves`` (felt_urgency.Wave) it has
-        not started yet."""
+        not started yet; G4-7: trembling in its ``omen``."""
         self.colon.squeeze(waves)
         if not self.gut.isHidden():
-            self.colon.tick(dt, running)
+            self.colon.tick(dt, running, omen)
 
     def show(self, hud: Hud | None, size: tuple[int, int]) -> None:
         if (hud, size) == self._shown:

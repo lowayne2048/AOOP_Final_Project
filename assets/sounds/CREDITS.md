@@ -13,4 +13,5 @@
 | `fail_female` | `aww-im-a-failure.mp3` | myinstants |
 | `fail_male` | `failure_QNQBqjY.mp3` | myinstants |
 | `failing` | `chicken-on-tree-screaming.mp3` | myinstants |
+| `growl1`～`growl3` | `539219__alejandrodiaz17__stomach-growls-after-drinking.m4a` | Freesound 539219（alejandrodiaz17），CC0 |
 | `bell` | （無） | `make_sounds.py` 合成（西敏寺鐘聲的前兩句） |

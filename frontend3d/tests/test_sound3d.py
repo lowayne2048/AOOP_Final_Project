@@ -52,6 +52,29 @@ def test_someone_done_in_a_stall_flushes() -> None:
     assert cues(Snapshot(GameState.PLAYING), using) == []
 
 
+def test_the_belly_rumbles_once_as_an_omen_starts() -> None:
+    """G4-7 (the user): before a cramp the belly rumbles."""
+    calm, omen = Snapshot(GameState.PLAYING), Snapshot(GameState.PLAYING, omen=True)
+    assert cues(calm, omen) == [Cue("growl")]
+    assert cues(omen, omen) == [] and cues(omen, calm) == []
+    assert _heard(Snapshot(GameState.PAUSED, omen=True), omen) == []  # (not again back from the pause)
+    assert loudness(Cue("growl"), None) > 0 and loudness(Cue("growl"), restroom_id("mens", 2)) > 0
+    assert len(VARIANTS["growl"]) == 3
+
+
+def test_the_game_tells_the_sounds_of_its_omen() -> None:
+    from scenes import SceneManager
+
+    manager = SceneManager(npc_traffic=False, rng_seed=3)
+    manager.start_game("male")
+    assert not sound3d.snapshot(manager, None).omen
+    manager.felt.cramps.soon(0.0)
+    from tests.big_map import keys
+
+    manager.update(1 / 60, keys())
+    assert sound3d.snapshot(manager, None).omen
+
+
 def test_the_menus_click_when_another_button_is_pointed_at() -> None:
     before = Snapshot(GameState.START, focus="male", menu="choose")
     assert _heard(before, Snapshot(GameState.START, focus="female", menu="choose")) == ["hover"]

@@ -30,6 +30,7 @@ FADE_S = 0.01
 
 DOOR = "846922__onursamli__wooden-door-1-open-close-lock.wav"
 FLUSH = "沖水聲.wav"
+GROWL = "539219__alejandrodiaz17__stomach-growls-after-drinking.m4a"
 # name: (source, start s, end s or None, gain, fade out s)
 CUTS: dict[str, tuple[str, float, float | None, float, float]] = {
     "creak1": ("creak1.ogg", 0.0, None, 0.8, FADE_S),
@@ -47,6 +48,11 @@ CUTS: dict[str, tuple[str, float, float | None, float, float]] = {
     "fail_female": ("aww-im-a-failure.mp3", 0.0, None, 1.0, 0.1),
     "fail_male": ("failure_QNQBqjY.mp3", 0.0, None, 1.0, 0.1),
     "failing": ("chicken-on-tree-screaming.mp3", 0.0, 2.9, 1.0, 0.6),  # scenes.FAILING_S 2.5
+    # G4-7: the belly rumbling before a cramp (chosen by where it sounds
+    # lowest and fullest; the user to listen)
+    "growl1": (GROWL, 28.6, 30.2, 1.0, 0.2),
+    "growl2": (GROWL, 151.0, 152.9, 1.0, 0.2),
+    "growl3": (GROWL, 176.9, 178.6, 1.0, 0.2),
 }
 # The bell (the Westminster quarters, as Taiwan's schools ring them): two
 # phrases of four, each note a struck bell (a few partials, dying away).

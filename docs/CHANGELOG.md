@@ -1649,6 +1649,15 @@ Commit：419657f
 - 測試：新增 `tests/test_defecation.py`（6 個），`tests/big_map.get_it_out`（坐下後每 0.1 秒按一次 E 到拉完）。修改：`test_toilet_use` 的 `test_every_stall_can_be_used_to_win`、`test_using_the_other_restroom_still_counts`、`_win`（用 `get_it_out`），`test_success_freezes_the_game_and_records_the_attempt`（多一下，6.0→6.1 秒；最後便意 0），`test_use_requires_the_door_locked` → `test_use_needs_the_door_shut_not_locked`，`test_e_with_door_closed_but_unlocked_asks_to_lock_it` → `test_e_with_the_door_shut_but_unlocked_sits_down`；`test_caught::test_unseen_in_a_shut_stall_of_the_womens_a_boy_may_use_the_toilet`、`test_layout_prototypes::test_the_player_can_push_in_shut_lock_and_use_every_stall`、`test_floor_plan::test_walking_from_the_desk_into_a_stall_and_using_it_wins`、`test_stairs::test_going_up_a_floor_to_a_restroom_there_and_using_it_wins`（用 `get_it_out`）；`test_hud3d::test_the_keys_are_put_into_chinese_one_by_one`（「E：坐上馬桶」）。
 - 已知（未修）：`test_floor_plan::test_walking_from_the_desk_into_a_stall_and_using_it_wins` 從 B8（fb16319）起卡在走廊（2173, 489），前一個 commit 06949ac 通過；推測是 B8 的撞到倒退，與 G4-5a 無關。
 
+### G4-7b 預兆時大腸輕抖、肚子咕嚕
+
+- 使用者：絞痛前的預兆是肚子咕嚕、大腸輕抖。
+- `colon3d.Tremble`：預兆時一陣一陣輕抖（每陣 0.3 秒、間隔 0.3 秒，最多 0.6 px，8、11 Hz；跑步的震動是 1.2 px），跑不跑都抖，和 `Shake` 相加；`ColonView.tick(dt, running, omen)`。`hud3d.gut_moves(manager)`：從假便意讀蠕動與預兆，`HudView.tick` 多 `omen`，`Game3D` 每幀用它。
+- `sound3d`：`Snapshot.omen`，預兆開始時播 `growl`（`growl1`～`growl3` 隨機，到處都聽得到，音量 0.9）。`tools/make_sounds.py` 從 Freesound 539219（alejandrodiaz17，CC0）截三段（28.6～30.2、151.0～152.9、176.9～178.6 秒，用音量與主頻挑主頻低、有聲多的段落，待使用者聽過再換）；原始檔移到 `assets/sounds/source/`（不進 git）；`CREDITS.md` 加一列。
+- `restroom` 的 `--panda --offscreen` digest 不變。
+- 測試：新增 `test_colon3d::test_in_an_omen_the_gut_trembles_a_little_in_bursts_and_is_still_after`、`test_hud3d::test_the_gut_is_moved_by_the_felt_urgencys_waves_and_omen`、`test_sound3d::test_the_belly_rumbles_once_as_an_omen_starts`、`test_the_game_tells_the_sounds_of_its_omen`。修改：`test_hud3d::test_the_gut_moves_each_moment_and_shakes_as_the_player_runs`（多檢查預兆時會抖、預兆結束就停）。
+- 已知（未修，HEAD 455c080 一樣）：`test_game3d` 5 個失敗，見 `NOTES.md`。
+
 ### G4-7a 預兆、假警報、獎勵也減假便意
 
 - 使用者同意計畫（2026-12-21）：每次絞痛前都有預兆；假警報平均 90 秒一次、一半有預兆；獎勵的假便意立刻多減同樣的量、20 秒淡掉。

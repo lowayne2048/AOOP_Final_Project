@@ -7,7 +7,7 @@ from math import inf
 import pytest
 
 from frontend3d import colon3d
-from frontend3d.colon3d import DROP_PX, MOST_FILL, OPEN_AT, OPEN_S, Peristalsis, Shake, Sphincter, pose, shape, walls
+from frontend3d.colon3d import DROP_PX, MOST_FILL, OPEN_AT, OPEN_S, Peristalsis, Shake, Sphincter, Tremble, pose, shape, walls
 
 
 @pytest.fixture(autouse=True)
@@ -204,6 +204,23 @@ def test_running_the_gut_buzzes_as_a_phone_and_it_stops_after() -> None:
         assert flips > 0.4 * len(moves)
     after = [shake.tick(1 / 60, False) for _ in range(round(colon3d.SETTLE_S * 60))]
     assert after[-1] == (0.0, 0.0, 0.0)
+
+
+def test_in_an_omen_the_gut_trembles_a_little_in_bursts_and_is_still_after() -> None:
+    """G4-7 (the user): before a cramp the gut trembles a little (less than
+    the buzz of running), on and off."""
+    tremble = Tremble()
+    assert tremble.tick(1.0, False) == (0.0, 0.0, 0.0)
+    moves = [tremble.tick(1 / 120, True) for _ in range(240)]
+    still = [move == (0.0, 0.0, 0.0) for move in moves]
+    assert 0.3 < sum(still) / len(still) < 0.7  # (in bursts)
+    for across, down, tilt in moves:
+        assert abs(across) <= colon3d.TREMBLE_PX and abs(down) <= colon3d.TREMBLE_PX and tilt == 0
+    assert colon3d.TREMBLE_PX < colon3d.BUZZ_PX
+    assert max(max(abs(a), abs(d)) for a, d, _ in moves) > 0.6 * colon3d.TREMBLE_PX
+    flips = sum(1 for a, b in zip(moves, moves[1:]) if a[0] * b[0] < 0)
+    assert flips >= 8  # (to and fro, not a swing)
+    assert tremble.tick(1 / 60, False) == (0.0, 0.0, 0.0)
 
 
 def test_the_gut_bulges_in_pouches_but_not_at_the_rectum() -> None:

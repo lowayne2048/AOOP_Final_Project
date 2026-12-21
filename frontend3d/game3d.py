@@ -356,7 +356,7 @@ class Game3D:
         self.previous = now
         self.frame_times = (self.frame_times + [dt * 1000])[-120:]
         self._read_mouse()
-        from frontend3d.hud3d import hud_of
+        from frontend3d.hud3d import gut_moves, hud_of
         from frontend3d.menu3d import on_screen
 
         pointer = on_screen(self._pointer(), self._window_size())
@@ -371,7 +371,7 @@ class Game3D:
         manager = self.frontend.manager
         intro = manager.state in (GameState.LOADING, GameState.FLY_IN)
         self.hud_view.show(None if intro else hud_of(manager), self._window_size())
-        self.hud_view.tick(dt, self.pace.running(manager), () if manager.felt is None else manager.felt.waves)
+        self.hud_view.tick(dt, self.pace.running(manager), *gut_moves(manager))
         self.intro_view.show(manager, self._window_size())
         if self.tools is not None:
             self._show_tools()

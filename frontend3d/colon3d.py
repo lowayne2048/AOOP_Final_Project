@@ -19,7 +19,8 @@ G4-3 (the user): the gut moves.
 - The slime is as wide as the gut round it (SLIME_FILL of it), fatter in
   the pouches, thinner between them and in the anal canal.
 - Running, the whole of it buzzes as a phone does (``Shake``), on its
-  own, the wave or no wave: what is on the screen asks ``ColonView.to_screen`` where the gut
+  own, the wave or no wave; G4-7: an omen (a cramp coming), it trembles a
+  little in bursts (``Tremble``), running or not: what is on the screen asks ``ColonView.to_screen`` where the gut
   is, never GUT_AT.
 
 The gut is a line through the screen (``PATH``, px in a box ``SIZE``
@@ -86,6 +87,10 @@ BUBBLE_EVERY = 26  # points along the gut between the slime's bubbles
 # at BUZZ_HZ; at full in RISE_S, still again in SETTLE_S.
 BUZZ_PX, BUZZ_HZ = 1.2, (23.0, 31.0)
 RISE_S, SETTLE_S = 0.05, 0.1
+# G4-7: an omen: it trembles TREMBLE_PX each way at most (half the buzz),
+# slower (TREMBLE_HZ), in bursts TREMBLE_ON_S long, TREMBLE_OFF_S apart.
+TREMBLE_PX, TREMBLE_HZ = 0.6, (8.0, 11.0)
+TREMBLE_ON_S, TREMBLE_OFF_S = 0.3, 0.3
 PIVOT = (SIZE[0] / 2, SIZE[1] / 2)  # (it tilts about the box's middle)
 
 GUT = (240, 150, 162)  # (the user's first picture, deeper)
@@ -391,6 +396,27 @@ class Shake:
         return buzz * sin(2 * pi * BUZZ_HZ[0] * self.time_s), buzz * sin(2 * pi * BUZZ_HZ[1] * self.time_s + 1.3), 0.0
 
 
+class Tremble:
+    """G4-7 (the user): the gut trembling a little before a cramp (the
+    omen), in bursts, each rising and dying away: (across, down px, tilt
+    degrees), added to the buzz."""
+
+    def __init__(self) -> None:
+        self.time_s = 0.0
+
+    def tick(self, dt: float, omen: bool) -> tuple[float, float, float]:
+        if not omen:
+            self.time_s = 0.0
+            return 0.0, 0.0, 0.0
+        self.time_s += max(0.0, dt)
+        within = self.time_s % (TREMBLE_ON_S + TREMBLE_OFF_S)
+        if within >= TREMBLE_ON_S:
+            return 0.0, 0.0, 0.0
+        size = TREMBLE_PX * sin(pi * within / TREMBLE_ON_S)
+        time_s = self.time_s
+        return size * sin(2 * pi * TREMBLE_HZ[0] * time_s), size * sin(2 * pi * TREMBLE_HZ[1] * time_s + 0.7), 0.0
+
+
 class _Band:
     """A strip along some of the gut's points (``parts``: (start, stop)
     each), as wide as it is told each time; only what changed is moved."""
@@ -493,9 +519,10 @@ class ColonView:
         self.peristalsis = Peristalsis(len(self.gut.spans), every_s)
         self.sphincter = Sphincter()
         self.shake = Shake()
+        self.tremble = Tremble()  # G4-7
         self.fill = 0.0
         self.waved = 0  # G4-6: the last of the game's waves started (squeeze)
-        self.offset = (0.0, 0.0, 0.0)  # (Shake's)
+        self.offset = (0.0, 0.0, 0.0)  # (Shake's and Tremble's)
         self.box = layer.root.attachNewNode("gut")
         self.box.setScale(scale)
         self.inner = self.box.attachNewNode("colon")
@@ -553,9 +580,10 @@ class ColonView:
                 self.waved = wave.number
                 self.peristalsis.wave(wave.strength)
 
-    def tick(self, dt: float, running: bool) -> None:
+    def tick(self, dt: float, running: bool, omen: bool = False) -> None:
         self.peristalsis.tick(dt)
-        self.offset = self.shake.tick(dt, running)
+        buzz, tremble = self.shake.tick(dt, running), self.tremble.tick(dt, omen)
+        self.offset = tuple(a + b for a, b in zip(buzz, tremble))
         self._place()
         self.draw(dt)
 

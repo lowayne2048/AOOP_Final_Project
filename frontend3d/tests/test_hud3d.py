@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from felt_urgency import Reading
+
 pytest.importorskip("panda3d")
 
 from panda3d.core import NodePath  # noqa: E402
@@ -157,9 +159,33 @@ def test_the_gut_moves_each_moment_and_shakes_as_the_player_runs() -> None:
     assert view.colon.to_screen((0, 0)) == pytest.approx(GUT_AT)
     assert _nodes(view.root) == made  # (nothing made again)
     assert sorted(n.node().getText() for n in view.root.findAllMatches("**/+TextNode")) == texts
+    # G4-7: in an omen it trembles, running or not
+    trembles = []
+    for _ in range(30):
+        view.tick(1 / 60, False, (), True)
+        trembles.append(view.colon.to_screen((0, 0)))
+    assert len(set(trembles)) > 5
+    view.tick(1 / 60, False)
+    assert view.colon.to_screen((0, 0)) == pytest.approx(GUT_AT)
     view.show(None, SIZE)
     view.tick(1.0, True)  # (hidden: still)
     assert view.colon.to_screen((0, 0)) == pytest.approx(GUT_AT)
+
+
+def test_the_gut_is_moved_by_the_felt_urgencys_waves_and_omen() -> None:
+    """G4-6, G4-7: what Game3D hands the gut each frame."""
+    from frontend3d.hud3d import gut_moves
+
+    manager = replay.start_route("restroom")
+    felt = manager.felt
+    assert gut_moves(manager) == (tuple(felt.waves), False)
+    felt.cramps.soon(0.0)
+    felt.tick(1 / 60, Reading(20.0))
+    felt.bumped()  # (a wave)
+    waves, omen = gut_moves(manager)
+    assert omen and waves == tuple(felt.waves) and waves
+    manager.change_character()
+    assert gut_moves(manager) == ((), False)
 
 
 def test_the_view_tells_running_from_walking_and_not_up_the_stairs() -> None:
