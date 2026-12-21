@@ -278,6 +278,10 @@ class School:
             held |= traffic.doors_held_open()
         return rects, held
 
+    def take_cut_ahead(self) -> list[NPC]:
+        """G4-8: who cut in ahead of the player in any line since last asked."""
+        return [npc for traffic in self.traffic.values() for npc in traffic.take_cut_ahead()]
+
     def take_player_notices(self, restroom_id: str) -> list[str]:
         """Things NPCs did to the player in a restroom since last asked."""
         return [

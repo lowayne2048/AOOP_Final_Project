@@ -1649,6 +1649,15 @@ Commit：419657f
 - 測試：新增 `tests/test_defecation.py`（6 個），`tests/big_map.get_it_out`（坐下後每 0.1 秒按一次 E 到拉完）。修改：`test_toilet_use` 的 `test_every_stall_can_be_used_to_win`、`test_using_the_other_restroom_still_counts`、`_win`（用 `get_it_out`），`test_success_freezes_the_game_and_records_the_attempt`（多一下，6.0→6.1 秒；最後便意 0），`test_use_requires_the_door_locked` → `test_use_needs_the_door_shut_not_locked`，`test_e_with_door_closed_but_unlocked_asks_to_lock_it` → `test_e_with_the_door_shut_but_unlocked_sits_down`；`test_caught::test_unseen_in_a_shut_stall_of_the_womens_a_boy_may_use_the_toilet`、`test_layout_prototypes::test_the_player_can_push_in_shut_lock_and_use_every_stall`、`test_floor_plan::test_walking_from_the_desk_into_a_stall_and_using_it_wins`、`test_stairs::test_going_up_a_floor_to_a_restroom_there_and_using_it_wins`（用 `get_it_out`）；`test_hud3d::test_the_keys_are_put_into_chinese_one_by_one`（「E：坐上馬桶」）。
 - 已知（未修）：`test_floor_plan::test_walking_from_the_desk_into_a_stall_and_using_it_wins` 從 B8（fb16319）起卡在走廊（2173, 489），前一個 commit 06949ac 通過；推測是 B8 的撞到倒退，與 G4-5a 無關。
 
+### G4-8a 成就
+
+- 使用者同意計畫（2026-12-21）：清單照初稿 11 個，只算這一局，每個都減 5%。之後使用者再加 10 個：You can't see me、橄欖球員、狗屎運、懸崖勒馬、控分狂魔、天荒地老、頗有故人之姿、血海深仇、壓線、一次就中（後兩個過關時判定，只記名稱）；不要忘了鎖門、樓梯健將。
+- `achievements.py`（新）：`Achievement` 抽象類別與子類別 `Reach`、`AllRestrooms`、`Survive`、`CalmBreak`、`StillThroughCramp`、`Knocks`、`For`、`Tackles`、`CloggedTwice`、`BackFromTheBrink`、`MetAgain`；`Achievements.won`（壓線、一次就中）；`pupil_of`；校園地點 `Place`（從 `campus_plan` 算）；`Achievements` 是一種 `Reward`，達成時回傳 5，記下 `Earned`（名稱、第幾節、第幾秒）。細節見 `docs/ARCHITECTURE.md`。
+- `rewards.py`：`Moment` 多了成就要看的欄位（預設值不影響原本的獎勵）；`Rewards.achievements` 放進 `all`。
+- `scenes.py`：`_moment`（每幀填 `Moment`）、`_campus_spot`（1F、本棟與走廊外步道之外才算校園）、`_pupils_near`（只在有推開過門的人時找）、`knocked_on`、`tried_toilet`、`barged_in`、`bumped_since` 與 `bumped_people_since`（撞人有反應、撞牆有算時設定，每幀取走）；`complete_attempt` 呼叫 `achievements.won`。`restroom_traffic`：NPC 插隊插到玩家前面時記在 `cut_ahead`（`take_cut_ahead`，`School.take_cut_ahead` 每幀收；不抽亂數、不改行為）。`floor_scene`：按 K 敲門後告訴 `knocked_on`，按 E 坐下或阻塞告訴 `tried_toilet`，走進沒鎖的有人隔間門告訴 `barged_in`。`debug3d`：右上角最後一行「成就：…」。
+- 不抽亂數；`replay` digest 不變（`6115777d`、`6b9fb93d`）。沒有模擬要跑（成就只看玩家）。
+- 測試：新增 `tests/test_achievements.py`（31 個；開發中途的 `test_eleven_each_once_each_5` 改成 `test_each_once_each_5`，數量 19）。修改：`test_debug3d::test_the_true_urgency_stands_top_right_with_the_overlay`（多檢查成就那一行）。
+
 ### G4-7b 預兆時大腸輕抖、肚子咕嚕
 
 - 使用者：絞痛前的預兆是肚子咕嚕、大腸輕抖。

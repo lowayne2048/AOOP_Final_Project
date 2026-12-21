@@ -8,8 +8,9 @@ away), each a ``Reward`` looking at the game each frame (``Moment``):
 - ``Patience``: in the same stall's line PATIENCE_S on end: PATIENCE_RELIEF,
   once a line (out of it, or into another, and it starts again).
 
-Nothing is said (the player is not to know). G4-8's achievements are to be
-more of these. Only reads the game: no random draws.
+Nothing is said (the player is not to know). G4-8: the achievements
+(achievements.py) are one more (only their names are told). Only reads the
+game: no random draws.
 """
 
 from __future__ import annotations
@@ -28,6 +29,25 @@ class Moment:
 
     sneaking: bool = False  # in the other gender's restroom, out of the stalls, unseen
     line: object | None = None  # the stall whose line the player is in (None: none)
+    # G4-8: what the achievements go by
+    floor: int | None = None  # the player's (floor_plan.ROOF: the roof)
+    spot: tuple[float, float] | None = None  # out on the campus (out of the home building): where, campus m
+    restroom: str | None = None  # the restroom the player is in (its doorway too)
+    own_kind: str | None = None  # the player's restrooms' kind ("mens", "womens")
+    break_number: int = 0
+    second: float = 0.0  # of the break
+    bumped: bool = False  # walked into someone or a wall (one that counts) since the last
+    moving: bool = False
+    moved_px: float = 0.0  # this frame
+    cramping: bool = False  # the felt urgency's (felt_urgency.Cramps)
+    knocked: tuple = ()  # the stall doors knocked on since the last (each a key of its own)
+    bumped_people: tuple = ()  # who was walked into (and said something) since the last (achievements.pupil_of)
+    tried: tuple = ()  # the toilets tried since the last: (the stall's key, clogged); a success, not clogged
+    over_s: float = 0.0  # how long the felt urgency has been over 100
+    felt: float = 0.0  # the felt urgency (what the gut shows)
+    barged: tuple = ()  # whose unlocked door the player pushed open since the last
+    cut_ahead: tuple = ()  # who cut in ahead of the player in their line since the last
+    near: tuple = ()  # who is within achievements.MEET_M of the player (looked for only when wanted)
 
 
 class Reward(ABC):
@@ -85,7 +105,10 @@ class Rewards:
     """Every reward, for one game; ``given``: (which, how much) so far."""
 
     def __init__(self) -> None:
-        self.all: list[Reward] = [Sneaking(), Patience()]
+        from achievements import Achievements  # (it builds on this module)
+
+        self.achievements = Achievements()  # G4-8
+        self.all: list[Reward] = [Sneaking(), Patience(), self.achievements]
         self.given: list[tuple[str, float]] = []
 
     def tick(self, dt: float, now: Moment, urgency) -> float:

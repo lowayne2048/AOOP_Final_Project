@@ -356,6 +356,12 @@ def test_the_true_urgency_stands_top_right_with_the_overlay() -> None:
     x, _, width, _ = TRUE_BAR
     assert cards[LASTING] == round(0.5004 * width) and cards[A_WHILE] == round(0.123 * width)
     assert x + width <= 1280 and TRUE_BAR[1] > 90  # top right, under the clock
+    # G4-8: the achievements reached this game, under it
+    from achievements import Earned
+
+    frontend.manager.rewards.achievements.earned += [Earned("放風", 1, 3.0), Earned("頂樓的風", 1, 9.0)]
+    _show(frontend, tools, *parts)
+    assert "成就：放風、頂樓的風" in _texts(view.true_bar)
     urgency.temporary_urgency = 0.0  # a while's gone: it is less
     _show(frontend, tools, *parts)
     assert "實際 50.0%（永久 50.0＋暫時 0.0）" in _texts(view.true_bar)

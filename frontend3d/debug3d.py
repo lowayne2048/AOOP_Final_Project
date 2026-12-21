@@ -135,11 +135,12 @@ def remembered(lines: dict[int, int]) -> str:
     return "（記得 " + "、".join(f"{floor}F {line} 人" for floor, line in sorted(lines.items())) + "）"
 
 
-def true_urgency(manager) -> tuple[float, float, str, str] | None:
+def true_urgency(manager) -> tuple[float, float, str, str, str] | None:
     """G4-2: the urgency as it is (%: lasting, a while's; to 0.1), not
     the HUD's gut; G4-4: and the break's clock (the HUD has none); G4-6:
     and the felt one (what the gut shows), what is on and how long it has
-    been over 100; None: no one is being played."""
+    been over 100; G4-8: the achievements reached this game ("": none);
+    None: no one is being played."""
     from frontend3d.hud3d import break_clock
     from scenes import StartScene
 
@@ -147,7 +148,9 @@ def true_urgency(manager) -> tuple[float, float, str, str] | None:
     if urgency is None or isinstance(manager.current_scene, StartScene):
         return None
     clock = break_clock(manager.break_number, manager.break_left_s)
-    return round(urgency.base_urgency, 1), round(urgency.temporary_urgency, 1), clock, felt_line(manager.felt)
+    names = manager.rewards.achievements.names
+    achieved = f"成就：{'、'.join(names)}" if names else ""
+    return round(urgency.base_urgency, 1), round(urgency.temporary_urgency, 1), clock, felt_line(manager.felt), achieved
 
 
 def felt_line(felt) -> str:
@@ -316,7 +319,7 @@ class DebugView(Layer):
         if self.map_view.on:
             self._draw_map(manager, people)
 
-    def _draw_true_urgency(self, true: tuple[float, float, str, str] | None) -> None:
+    def _draw_true_urgency(self, true: tuple[float, float, str, str, str] | None) -> None:
         """G4-2: the bar of ``true`` (lasting, a while's: %; the break's
         clock), drawn again only when it changes."""
         if true == self._true:
@@ -327,7 +330,7 @@ class DebugView(Layer):
             return
         from frontend3d.hud3d import PALE, WARNING_AT
 
-        lasting, a_while, clock, felt = true
+        lasting, a_while, clock, felt, achieved = true
         x, y, width, height = TRUE_BAR
         self.card((x - 2, y - 2, width + 4, height + 4), PALE, self.true_bar)
         self.card((x, y, width, height), (45, 50, 58), self.true_bar)
@@ -344,6 +347,8 @@ class DebugView(Layer):
         self.text(clock, x + width, y + height + 50, TRUE_TEXT_PX, WHITE, "right", DARK, into=self.true_bar)
         if felt:  # G4-6: the felt urgency (the gut's), what is on
             self.text(felt, x + width, y + height + 78, TRUE_TEXT_PX, WHITE, "right", DARK, into=self.true_bar)
+        if achieved:  # G4-8
+            self.text(achieved, x + width, y + height + 106, TRUE_TEXT_PX, WHITE, "right", DARK, into=self.true_bar)
 
     def _draw_panel(self, lines: list[str]) -> None:
         self.panel.getChildren().detach()

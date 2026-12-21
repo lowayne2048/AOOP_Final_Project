@@ -125,6 +125,9 @@ class RestroomTraffic:
         self._trips: list[NPCTrip] = []
         self._hallway = hallway_id(floor_of(stall_manager.restroom_id))
         self._player_notices: list[str] = []
+        # G4-8: those who cut in ahead of the player in their line (for the
+        # achievements; taken by SceneManager each frame)
+        self.cut_ahead: list[NPC] = []
         # B3-1: told whenever someone has used a stall (stall_events: it
         # may clog), and whether it went ahead of the player in their line.
         self.on_used: Callable[[Stall, bool], None] | None = None
@@ -265,6 +268,11 @@ class RestroomTraffic:
         """The player took the place ``trip`` was on its way to (a full
         line): it picks again."""
         self._head_for_a_stall(trip, self._is_reserved)
+
+    def take_cut_ahead(self) -> list[NPC]:
+        """G4-8: who cut in ahead of the player since last asked."""
+        found, self.cut_ahead = self.cut_ahead, []
+        return found
 
     def take_player_notices(self) -> list[str]:
         """What NPCs did to the player since last asked (for messages)."""
@@ -650,6 +658,8 @@ class RestroomTraffic:
         if choice is not None:
             cut_in = isinstance(choice, CutIn)
         index = queue.join(trip.npc, cut_in=cut_in)
+        if cut_in and PLAYER in queue.members[index + 1:]:  # G4-8: ahead of the player
+            self.cut_ahead.append(trip.npc)
         trip.queue = queue
         trip.waypoints = self.routes.to_line(trip.npc, queue, index, self._bodies)
         trip.enter(TripPhase.QUEUED)

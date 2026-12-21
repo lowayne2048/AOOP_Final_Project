@@ -13,14 +13,18 @@ from collision import Bodies
 from floor_scene import FloorScene, PlayScene
 from fp_camera import FP_PITCH_LIMIT_DEG
 from game_session import Attempt, CharacterSession, FailureReason
+from layout_prototypes import PX_PER_M
 from layout_prototypes import RUN_SPEED as LAYOUT_RUN_SPEED
 from layout_prototypes import BODIES as LAYOUT_BODIES
 from layout_prototypes import WALK_SPEED as LAYOUT_WALK_SPEED
 from floor_plan import FloorPlan, floor_plan
 from hud import PauseMenu, PauseMenuAction, ResultsPanel
 from leaderboard import Leaderboard, new_record
+import campus_plan
 from map_data import (
+    FLOORS,
     HOME_FLOOR,
+    RESTROOM_KINDS,
     classroom_spawn,
     restroom_id,
     restroom_kind,
@@ -35,6 +39,7 @@ from traffic_settings import BREAK_LENGTH_S
 from defecation import Defecation
 from felt_urgency import FeltUrgency, Reading
 from rewards import Moment, Rewards
+from achievements import MEET_M, pupil_of
 from urgency import Activity, UrgencySettings, UrgencySystem
 
 def urgency_settings(break_length_s: float = BREAK_LENGTH_S) -> UrgencySettings:
@@ -173,6 +178,13 @@ class SceneManager:
         # player is in the other gender's restroom, out of the stalls and
         # seen by nobody (from _caught, each frame)
         self.rewards = Rewards()
+        # G4-8: walked into someone or a wall, stall doors knocked on, since
+        # the rewards last looked
+        self.bumped_since = False
+        self.knocked_since: list = []
+        self.bumped_people_since: list = []
+        self.tried_since: list = []
+        self.barged_since: list = []
         self.sneaking = False
         # G4-5a: sitting on a toilet, getting it out (None: not)
         self.defecation: Defecation | None = None
@@ -332,13 +344,71 @@ class SceneManager:
         if self.urgency_frozen or self.defecation is not None:  # (G4-5a: sitting, it grows no more)
             return
         self.urgency.update_values(dt, activity, actual_speed)
-        eased = self.rewards.tick(dt, Moment(self.sneaking, self._line_stall()), self.urgency)
+        eased = self.rewards.tick(dt, self._moment(activity, distance), self.urgency)
         if eased > 0 and self.felt is not None:  # G4-7: the felt one too, at once
             self.felt.relieve(eased)
         if self.felt is not None:  # G4-6: felt, from the true one and what the player does
             self.felt.tick(dt, Reading(self.urgency.total_urgency, activity))
         if self.urgency.check_failure() or (self.felt is not None and self.felt.failed):
             self.finish_attempt(FailureReason.URGENCY)
+
+    def _moment(self, activity: Activity, moved_px: float) -> Moment:
+        """What the rewards go by this frame (G4-8: the achievements too);
+        the bumps and knocks since the last are taken."""
+        player, felt = self.player, self.felt
+        room = self._restroom_here()
+        bumped, self.bumped_since = self.bumped_since, False
+        knocked, self.knocked_since = tuple(self.knocked_since), []
+        people, self.bumped_people_since = tuple(self.bumped_people_since), []
+        tried, self.tried_since = tuple(self.tried_since), []
+        barged, self.barged_since = tuple(self.barged_since), []
+        return Moment(
+            self.sneaking, self._line_stall(),
+            floor=self.floor, spot=self._campus_spot(),
+            restroom=None if room is None else room.room_id,
+            own_kind=next(kind for kind in RESTROOM_KINDS if kind != other_kind(player.gender)),
+            break_number=self.break_number, second=self.break_s,
+            bumped=bumped, moving=activity is not Activity.IDLE, moved_px=moved_px,
+            cramping=felt is not None and felt.cramping, knocked=knocked,
+            bumped_people=people, tried=tried, barged=barged,
+            cut_ahead=tuple(pupil_of(npc) for npc in self.school.take_cut_ahead()),
+            over_s=0.0 if felt is None else felt.over_s, felt=0.0 if felt is None else felt.value,
+            near=self._pupils_near() if self.rewards.achievements.wants_near else (),
+        )
+
+    def _pupils_near(self) -> tuple[str, ...]:
+        """G4-8: who is within MEET_M of the player (the pupils they are)."""
+        scene, player = self.current_scene, self.player
+        if not isinstance(scene, FloorScene) or player is None:
+            return ()
+        at = pygame.Vector2(player.rect.center)
+        reach = MEET_M * PX_PER_M
+        return tuple(pupil_of(npc) for npc in self.school.npcs_at(scene.stall_manager.restroom_id)
+                     if at.distance_to(npc.position) <= reach)
+
+    def _campus_spot(self) -> tuple[float, float] | None:
+        """G4-8: out of the home building on the campus (the ground floor,
+        past its walkway): where, campus m."""
+        if self.floor != min(FLOORS) or self.player is None:
+            return None
+        spot = campus_plan.from_map(*self.player.rect.center)
+        for x0, y0, x1, y1 in (campus_plan.home_rect(), campus_plan.home_front()):
+            if x0 <= spot[0] <= x1 and y0 <= spot[1] <= y1:
+                return None
+        return spot
+
+    def tried_toilet(self, stall, clogged: bool) -> None:
+        """G4-8: the player tried ``stall``'s toilet (sat down, or it was
+        clogged)."""
+        self.tried_since.append(((self.floor, stall.restroom_id, stall.stall_id), clogged))
+
+    def barged_in(self, npc) -> None:
+        """G4-8: the player pushed open the unlocked door of ``npc``'s stall."""
+        self.barged_since.append(pupil_of(npc))
+
+    def knocked_on(self, stall) -> None:
+        """G4-8: the player knocked on ``stall``'s door (FloorScene)."""
+        self.knocked_since.append((self.floor, stall.restroom_id, stall.stall_id))
 
     def sit_down(self, stall) -> None:
         """G4-5a: on the toilet of ``stall``, to get it out."""
@@ -599,6 +669,11 @@ class SceneManager:
         self.urgency = UrgencySystem(urgency_settings(self.break_length_s))
         self.felt = FeltUrgency(self._felt_rng())
         self.rewards = Rewards()
+        self.bumped_since = False
+        self.knocked_since = []
+        self.bumped_people_since = []
+        self.tried_since = []
+        self.barged_since = []
         self.sneaking = False
         self.defecation = None
         self.sneak_out_of = None
@@ -702,6 +777,7 @@ class SceneManager:
             self.urgency.total_urgency if self.urgency is not None else None
         )
         self.character_session.successes += 1
+        self.rewards.achievements.won(self.break_number, self.break_left_s, self.break_s)  # G4-8
         self._keep_record(True, None)
         self.ending_left_s = RESULTS_S
         self.state = GameState.SUCCESS
@@ -796,8 +872,11 @@ class SceneManager:
         Only a new bump counts: pushing on against someone does nothing
         more, and an NPC that just reacted lets it go for a moment.
         """
-        lines = [npc.BUMP_LINE for npc in self.bumps.react(npcs)]
+        reacted = self.bumps.react(npcs)
+        lines = [npc.BUMP_LINE for npc in reacted]
         if lines:
+            self.bumped_since = True  # G4-8
+            self.bumped_people_since += [pupil_of(npc) for npc in reacted]
             if self.urgency is not None:
                 settings = self.urgency.settings
                 self.urgency.add_temporary(
@@ -819,6 +898,7 @@ class SceneManager:
             settings = self.urgency.settings
             self.urgency.add_temporary(settings.wall_running_penalty if running else settings.wall_walking_penalty)
         if counts:
+            self.bumped_since = True  # G4-8
             self._felt_bump()
         return counts
 

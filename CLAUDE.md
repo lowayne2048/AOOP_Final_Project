@@ -65,7 +65,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 | `classroom_ways.py`、`player_sight.py`、`traffic_settings.py` | 教室與走廊路網、玩家視線、各樓層 NPC 設定 |
 | `stall.py`、`stall_door.py`、`stall_manager.py`、`stall_queue.py`、`stall_events.py` | 隔間、門物理、隔間管理、每間的隊伍；隨機事件（B3：馬桶阻塞、故障，跨節延續） |
 | `caught.py` | 進異性廁所被 NPC 看到就失敗（B5） |
-| `urgency.py`、`rewards.py`、`hud.py`、`game_session.py`、`leaderboard.py` | 便意（G4-4：從 0 開始、上課加）、減便意的獎勵（G4-4：`Reward` 子類別）、選單按鈕的位置與點擊（`menu3d` 畫）、每局紀錄、排行榜（G1，`saves/leaderboard.json`） |
+| `urgency.py`、`rewards.py`、`achievements.py`、`hud.py`、`game_session.py`、`leaderboard.py` | 便意（G4-4：從 0 開始、上課加）、減便意的獎勵（G4-4：`Reward` 子類別）、成就（G4-8：19 個每局各一次、各減 5%，另 2 個過關時判定只記名稱；只顯示名稱）、選單按鈕的位置與點擊（`menu3d` 畫）、每局紀錄、排行榜（G1，`saves/leaderboard.json`） |
 
 ## 主要陷阱
 

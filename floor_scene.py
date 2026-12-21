@@ -97,6 +97,7 @@ class PlayScene:
             if stall is None:
                 return
             result = stall.knock()
+            self.manager.knocked_on(stall)  # G4-8
             if result.result_code is ResultCode.KNOCK_EMPTY:
                 self._show_message("No response.")
             elif result.npc_reaction is not None:
@@ -197,8 +198,10 @@ class PlayScene:
 
     def _report_door_contacts(self) -> None:
         """Say what happened when the player walked into a stall door."""
-        for _, result in self.player.door_contacts:
+        for stall, result in self.player.door_contacts:
             code = result.result_code
+            if code is ResultCode.DOOR_OPENED and stall.occupant is not None:
+                self.manager.barged_in(stall.occupant)  # G4-8
             if code is ResultCode.DOOR_LOCKED:
                 self._show_message("It's locked.")
             elif code is ResultCode.STALL_UNAVAILABLE:
@@ -254,6 +257,8 @@ class PlayScene:
 
     def _try_use_toilet(self, stall: Stall) -> None:
         result = stall.check_player_use(self.player.rect.center)
+        if result.success or result.result_code is ResultCode.TOILET_CLOGGED:  # G4-8
+            self.manager.tried_toilet(stall, not result.success)
         if result.success:
             self.manager.sit_down(stall)  # G4-5a: out only once it is all out
             return
