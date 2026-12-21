@@ -363,7 +363,11 @@ class SceneManager:
         else:
             self.player_still_s = 0.0
         activity = self._activity_for_speed(actual_speed)
-        self.running = activity is Activity.RUNNING  # G5-3: for the panting (frontend3d.sound3d)
+        # G5-3: for the panting (frontend3d.sound3d): Shift held and moving
+        # (G5-3.1, the user: only running; a walk a little over the walking
+        # speed counts as running for the urgency, not for this)
+        shift = held(pressed_keys, pygame.K_LSHIFT) or held(pressed_keys, pygame.K_RSHIFT)
+        self.running = shift and activity is not Activity.IDLE and actual_speed >= STILL_SPEED
         self._clear_out()
         self._update_restrooms(dt)
         if self._caught(dt):
