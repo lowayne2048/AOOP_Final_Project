@@ -8,7 +8,7 @@ AOOP（物件導向程式設計）課程期末專題。Python 3.12 開發：遊�
 
 企劃書見 [PROJECT_PROPOSAL.md](PROJECT_PROPOSAL.md)，企劃與實作的差異見 [docs/PROPOSAL_VS_IMPLEMENTATION.md](docs/PROPOSAL_VS_IMPLEMENTATION.md)。
 
-**目錄**：[安裝與執行](#安裝與執行)｜[怎麼玩](#怎麼玩)｜[設計細節（劇透）](#設計細節劇透)｜[OOP 架構](#oop-架構)｜[技術特點](#技術特點)｜[開發者資訊](#開發者資訊)
+**目錄**：[安裝與執行](#安裝與執行)｜[怎麼玩](#怎麼玩)｜[設計細節（劇透）](#設計細節劇透)｜[OOP 架構](#oop-架構)｜[技術特點](#技術特點)｜[與企劃書的差異](#與企劃書的差異)｜[開發者資訊](#開發者資訊)
 
 ## 安裝與執行
 
@@ -420,6 +420,35 @@ NPC 平常沿著設計好的動線走（例如廁所裡「從入口右半邊進�
 | RF-4 | 從 `SceneManager` 拆出 `School`（全校的廁所與 NPC）、`Bumps`（撞人冷卻），場景搬到 `floor_scene.py`，維持單向匯入 | `scenes.py` 1091 → 512 行 |
 
 RF-3b 拆分時討論過用 mixin 還是組合，最後選組合（has-a）：每個組件的依賴在建構時傳入，每幀的碰撞快照當參數傳，組件之間不互相讀寫，可以單獨測試，也可以單獨替換。
+
+## 與企劃書的差異
+
+原企劃見 [PROJECT_PROPOSAL.md](PROJECT_PROPOSAL.md)：預計 4 週，2D 俯視像素風，MVP 是一層樓、一間廁所、三個隔間。實際上 MVP 在第一階段（俯視版）就完成了，之後的時間都用在第一人稱、全校的 NPC 和遊戲性上。
+
+| 企劃 | 實作 | 為什麼 |
+|---|---|---|
+| 2D 俯視像素風 | Panda3D 第一人稱，三層樓加校園 | 第一人稱才有「不知道隔間裡有沒有人」的緊張感；假 3D 在樓梯達不到 60 fps |
+| 一條便意條，80% 警告 | 大腸 + 假便意，真實便意藏起來 | 玩家不能只靠數字計算，要判斷身體的訊號 |
+| 便意滿就失敗 | 另外加上被當成變態、鐘響時還在異性廁所、史萊姆掉出肛門超過 3 秒 | 異性廁所成為高風險的捷徑 |
+| 走到隔間按 E 過關 | 關門、坐下、連按用力拉完 | 過關前的最後一段也有壓力（沒鎖門可能被推開） |
+| 整間廁所一條隊（`QueueManager`） | 每間隔間各一條隊（`StallQueue`），玩家站進白圈才算排隊 | 「排哪一間」變成賭注；規則看得見，玩家和 NPC 判斷一致 |
+| NPC 的 FSM（`NPCBehavior`） | 行程狀態機（`npc_trip.py` 的 `TripPhase`、`TRANSITIONS`）；`NPCBehavior` 改成隔間裡的行為 | 概念相同，狀態更多（推門、換層、出教學大樓） |
+| A\* 全程尋路（`AStarPathfinder`） | 固定動線 + 前瞻繞行，只在廁所裡被擋時用 A\* | 可預測、可重現、好測試 |
+| `ObservationSystem`、`RestroomMemory` | NPC 只依看得到的資訊判斷（門開著、有人排隊、推門結果）；`RestroomMemory` 記得看過哪間很滿，過期作廢 | 一樣是非全知，結構較簡單 |
+| 選廁所的 Strategy Pattern（`NearestStrategy`、`ExpectedWaitStrategy`、`ImpatientStrategy`） | 出發時用 `RestroomPick`（`OwnFloor`、`Nearest`）；看到很滿時用 `WhenFull`（`CutIn`、`GoBackToClass`、`WaitInLine`、`TryAnotherFloor`），比較「在這裡等」與「去別層再等」的時間；每人以動機值和閾值決定 | 出發和看到很滿是兩個獨立的決定；每人用自己的種子，不影響遊戲的亂數 |
+| 換目標的冷卻時間 | 一節下課最多換 3 次廁所 | 避免在兩間廁所之間來回跑 |
+| 事件：故障、清潔中、驅離（`EventManager`、`GameEvent`） | 馬桶阻塞、故障、長時間占用（`StallEvents`）；進異性廁所被看到就失敗 | 台灣高中生自己掃廁所，沒有清潔中；抽菸、吃東西從外面看不出來，合併成長時間占用 |
+| 多樓層是「有餘力再做」 | 三層樓、樓梯、頂樓、校園都做了 | 換引擎後效能足夠 |
+| `Game`、`ExplorationScene`、`InteractionController` | `SceneManager` 負責遊戲狀態機；`FloorScene` 處理玩家互動；`School` 管全校的廁所與 NPC | 隨大地圖重新分工 |
+| 沒有提到 | 成就、排行榜、劇情照片、音效、成績單、開發工具的測試情境 | 完整的遊戲流程 |
+
+企劃中還沒做的：
+
+- **C 模式**（廁所或 NPC 的專屬互動畫面）。
+- **NPC 等太久就換隊**（企劃的 `ImpatientStrategy`）。設計已經定好（換隊陷阱、前後包夾），見 [docs/QUEUE_SWITCHING_07D3.md](docs/QUEUE_SWITCHING_07D3.md)。目前只做了它的基礎，也就是白圈排隊、補位規則與 3 秒寬限。
+- **小便斗與洗手台的使用**：廁所裡有這些設施，NPC 還不會用。
+
+逐項的類別對應見 [docs/PROPOSAL_VS_IMPLEMENTATION.md](docs/PROPOSAL_VS_IMPLEMENTATION.md)。
 
 ## 開發者資訊
 
