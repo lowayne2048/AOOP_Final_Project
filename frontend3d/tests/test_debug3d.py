@@ -145,6 +145,29 @@ def test_each_key_does_what_the_panel_says() -> None:
     assert [event.key for event in game.frontend.input.take_events()] == [pygame.K_w]
 
 
+def test_a_scenario_letter_is_the_tools_and_the_panel_says_what_it_did(monkeypatch) -> None:
+    """G4-9: the letters (debug_scenarios), listed on the panel; what one
+    did, for SAID_S."""
+    from frontend3d import debug3d
+
+    tools = DebugTools3D()
+    game = _game(tools)
+    manager = game.frontend.manager
+    lines = "\n".join(tools.panel_lines(manager, []))
+    assert "C 絞痛（先預兆）" in lines and "N 下課剩 15 秒" in lines
+    clock = [100.0]
+    monkeypatch.setattr(debug3d, "monotonic", lambda: clock[0])
+    game._press("b")
+    assert game.frontend.input.take_events() == []  # not the game's
+    assert manager.felt.bump.going and "情境：撞到暴衝" in tools.panel_lines(manager, [])
+    clock[0] += debug3d.SAID_S + 0.1
+    assert "情境：撞到暴衝" not in tools.panel_lines(manager, [])
+    without = _game(None)
+    without._press("b")
+    assert [event.key for event in without.frontend.input.take_events()] == [pygame.K_b]  # (no tools: the game's)
+    assert not without.frontend.manager.felt.bump.going
+
+
 # --- what it shows -----------------------------------------------------------------
 
 

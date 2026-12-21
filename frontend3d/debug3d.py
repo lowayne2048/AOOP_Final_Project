@@ -24,6 +24,7 @@ from __future__ import annotations
 import itertools
 from collections import Counter
 from dataclasses import dataclass
+from time import monotonic
 
 from debug_tools import DebugClock
 from frontend3d.screen2d import Layer, fitted
@@ -43,6 +44,7 @@ PHASES = {
     TripPhase.TO_EXIT: "離開廁所",
     TripPhase.TO_CLASSROOM: "回教室",
 }
+SAID_S = 3.0  # G4-9: what a scenario did, this long on the panel
 KEY_LINES = ("1 顯示　2 暫停　3 逐幀　4／5 慢／快　6 便意", "7 陰影　8 逐像素光照　9 截圖　M 地圖")
 
 WHITE, DARK = (255, 255, 255), (20, 24, 30, 205)
@@ -213,6 +215,13 @@ class DebugTools3D:
             "1": self._toggle_overlay, "2": self.clock.toggle_pause, "3": self.clock.step,
             "4": self.clock.slower, "5": self.clock.faster, "7": shadows, "8": per_pixel, "9": screenshot,
         }
+        # G4-9: a letter puts the game where a mechanic can be tried
+        # (debug_scenarios); what it did is shown SAID_S
+        from debug_scenarios import Scenarios
+
+        self.scenarios = Scenarios()
+        self.said: str | None = None
+        self.said_at = 0.0
 
     def _toggle_overlay(self) -> None:
         self.overlay = not self.overlay
@@ -221,6 +230,10 @@ class DebugTools3D:
         """Act on a key; True if it was one of these (the game ignores it)."""
         if name == "6":
             manager.urgency_frozen = not manager.urgency_frozen
+            return True
+        did = self.scenarios.press(name, manager)
+        if did != "":
+            self.said, self.said_at = f"情境：{did or '不在遊戲中'}", monotonic()
             return True
         action = self.actions.get(name)
         if action is not None:
@@ -243,7 +256,10 @@ class DebugTools3D:
         if player is not None:
             x, y = player.rect.center
             lines.append(f"玩家 ({x}, {y})　朝向 {player.yaw_deg:.0f}°　俯仰 {player.pitch_deg:.0f}°")
-        return [*lines, *class_lines(manager), *floor_moves_line(manager), *drawing, *KEY_LINES]
+        if self.said is not None and monotonic() - self.said_at < SAID_S:
+            lines.append(self.said)
+        return [*lines, *class_lines(manager), *floor_moves_line(manager), *drawing, *KEY_LINES,
+                *self.scenarios.help_lines()]
 
 
 class Texts:

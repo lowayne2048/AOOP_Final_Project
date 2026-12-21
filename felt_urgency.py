@@ -199,6 +199,12 @@ class Cramps:
         """G4-7: one is coming (``lead_s`` before it, all of that long)."""
         return self.now is None and (self.omen_s > 0 or self.until_s <= self.lead_s + EPSILON)
 
+    def come_now(self) -> None:
+        """G4-9 (the developer tools): the next one due at once, the
+        cool-down or not (its omen first, all its length)."""
+        if self.now is None:
+            self.cooling_s = self.next_in_s = 0.0
+
     def soon(self, within_s: float) -> None:
         """One within ``within_s`` (not before the cool-down is out)."""
         if self.now is None:
@@ -366,11 +372,7 @@ class FalseAlarm(Distortion):
             if self.next_in_s <= 0:
                 self.next_in_s = rng.expovariate(1 / settings.false_alarm_every_s)
                 if self.free():
-                    self.count += 1
-                    if rng.random() < settings.false_alarm_omen:
-                        self.phase, self.left_s = "omen", rng.uniform(*settings.omen_s)
-                    else:
-                        self._up()
+                    self.start(rng.random() < settings.false_alarm_omen)
         elif self.phase == "omen":
             if self.cramps.now is not None or self.cramps.omen:
                 self.phase = None  # (a cramp's coming: it is that one's omen)
@@ -384,6 +386,15 @@ class FalseAlarm(Distortion):
                 self.left_s -= dt
                 if self.left_s <= 0:
                     self.phase = "back"
+
+    def start(self, told: bool) -> None:
+        """One now, ``told`` before (its omen) or not (G4-9: the developer
+        tools call it too, whatever else is on)."""
+        self.count += 1
+        if told:
+            self.phase, self.left_s = "omen", self.rng.uniform(*self.settings.omen_s)
+        else:
+            self._up()
 
     def _up(self) -> None:
         self.phase, self.left_s = "up", self.rng.uniform(*self.settings.false_alarm_hold_s)

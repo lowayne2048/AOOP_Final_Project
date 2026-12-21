@@ -1649,6 +1649,15 @@ Commit：419657f
 - 測試：新增 `tests/test_defecation.py`（6 個），`tests/big_map.get_it_out`（坐下後每 0.1 秒按一次 E 到拉完）。修改：`test_toilet_use` 的 `test_every_stall_can_be_used_to_win`、`test_using_the_other_restroom_still_counts`、`_win`（用 `get_it_out`），`test_success_freezes_the_game_and_records_the_attempt`（多一下，6.0→6.1 秒；最後便意 0），`test_use_requires_the_door_locked` → `test_use_needs_the_door_shut_not_locked`，`test_e_with_door_closed_but_unlocked_asks_to_lock_it` → `test_e_with_the_door_shut_but_unlocked_sits_down`；`test_caught::test_unseen_in_a_shut_stall_of_the_womens_a_boy_may_use_the_toilet`、`test_layout_prototypes::test_the_player_can_push_in_shut_lock_and_use_every_stall`、`test_floor_plan::test_walking_from_the_desk_into_a_stall_and_using_it_wins`、`test_stairs::test_going_up_a_floor_to_a_restroom_there_and_using_it_wins`（用 `get_it_out`）；`test_hud3d::test_the_keys_are_put_into_chinese_one_by_one`（「E：坐上馬桶」）。
 - 已知（未修）：`test_floor_plan::test_walking_from_the_desk_into_a_stall_and_using_it_wins` 從 B8（fb16319）起卡在走廊（2173, 489），前一個 commit 06949ac 通過；推測是 B8 的撞到倒退，與 G4-5a 無關。
 
+### G4-9a 測試情境：便意與時間
+
+- 使用者（2026-12-21）：機制太多，已無法靠人力手測；`--debug` 或 `--speed` 時按字母鍵切到能測某個機制的情境。
+- `debug_scenarios.py`（新）：`Scenario` 抽象類別（策略模式）、`Scenarios`；C 絞痛（先預兆）、F 假警報（有預兆）、B 撞到暴衝、U 真便意 50→80→95 輪流、O 史萊姆掉出肛門、N 下課剩 15 秒。不在遊戲中時回傳 None，面板顯示「情境：不在遊戲中」。不抽遊戲的亂數。
+- `felt_urgency.py`：`Cramps.come_now()`、`FalseAlarm.start(told)`（`tick` 到期時也改呼叫它，亂數抽取順序不變）。
+- `frontend3d/debug3d.py`：`DebugTools3D.press` 在數字鍵之後把字母交給情境（收了遊戲就不收）；面板顯示「情境：…」3 秒（`SAID_S`），最後列出字母與名稱。
+- 兩條 replay（遊戲迴圈）與 `restroom --panda --offscreen` digest 不變。
+- 測試：新增 `tests/test_debug_scenarios.py`（11 個）、`test_debug3d::test_a_scenario_letter_is_the_tools_and_the_panel_says_what_it_did`。關閉檢查 17 項都會失敗。
+
 ### G4-8b 成就的提示與成績單
 
 - 使用者：達成只顯示名稱，不顯示減多少。
