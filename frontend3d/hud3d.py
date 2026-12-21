@@ -38,7 +38,7 @@ KEYS = {
     "K: Knock": "K：敲門",
     "L: Lock": "L：上鎖",
     "L: Unlock": "L：解鎖",
-    "P: Open Door": "P：開門",
+    "F: Open Door": "F：開門",
 }
 NO_VIEW = "這裡還沒有 3D 畫面（完整的校園請用 --map）"
 WARNING_AT = 80  # % (hud.UrgencyHUD)
@@ -100,6 +100,8 @@ class Hud:
     shade: int = 0  # M5-3b: how dark the screen is, of SHADE_STEPS
     in_class: bool = False
     achieved: str = ""  # G4-8: the achievement(s) just reached ("": none)
+    held_back: bool = False  # G4-11: the slime just back in ("憋回去了！")
+    passing: float | None = None  # G4-11: sitting, the share pushed out (colon3d.pose)
 
 
 def chinese(hint: str) -> str:
@@ -170,12 +172,20 @@ def hud_of(manager) -> Hud | None:
 
     felt = urgency.total_urgency if manager.felt is None else manager.felt.value
     fill = round(FILL_STEPS * max(LOWEST_FILL, min(felt / 100, MOST_FILL))) / FILL_STEPS
+    # G4-11 (the user): sitting, it slides on out of the anus as pushed
+    sitting = manager.defecation
+    passing = None if sitting is None else min(1.0, sitting.pushes / sitting.needed)
+    # G4-11 (the user): only as it shoots up, not all the while high
+    felt_now = manager.felt
+    alarm = felt >= WARNING_AT if felt_now is None else felt_now.alarm_s > 0
     return Hud(
-        fill, round(felt), felt >= WARNING_AT,
+        fill, round(felt), alarm,
         floor_name(manager.floor), tuple(lines),
         break_name(manager.break_number), shade_of(manager),
         manager.state is GameState.IN_CLASS,
         achieved_now(manager),
+        held_back=felt_now is not None and felt_now.held_back_s > 0,
+        passing=passing,
     )
 
 
@@ -248,8 +258,10 @@ class HudView(Layer):
             return
         self.fit(size)
         self.gut.show()
-        self.colon.show(hud.fill)
-        if hud.alarm:
+        self.colon.show(hud.fill, hud.passing)
+        if hud.held_back:  # G4-11
+            self.text("憋回去了！", *WARNING_PLACE, 26, (140, 230, 160), "left", DARK)
+        elif hud.alarm:
             self.text("快忍不住了！", *WARNING_PLACE, 26, (255, 120, 110), "left", DARK)
         top = 36  # (the floor and the clock, at the right)
         self.text(hud.floor, SCREEN_SIZE[0] - 40, top, 24, WHITE, "right", DARK)

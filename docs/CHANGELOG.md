@@ -1649,6 +1649,17 @@ Commit：419657f
 - 測試：新增 `tests/test_defecation.py`（6 個），`tests/big_map.get_it_out`（坐下後每 0.1 秒按一次 E 到拉完）。修改：`test_toilet_use` 的 `test_every_stall_can_be_used_to_win`、`test_using_the_other_restroom_still_counts`、`_win`（用 `get_it_out`），`test_success_freezes_the_game_and_records_the_attempt`（多一下，6.0→6.1 秒；最後便意 0），`test_use_requires_the_door_locked` → `test_use_needs_the_door_shut_not_locked`，`test_e_with_door_closed_but_unlocked_asks_to_lock_it` → `test_e_with_the_door_shut_but_unlocked_sits_down`；`test_caught::test_unseen_in_a_shut_stall_of_the_womens_a_boy_may_use_the_toilet`、`test_layout_prototypes::test_the_player_can_push_in_shut_lock_and_use_every_stall`、`test_floor_plan::test_walking_from_the_desk_into_a_stall_and_using_it_wins`、`test_stairs::test_going_up_a_floor_to_a_restroom_there_and_using_it_wins`（用 `get_it_out`）；`test_hud3d::test_the_keys_are_put_into_chinese_one_by_one`（「E：坐上馬桶」）。
 - 已知（未修）：`test_floor_plan::test_walking_from_the_desk_into_a_stall_and_using_it_wins` 從 B8（fb16319）起卡在走廊（2173, 489），前一個 commit 06949ac 通過；推測是 B8 的撞到倒退，與 G4-5a 無關。
 
+### G4-11 平衡（第二輪）與手玩回饋
+
+- 使用者（2026-12-21）：G4-10 太容易；走廊人太多是主因。依手玩回饋直接調數字與修手感，未跑自動測試（demo 前趕時間；寫死舊數字、舊按鍵的測試之後再照新規格改，replay digest 也會變）。
+- 平衡：下課回到 3 分鐘（`BREAK_LENGTH_S` 180）；每班走出本棟 6～10 人（`outings.GOING_OUT`，原 10～15）；出發間隔 2F 7～15 秒、1F 4～9 秒、3F 10～20 秒；一般使用 12～35 秒、長時間占用 45～90 秒；不良學生插隊 30%；排在玩家前面的人造成阻塞 12%；假便意消退每秒 10%、絞痛 6～16 秒、平均間隔 60 秒；第 2 節起下課開頭 40% 照第 1 節一樣 3～8 秒就絞痛（`break_start_cramp`），否則 25～60 秒；拉肚子至少 30 下（`defecation.MIN_PUSHES`）。
+- 按鍵：從隔間裡開門改 F（左手在鍵盤）；除錯情境的假警報從 F 改 V。坐在馬桶上按滑鼠左鍵也算用力（`game3d._press`）。
+- HUD：「快忍不住了！」只在便意突然上來（絞痛、假警報、撞到、上課後衝到肛門口）後 3 秒顯示（`FeltUrgency.alarm_s`）；史萊姆從肛門外收回時顯示「憋回去了！」2 秒（`held_back_s`，綠色）。
+- 大腸：拉的時候史萊姆從尾端往肛門滑出去（`colon3d.pose` 的 `passing`、`Pose.tail`），不是退回去。
+- 成績單：點一下（出現 1 秒後，`RESULTS_CALM_S`）或按 F 回到選角色，5 秒後自動回去；連按 E 不會再把它跳掉。
+- 排隊：玩家離開自己的位置 3 秒後後面的人說「你不排我就要往前了」，再 2 秒才被插過去（`stall_lines.SAY_AFTER_S`、`TAKE_AFTER_S`）；回到位置就重算；排第一個走進隔間時不會觸發；走進別的隊伍立刻放棄原位置。
+- `docs/DEVELOPMENT_HISTORY.md` 加「簡報口頭補充：可調參數與 OOP」。
+
 ### G4-10 平衡（第一輪）
 
 - 使用者（2026-12-21）：太難（每節開頭就絞痛、假便意退太慢、廁所都滿人、排到時常阻塞）。依使用者手玩回饋直接調數字，未跑自動測試（demo 前趕時間；寫死舊數字的測試之後再照新規格改）。

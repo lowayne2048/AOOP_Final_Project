@@ -189,7 +189,7 @@ def _report_card(manager, attempt, won: bool, results_s: float) -> Menu:
     texts.append(("排行榜", 410, 22, QUIET, 330, "left"))
     texts += [(record_line(place, record), 416 + 28 * place, 17, INK, 330, "left")
               for place, record in enumerate(manager.leaderboard.top(5), 1)]
-    texts.append(("點一下回到選角色", 590, 19, QUIET))
+    texts.append(("點一下或按 F 回到選角色", 590, 19, QUIET))  # G4-11
     return Menu(
         (), tuple(texts), tuple(manager.results_panel.PANEL_RECT),
         shade=(12, 22, 16, 190) if won else (12, 16, 22, 190),

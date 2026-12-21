@@ -268,8 +268,11 @@ class Game3D:
             else:
                 from scenes import GameState
 
-                if self.frontend.manager.state in (GameState.LOADING, GameState.FLY_IN):
+                manager = self.frontend.manager
+                if manager.state in (GameState.LOADING, GameState.FLY_IN):
                     self.frontend.input.click((0, 0))  # B6 (the user): a click skips them, as a key does
+                elif manager.state is GameState.PLAYING and manager.defecation is not None:
+                    self.frontend.input.click((0, 0))  # G4-11: sitting, a click pushes as E does
         self._sound_of_key(name)
         self.frontend.input.press(name)
 

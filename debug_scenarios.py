@@ -45,7 +45,7 @@ class Cramp(Scenario):
 
 
 class FalseAlarm(Scenario):
-    key, name = "f", "假警報（有預兆）"
+    key, name = "v", "假警報（有預兆）"
 
     def _apply(self, manager) -> str:
         manager.felt.false_alarm.start(told=True)

@@ -363,7 +363,7 @@ class DelinquentPersonality:
     DEFAULT_TRAITS = frozenset({"long_use"})
     SPECIAL_BEHAVIORS = ((LongUseBehavior, 0.5),)
     LOCK_CHANCE = 0.5
-    CUT_IN_CHANCE = 0.15  # (G4-10: was 0.5)
+    CUT_IN_CHANCE = 0.3  # (G4-10: was 0.5; G4-11: 0.15 too easy)
     PERSONALITY_REACTIONS = {
         "knock": NPCReaction(NPCReactionCode.STARTLED, "催什麼催？"),
         "door_opened": NPCReaction(NPCReactionCode.DISTURBED, "你在幹嘛？"),

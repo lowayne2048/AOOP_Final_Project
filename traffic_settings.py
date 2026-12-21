@@ -55,7 +55,7 @@ def _default_npc_types() -> NPCTypes:
 @dataclass(frozen=True)
 class TrafficSettings:
     # Seconds between one NPC leaving a classroom and the next.
-    arrival_interval_s: tuple[float, float] = (10.0, 20.0)  # (G4-10: was 5-12)
+    arrival_interval_s: tuple[float, float] = (7.0, 15.0)  # (G4-10: was 5-12; G4-11: 10-20 too easy)
     # Share of usable stalls already taken when an attempt starts. Low: the
     # bell has just rung and most students are still leaving their rooms.
     initial_occupancy: tuple[float, float] = (0.0, 0.2)  # (G4-10: was 0-0.3)
@@ -116,7 +116,7 @@ class TrafficSettings:
 DEFAULT_TRAFFIC_SETTINGS = TrafficSettings()
 
 # 07A-2: one break between classes, from the bell that starts an attempt.
-BREAK_LENGTH_S = 240.0  # (G4-10, B9: was 180)
+BREAK_LENGTH_S = 180.0  # (G4-10 tried 240; G4-11, the user: 180 again)
 # The men's restrooms are busiest just after the bell and again just
 # before the next class; once class has started, hardly anyone comes.
 MENS_ARRIVAL_CURVE = (
@@ -135,13 +135,13 @@ MENS_ARRIVAL_CURVE = (
 # and eating are one, long use, everywhere: nobody sees which.)
 FLOOR_TRAFFIC_SETTINGS = {
     1: TrafficSettings(
-        arrival_interval_s=(6.0, 12.0),  # (G4-10: was 3-7)
+        arrival_interval_s=(4.0, 9.0),  # (G4-10: was 3-7; G4-11: 6-12 too easy)
         initial_occupancy=(0.1, 0.3),  # (G4-10: was 0.2-0.5)
         npc_types=_npc_types_by_share(0.85, 0.05, 0.10),
     ),
     2: DEFAULT_TRAFFIC_SETTINGS,
     3: TrafficSettings(
-        arrival_interval_s=(14.0, 26.0),  # (G4-10: was 8-16)
+        arrival_interval_s=(10.0, 20.0),  # (G4-10: was 8-16; G4-11: 14-26 too easy)
         initial_occupancy=(0.05, 0.25),  # (G4-10: was 0.1-0.4)
         npc_types=_npc_types_by_share(0.65, 0.2, 0.15),  # (G4-10: was 0.45, 0.35, 0.2)
     ),

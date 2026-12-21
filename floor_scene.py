@@ -117,8 +117,8 @@ class PlayScene:
                 self._show_message("Close the door first.")
             else:
                 self._show_message("Locked.")
-        elif event.key == pygame.K_p:
-            # B6 (the user): P opens the door. Only from inside: the door swings inwards, so it is pulled open
+        elif event.key == pygame.K_f:
+            # B6 (the user): P opens the door (G4-11: F, the left hand on the keys). Only from inside: the door swings inwards, so it is pulled open
             # from in here. From the aisle it is pushed by walking into it.
             stall = self.current_stall()
             if stall is None or stall is not self.nearby_stall():
@@ -182,7 +182,7 @@ class PlayScene:
                 "L: Unlock" if own_stall.lock_state is LockState.LOCKED else "L: Lock"
             )
             if stall is own_stall:
-                parts.append("P: Open Door")
+                parts.append("F: Open Door")
             return "  |  ".join(parts)
         if stall is not None:
             return "K: Knock"

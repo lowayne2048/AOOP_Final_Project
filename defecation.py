@@ -19,6 +19,7 @@ PUSHES_PER_PERCENT = 1.0
 PUSH_GAP_S = 0.1
 SIT_DROP_PX = 22.5  # the eyes this much lower sitting (0.45 m; FloorScene.fp_camera)
 EPSILON = 1e-9
+MIN_PUSHES = 30  # G4-11 (the user): 1-30% of true urgency all take 30
 
 
 class Defecation:
@@ -31,7 +32,8 @@ class Defecation:
         self.felt = felt
         self.felt_start = 0.0 if felt is None else felt.value
         self.start = urgency.total_urgency
-        self.needed = max(1, ceil(self.start * PUSHES_PER_PERCENT - EPSILON))
+        # G4-11 (the user): MIN_PUSHES at the least (early, the true one low)
+        self.needed = max(MIN_PUSHES, ceil(self.start * PUSHES_PER_PERCENT - EPSILON))
         self.pushes = 0
         self._last_s = -inf
 

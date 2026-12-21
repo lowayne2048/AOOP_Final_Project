@@ -284,6 +284,7 @@ class Pose:
     head: int  # the last gut point the slime is over
     ahead_px: float  # how far its round head goes on past that (along the gut)
     out_px: float  # G4-6: how far out of the anus the slime is (0: not out)
+    tail: int = 0  # G4-11: the first point the slime is over (passing: on towards the anus)
 
     def head_blob(self, gut: GutShape) -> tuple[float, float, float, float, float, float]:
         """The slime's head: (x, y, along x, along y, half across, half
@@ -297,7 +298,11 @@ class Pose:
         return x + ux * self.out_px, y + uy * self.out_px, ux, uy, width, min(width, self.out_px)
 
 
-def pose(gut: GutShape, fill: float, swells=(), opening: float = 0.0) -> Pose:
+def pose(gut: GutShape, fill: float, swells=(), opening: float = 0.0, passing: float | None = None) -> Pose:
+    """``passing`` (G4-11, the user: sitting, pushed this share of it):
+    all of it on out of the anus, its tail sliding down to it."""
+    if passing is not None:
+        fill = MOST_FILL
     inside = slime_reach(fill)
     wall = walls(gut, swells, opening)
     slime = [SLIME_FILL * w for w in wall[:inside]] + [0.0] * (len(gut.line) - inside)
@@ -309,7 +314,14 @@ def pose(gut: GutShape, fill: float, swells=(), opening: float = 0.0) -> Pose:
             slime[k] = slime[gut.gut - 1]
     # (its head round, but not out of the anus: what is out has dropped)
     ahead = min(slime[head], (gut.gut - 1 - head) * STEP_PX)
-    return Pose(wall, slime, head, ahead, out_px)
+    tail = 0
+    if passing is not None:
+        tail = min(len(slime), round(max(0.0, min(1.0, passing)) * gut.gut))
+        for i in range(tail):
+            slime[i] = 0.0
+        if tail >= gut.gut:  # (all out: gone)
+            slime = [0.0] * len(slime)
+    return Pose(wall, slime, head, ahead, out_px, min(tail, gut.gut - 1))
 
 
 class Peristalsis:
@@ -525,6 +537,7 @@ class ColonView:
         self.shake = Shake()
         self.tremble = Tremble()  # G4-7
         self.fill = 0.0
+        self.passing: float | None = None  # G4-11
         self.waved = 0  # G4-6: the last of the game's waves started (squeeze)
         self.offset = (0.0, 0.0, 0.0)  # (Shake's and Tremble's)
         self.box = layer.root.attachNewNode("gut")
@@ -571,9 +584,9 @@ class ColonView:
         self.box.setPos(x, 0, -y)
         self.box.setR(tilt)
 
-    def show(self, fill: float) -> None:
-        if fill != self.fill:
-            self.fill = fill
+    def show(self, fill: float, passing: float | None = None) -> None:
+        if fill != self.fill or passing != self.passing:
+            self.fill, self.passing = fill, passing
             self.draw()
 
     def squeeze(self, waves) -> None:
@@ -599,12 +612,13 @@ class ColonView:
 
     def draw(self, dt: float = 0.0) -> None:
         gut = self.gut
-        opening = self.sphincter.tick(dt, self.fill)
-        now = self.now = pose(gut, self.fill, self.peristalsis.swells(), opening)
+        opening = self.sphincter.tick(dt, self.fill if self.passing is None else MOST_FILL)  # (G4-11: passing, open)
+        now = self.now = pose(gut, self.fill, self.peristalsis.swells(), opening, self.passing)
         line, normals, wall, slime = gut.line, gut.normals, now.walls, now.slime
         for band in (*self.walls, self.gleam):
             band.set(wall)
         x, y = line[0]
+        tx, ty = line[now.tail]  # G4-11: the slime's tail (passing: on down)
         for blobs, grow in self.caps:
             blobs.set([(x, y, 1.0, 0.0, wall[0] + grow, wall[0] + grow)])
         for band in (self.slime_edge, self.slime, self.slime_shine):
@@ -615,7 +629,7 @@ class ColonView:
         for blobs, grow in ((self.slime_edge_ends, 0.0), (self.slime_ends, -SLIME_EDGE_PX)):
             ahead = max(0.0, along + grow)
             blobs.set([
-                (x, y, 1.0, 0.0, slime[0] + grow, slime[0] + grow),
+                (tx, ty, 1.0, 0.0, max(0.0, slime[now.tail] + grow), max(0.0, slime[now.tail] + grow)),
                 (hx, hy, ux, uy, max(0.0, across + grow), ahead),
             ])
         bubbles = []

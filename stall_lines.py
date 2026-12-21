@@ -40,6 +40,10 @@ PLAYER_SPOT_RADIUS = 14
 # R1d-3c-2e: the one ahead moved up: the player may still stand at the
 # place they left this long, to step up to the new one.
 MOVE_UP_GRACE_S = 3.0
+# G4-11 (the user): off their place this long, the one behind says they
+# will move up; this long after, they do (back on it before then: kept).
+# The player first in line going into its stall leaves it saying nothing.
+SAY_AFTER_S, TAKE_AFTER_S = 3.0, 2.0
 
 
 class StallLines:
@@ -66,6 +70,7 @@ class StallLines:
         # R1d-3c-2a: since when the player has stood out of their line (None
         # while in it).
         self._player_out_since: float | None = None
+        self._said = False  # G4-11: the one behind has said they will move up
         # R1d-3c-2e: where the player's place in line was last frame, and
         # the place they may still stand at since the one ahead moved up
         # (since when). Where, not which: someone squeezing in ahead or going
@@ -145,18 +150,29 @@ class StallLines:
             self._moved_up_from = (was[1], now)
         self._player_place_was = (mine, spot)
         if math.dist(position, self._place_now(mine, index)) <= PLAYER_SPOT_RADIUS:
-            self._player_out_since = None
+            self._player_out_since, self._said = None, False
             return
-        moved_from = self._moved_up_from
-        if moved_from is not None and math.dist(position, moved_from[0]) <= PLAYER_SPOT_RADIUS:
-            if now - moved_from[1] < MOVE_UP_GRACE_S:
-                self._player_out_since = None
-                return
+        stall = mine.stall
+        if index == 0 and (stall.is_inside(position) or stall.is_near_interaction_point(position)):
+            mine.remove(PLAYER)  # G4-11: going in, nobody says a thing
+            self._out_of_line()
+            return
+        if any(other is not mine and other.lane_contains(position) for other in self._queues.values()):
             self._give_up_place(mine)
             return
-        if self._keeps_player_place(position, now):
-            return
-        self._give_up_place(mine)
+        # G4-11 (the user): said after SAY_AFTER_S off it, taken TAKE_AFTER_S after
+        if self._player_out_since is None:
+            self._player_out_since = now
+        out_s = now - self._player_out_since
+        if out_s >= SAY_AFTER_S + TAKE_AFTER_S:
+            mine.remove(PLAYER)
+            self._out_of_line()
+        elif out_s >= SAY_AFTER_S and not self._said:
+            self._said = True
+            members = mine.members
+            behind = members[index + 1] if index + 1 < len(members) else None
+            if isinstance(behind, NPC):
+                self._notify(behind.MOVE_UP_LINE)
 
     def player_spots(self) -> list[Point]:
         """R1d-3c-2d: where the circles glow (R1d-3c-2e.1: never on someone
@@ -240,6 +256,7 @@ class StallLines:
 
     def _out_of_line(self) -> None:
         self._player_out_since = None
+        self._said = False
         self._player_place_was = None
         self._moved_up_from = None
 

@@ -64,7 +64,7 @@ from routing_walker import Router
 GROUND = min(FLOORS)  # the ground floor, whose walkway goes out
 # How many of a class go out (the user), and within how long of the bell
 # they are up and off.
-GOING_OUT = (10, 15)
+GOING_OUT = (6, 10)  # (G4-11, the user: was 10-15; 4-8 too easy)
 SET_OFF_S = 20.0
 # Who goes to a restroom: first, on their way back, never (the shares).
 FIRST, LATER, NEVER = "first", "later", "never"

@@ -92,6 +92,7 @@ FULL_AT_BREAK = 6
 # (a click or a key: at once).
 FAILING_S = 2.5
 RESULTS_S = 5.0
+RESULTS_CALM_S = 1.0  # G4-11: a click closes the results only after this
 # B5 (the user): caught in the other gender's restroom, the cry is heard
 # this long, then the player shakes their head this long (frontend3d).
 CAUGHT_SAY_S = 1.5
@@ -241,7 +242,10 @@ class SceneManager:
             return
 
         if self.state in (GameState.GAME_OVER, GameState.SUCCESS):  # G1: the results
-            if clicked or event.type == pygame.KEYDOWN:
+            # G4-11 (the user): F or a click closes them (E, mashed to push,
+            # did at once; a click mashed so, not in the first RESULTS_CALM_S)
+            calm = self.ending_left_s <= RESULTS_S - RESULTS_CALM_S
+            if (event.type == pygame.KEYDOWN and event.key == pygame.K_f) or (clicked and calm):
                 self.change_character()
             return
 

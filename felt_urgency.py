@@ -43,13 +43,16 @@ class FeltSettings:
     # ``cramp_every_s`` apart (end to start; at a true 100 ``sooner`` of
     # it), never within ``cramp_cooldown_s`` of the last one's end.
     first_cramp_s: tuple[float, float] = (3.0, 8.0)
-    cramp_every_s: float = 70.0  # (G4-10: was 50)
+    cramp_every_s: float = 60.0  # (G4-10: was 50; G4-11: 70 too easy)
     sooner: float = 0.5
     cramp_cooldown_s: float = 10.0
-    cramp_s: tuple[float, float] = (5.0, 12.0)  # (G4-10: was 8-25)
+    cramp_s: tuple[float, float] = (6.0, 16.0)  # (G4-10: was 8-25; G4-11: 5-12 too easy)
     # G4-10 (the user): no cramp from the class on into the next break: its
     # first this long into it (the first break's: first_cramp_s)
     break_first_cramp_s: tuple[float, float] = (25.0, 60.0)
+    # G4-11 (the user): at a break's start one may come or not: this often
+    # its first comes as at the first break's (first_cramp_s)
+    break_start_cramp: float = 0.4
     cramp_level: tuple[float, float] = (85.0, 97.0)  # (%: from the descending colon to the rectum)
     cramp_sway: float = 6.0  # in and out about its level, % each way
     cramp_sway_s: tuple[float, float] = (1.8, 3.2)  # (once in and out)
@@ -87,7 +90,7 @@ class FeltSettings:
     still_most: float = 97.0
     most: float = 105.0
     rise_per_s: float = 40.0  # (shooting up: a bump's held 2 s at the least)
-    fall_per_s: float = 15.0  # (G4-10: was 6)
+    fall_per_s: float = 10.0  # (G4-10: was 6; G4-11: 15 too easy)
     over_fail_s: float = 3.0
     # Catching up: the true one from ``catch_up_from`` on and this one
     # ``catch_up_gap`` short of it, no bump for ``catch_up_after_s``: a
@@ -122,6 +125,8 @@ class FeltSettings:
 
 
 SETTINGS = FeltSettings()
+# G4-11 (the user): how long each says so
+ALARM_S, HELD_BACK_S = 3.0, 2.0
 
 
 @dataclass(frozen=True)
@@ -539,11 +544,20 @@ class FeltUrgency:
         self._since_bump_s = 0.0
         self._short_s = 0.0  # (how long it has been well short of a high true one)
         self.target = 0.0
+        # G4-11 (the user): how long more "快忍不住了！" shows (from when it
+        # shoots up: a cramp, a bump, the brink, a false alarm) and "憋回去了！"
+        # (the slime back in)
+        self.alarm_s = 0.0
+        self.held_back_s = 0.0
 
     def tick(self, dt: float, reading: Reading) -> None:
         if self.failed or dt <= 0:
             return
         settings = self.settings
+        self.alarm_s = max(0.0, self.alarm_s - dt)
+        self.held_back_s = max(0.0, self.held_back_s - dt)
+        was_over = self.value > 100.0 + EPSILON
+        was_brink = self.class_shift.brink.going
         was_rushing = self.cramps.now is not None or self.false_alarm.phase == "up"
         self.cramps.tick(dt, reading.real)
         base = self.curve(reading.real)
@@ -566,8 +580,12 @@ class FeltUrgency:
         self.over_s = self.over_s + dt if self.value > 100.0 + EPSILON else 0.0
         if self.over_s >= settings.over_fail_s - EPSILON:
             self.failed = True
+        elif was_over and self.value <= 100.0 + EPSILON:
+            self.held_back_s = HELD_BACK_S
         self._catch_up(dt, reading)
         rushing_now = self.cramps.now is not None or self.false_alarm.phase == "up"
+        if (rushing_now and not was_rushing) or (self.class_shift.brink.going and not was_brink):
+            self.alarm_s = ALARM_S
         self._wave(dt, started=rushing_now and not was_rushing)
 
     def _fall_per_s(self) -> float:
@@ -590,6 +608,7 @@ class FeltUrgency:
         """Walked into someone or something: up it shoots."""
         settings, rng = self.settings, self.rng
         self._since_bump_s = 0.0
+        self.alarm_s = ALARM_S  # G4-11
         hold = rng.uniform(*settings.bump_hold_s)
         level = rng.uniform(*settings.bump_level)
         if self.value >= settings.bump_level[0]:
@@ -604,7 +623,9 @@ class FeltUrgency:
         # G4-10 (the user): the cramp over; the next not at the break's start
         cramps = self.cramps
         cramps.now, cramps.cooling_s, cramps.omen_s = None, 0.0, 0.0
-        cramps.next_in_s = cramps.rng.uniform(*self.settings.break_first_cramp_s)
+        settings = self.settings
+        early = cramps.rng.random() < settings.break_start_cramp
+        cramps.next_in_s = cramps.rng.uniform(*(settings.first_cramp_s if early else settings.break_first_cramp_s))
         return self.class_shift.to_class(self.rng, brink=caught_short)
 
     def relieve_to(self, value: float, left: float) -> None:
