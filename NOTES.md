@@ -81,7 +81,7 @@
 
 9. 被「被玩家擋住的 NPC」擋住的 NPC 會等到玩家讓開（實測最長 60–80 秒），例如走出隔間時門口被擋。設計上合理，但可能讓人覺得卡住。
 18. （之後改良或觀察，NPC 行為暫停中）推門確認重複太多次：前面的 NPC 剛確認過某間有人，緊跟著進來的 NPC 不必再推一次（可和 07D-3 的記憶、看得到別人推門的結果一起做）。
-25. （RF 系列留下）專題收尾時改寫 README「How to Play」；V0 地圖（只剩測試用）、`map_data.py` 舊版部分、`tools/history_video.py` 視需要清掉。
+25. （RF 系列留下）README 已改寫成玩家說明（2026-12-21，含劇透附錄；之後調平衡數字時同步更新 README「設計細節（劇透）」）；V0 地圖（只剩測試用）、`map_data.py` 舊版部分、`tools/history_video.py` 視需要清掉。
 26. （可選，原 RF-5）`frontend3d/figure3d.py` 的髮型搬到 `hair3d.py`。
 27. （可選，重構）拆分 `outings.py`（約 1,500 行，最大的檔案）：結伴與隊形（集合、並排／一列、`_pace`、軌跡跟隨 `_walk_with` 等，約 400 行）拆成 `group_walking.py`；其他大樓的學生（`Other`、`plan_others`、`_walk_about`、`_come_out`）拆成 `campus_others.py`。比照 RF-3b，只動結構、不改行為：完整 pytest、兩條 `replay` digest 不變、RNG 抽取順序不動。
 
