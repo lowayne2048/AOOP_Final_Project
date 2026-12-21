@@ -8,20 +8,7 @@ AOOP（物件導向程式設計）課程期末專題。Python 3.12 開發：遊�
 
 企劃書見 [PROJECT_PROPOSAL.md](PROJECT_PROPOSAL.md)，企劃與實作的差異見 [docs/PROPOSAL_VS_IMPLEMENTATION.md](docs/PROPOSAL_VS_IMPLEMENTATION.md)。
 
-**目錄**：[遊戲畫面](#遊戲畫面)｜[安裝與執行](#安裝與執行)｜[怎麼玩](#怎麼玩)｜[設計細節（劇透）](#設計細節劇透)｜[專案結構](#專案結構)｜[OOP 架構](#oop-架構)｜[技術特點](#技術特點)｜[與企劃書的差異](#與企劃書的差異)｜[開發者資訊](#開發者資訊)
-
-## 遊戲畫面
-
-| | | |
-|---|---|---|
-| ![封面](docs/screenshots/cover.jpg) | ![選角色](docs/screenshots/start.jpg) | ![教室](docs/screenshots/desk.jpg) |
-| 封面 | 選角色：男廁門、女廁門、排行榜、緊急出口 | 下課鐘響，從座位出發；左上角的大腸正在絞痛 |
-| ![走廊](docs/screenshots/hallway.jpg) | ![排隊](docs/screenshots/line.jpg) | ![跑道](docs/screenshots/track.jpg) |
-| 走廊上去廁所的人潮 | 排隊：站進地上的白圈才算加入隊伍 | 走出教學大樓到操場，達成成就 |
-| ![暫停](docs/screenshots/pause.jpg) | ![隔間](docs/screenshots/stall.jpg) | ![成績單](docs/screenshots/results.jpg) |
-| 暫停選單 | 鎖門、坐上馬桶，連按用力 | 過關後的成績單 |
-
-截圖由 `tools/readme_shots.py` 在遊戲裡實際執行拍下（種子 7）。
+**目錄**：[安裝與執行](#安裝與執行)｜[怎麼玩](#怎麼玩)｜[遊戲畫面](#遊戲畫面)｜[設計細節（劇透）](#設計細節劇透)｜[專案結構](#專案結構)｜[OOP 架構](#oop-架構)｜[技術特點](#技術特點)｜[與企劃書的差異](#與企劃書的差異)｜[開發者資訊](#開發者資訊)
 
 ## 安裝與執行
 
@@ -190,6 +177,19 @@ python main.py --no-mouse-look     # 改用按住左鍵拖曳轉視角
 - 隊伍長不代表等最久，隊伍短也不代表裡面的人快出來。換隊伍時，原本的位置就沒了。
 - 第一節下課你那層的廁所有幾間不能用。別層的廁所也許比較空，但爬樓梯也會讓便意上升。
 - 真實便意越高，要按的次數越多。早點搶到隔間，拉起來也比較快。
+
+## 遊戲畫面
+
+| | | |
+|---|---|---|
+| ![封面](docs/screenshots/cover.jpg) | ![選角色](docs/screenshots/start.jpg) | ![教室](docs/screenshots/desk.jpg) |
+| 封面 | 選角色：男廁門、女廁門、排行榜、緊急出口 | 下課鐘響，從座位出發；左上角的大腸正在絞痛 |
+| ![走廊](docs/screenshots/hallway.jpg) | ![排隊](docs/screenshots/line.jpg) | ![跑道](docs/screenshots/track.jpg) |
+| 走廊上去廁所的人潮 | 排隊：站進地上的白圈才算加入隊伍 | 走出教學大樓到操場，達成成就 |
+| ![暫停](docs/screenshots/pause.jpg) | ![隔間](docs/screenshots/stall.jpg) | ![成績單](docs/screenshots/results.jpg) |
+| 暫停選單 | 鎖門、坐上馬桶，連按用力 | 過關後的成績單 |
+
+截圖由 `tools/readme_shots.py` 在遊戲裡實際執行拍下（種子 7）。
 
 ## 設計細節（劇透）
 
