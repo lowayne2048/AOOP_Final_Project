@@ -24,6 +24,7 @@ from fp_camera import FirstPersonCamera
 from campus_ground import campus_ground
 from game_map import GameMap, update_stall_doors
 from map_data import FP_EYE_HEIGHT, FP_FLOOR_HEIGHT, FP_RISER, MapData
+from no_cutting import NoCutting
 from npc import NPC
 from player import Player, held
 from restroom_traffic import RestroomTraffic
@@ -32,6 +33,7 @@ from stall_manager import StallManager
 
 if TYPE_CHECKING:
     from scenes import SceneManager
+    from stall_lines import Guard
 
 # M2a: on a staircase the eyes follow the steps this smoothly (s), and the
 # view tilts by itself towards half the stairs' slope (the user: whoever
@@ -66,6 +68,7 @@ class PlayScene:
         self.game_map = GameMap(restroom_map, self.stall_manager)
         self.interaction_message: str | None = None
         self.message_remaining = 0.0
+        self.no_cutting = NoCutting()  # P2-5
 
     def handle_event(
         self,
@@ -140,14 +143,18 @@ class PlayScene:
                 self.manager.stand_up()
             else:
                 pressed_keys = dict.fromkeys((pygame.K_w, pygame.K_a, pygame.K_s, pygame.K_d), False)
+        guards = [guard for traffic in self.traffics() for guard in traffic.guards(self.player.rect.center)]
+        obstacles = [npc.rect for npc in npcs]
         self.player.update(
             dt,
             pressed_keys,
             self.game_map,
             running=running,
-            obstacles=[npc.rect for npc in npcs],
+            obstacles=obstacles,
             facing_deg=self.player.yaw_deg if self.manager.first_person else None,
+            guards=[(guard.wall, guard.away) for guard in guards],
         )
+        self._no_cutting(guards, dt, obstacles)
         # P3-23: running into someone costs what running does.
         for line in self.manager.player_bumped([npcs[i] for i in self.player.bumped], running=running):
             self._show_message(line)
@@ -166,6 +173,16 @@ class PlayScene:
             self.message_remaining = max(0.0, self.message_remaining - elapsed)
             if self.message_remaining == 0:
                 self.interaction_message = None
+
+    def _no_cutting(self, guards: Sequence[Guard], dt: float, obstacles: Sequence[pygame.Rect]) -> None:
+        """P2-5: kept out of a doorway, the one ahead says so; cutting in
+        ahead of them, the player is soon shoved aside (by a rough one, at a
+        cost)."""
+        line, rough = self.no_cutting.update(dt, self.player, guards, self.game_map, obstacles)
+        if line is not None:
+            self._show_message(line)
+        if rough is not None:
+            self.manager.player_shoved()
 
     def key_hint(self) -> str | None:
         """The keys the player may press here, as shown at the bottom of

@@ -1887,6 +1887,17 @@ Commit：419657f
 - digest：`restroom` `3fdc42ff`、`stairs` `53fb4196`（遊戲迴圈與 `--panda --offscreen` 相同）。
 - 測試修改：`test_bumping::test_player_reels_for_a_moment_after_a_bump`（0.3 → 0.5 秒）；`test_campus_ground::test_out_of_the_building_between_the_planters_and_across_the_campus`、`test_walking_into_a_wall_head_on_costs_urgency_once_running_more`（`hits[-1]` 改 `any(hits)`；後者「冷卻內再撞」改成被彈開後立刻再撞）；`test_character_collision::test_hallway_and_restroom_npcs_block_the_player`（與 NPC 的間距容許加上倒退的 10 px）；`test_fp_controls::test_in_first_person_the_restroom_moves_by_the_facing`（取走最遠的那幀：俯視時會撞到前面的課桌被彈開）；`test_scenes::test_blocked_running_does_not_apply_running_urgency_rates`（位置只會往後退，不再完全不動）。新增：`test_player` 2 個、`test_bumping` 3 個（含參數化）、`test_campus_ground::test_walking_into_a_wall_knocks_the_player_back`（走、跑）、`test_restroom_traffic` 4 個（門口停頓（推開、推不開）、空隔間不停、補鎖）。
 
+### P2-5 玩家不能插隊（2026-12-21～22）
+
+- 使用者決定：只擋門口到隊首（不保護整條隊伍）；被擋時依個性各說一句（一般「排隊啦，後面排。」、不良「插什麼隊啊！」、孤僻「……我先來的。」）；門前走道要能橫穿；NPC 開門時有人在排，玩家被隱形牆擋在門外；玩家插到隊首前方站一兩秒就被推開；推開依個性（不良推得遠並照撞人加便意，其他不罰）。走廊日光燈遠看像人影：不是 bug，先不改。
+- 過程：第一版擋住整塊門前區域（擋到橫穿的人，門前走道是一般通道）；第二版只擋往門走的那一步並馬上推開；定案為下面的做法。
+- `stall_lines`：`Guard`（`wall` 隔間門關著時的位置再往走道多 1 px、`rect` 門到隊首前半格的區域、`away`、`across`、`speaker`）；`guards(position)`：隊首是 NPC 或有 NPC 輪到（`has_turn`）時才有；玩家是隊首、沒人排、在隔間裡、先到門前（`_at_door`：排第一走到門前、在隔間裡、沒人排時就在門前，離開門前區域才清掉）時沒有。`restroom_traffic.guards` 轉呼叫。
+- `player`：`move` 的 `guards`（牆、遠離門的方向）先於牆與門檢查：走進牆、或已在牆裡往門走都取消，所以也推不到門；`held_back`；`shove(by, seconds)`、`shove_s`，被推期間不能操作，撞到人或牆不算玩家撞（不加便意、不算成就）。
+- 新模組 `no_cutting.py`：`NoCutting`（撞到牆時說話，`SAY_EVERY_S` 3 秒一次；在區域裡連續 `CUT_IN_S` 1.5 秒就推開並一定說話）；`shove_way`：沿門前走道往離邊緣近、沒被牆和人擋住的一側，兩側都擋就往隊伍後方，`SHOVE_S` 0.4 秒、`CLEAR_BY` 2 px，`SHOVES_HARD` 的 NPC 多推 `HARD_SHOVE_EXTRA` 20 px。`npc`：`NO_CUTTING_LINE`、`SHOVES_HARD`（只有不良）。`scenes.SceneManager.player_shoved`：暫時便意加 `bump_walking_penalty` 與假便意的撞到暴衝，不設 `bumped_since`。`floor_scene`：每幀收集各廁所的 `guards` 傳給玩家，之後 `NoCutting.update`。
+- 也解決：玩家站在門前會把隔間裡出來的人卡在門口（一直 `STEPPING_OUT`）；現在 1.5 秒內被推開。
+- 測試：新增 `tests/test_player_cut_in.py` 16 個（含參數化）；隱形牆、等待時間、推人、先到門前、不良的罰則分別關掉時都有測試失敗。相關測試檔（`test_bumping`、`test_full_restroom`、`test_player`、`test_restroom_lane`、`test_restroom_traffic`、`test_stall_interactions`、`test_stall_queue`、`test_toilet_use`）有 32 個失敗，與修改前的 HEAD（ece799c，暫時 worktree）完全相同，是 G4-10／G4-11 留下的。
+- 數據：只改玩家移動，NPC 邏輯沒動，沒跑 NPC 的重疊／卡住數據。replay digest 與修改前相同：`restroom` `81d5a524`、`stairs` `74c8a859`（與 CLAUDE.md 記的不同是 G4-11 起待更新的部分）。
+
 ## 已處理或不再處理的待辦
 
 編號是 `NOTES.md` 待辦的原編號，程式註解與固定情境會引用。V0 是原本的正式廁所，不再開發。

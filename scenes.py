@@ -946,6 +946,13 @@ class SceneManager:
                 self.player.stagger(BUMP_STAGGER_S)
         return lines
 
+    def player_shoved(self) -> None:
+        """P2-5: shoved aside, roughly, for trying to cut in: the urgency
+        walking into someone costs (not a bump: no achievement counts it)."""
+        if self.urgency is not None:
+            self.urgency.add_temporary(self.urgency.settings.bump_walking_penalty)
+        self._felt_bump()
+
     def player_hit_wall(self, hitting: bool, *, running: bool = False) -> bool:
         """M1c-7b (the user): the player walking into a wall (``hitting``,
         Player.hit_wall) adds temporary urgency, more when running; only a

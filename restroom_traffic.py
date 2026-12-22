@@ -52,7 +52,7 @@ from restroom_layout import TailJoinLayout
 from restroom_outside import EntranceOnly, Outside, body_at
 from restroom_routes import RestroomRoutes
 from routing_walker import Router, RoutingWalker
-from stall_lines import StallLines
+from stall_lines import Guard, StallLines
 from stall import Availability, DoorState, LockState, ResultCode, Stall
 from stall_manager import StallManager
 from stall_queue import PLAYER, StallQueue
@@ -263,6 +263,10 @@ class RestroomTraffic:
 
     def player_reserves(self, stall: Stall, position: Point) -> bool:
         return self.lines.player_reserves(stall, position)
+
+    def guards(self, position: Point | None) -> list[Guard]:
+        """P2-5: where the player may not cut in (StallLines.guards)."""
+        return self.lines.guards(position)
 
     def _turned_away(self, trip: NPCTrip) -> None:
         """The player took the place ``trip`` was on its way to (a full

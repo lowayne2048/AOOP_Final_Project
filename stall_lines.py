@@ -8,6 +8,11 @@ on its circle, a little beside it for PLAYER_HOLD_S (R1d-3c-2a), or at the
 place they left for MOVE_UP_GRACE_S after the one ahead moved up
 (R1d-3c-2e). A place counts as taken only once someone stands in it: NPCs
 still on their way to a line hold no place the player may not take.
+P2-5: the player never cuts in: at a door with NPCs lined up for it, or
+one of them on its way in, an unseen wall keeps them out of the doorway, and
+standing between its line and the door they are soon shoved aside
+(``guards``, no_cutting; across, along the aisle in front of the doors, they
+go freely), unless they got there first (``_at_door``).
 
 ``StallLines`` keeps the lines and decides who stands where in them; it moves
 nobody (RestroomTraffic walks the NPCs, the player walks themselves). It
@@ -21,7 +26,9 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
+
+import pygame
 
 from map_data import Point
 from npc import NPC
@@ -44,6 +51,23 @@ MOVE_UP_GRACE_S = 3.0
 # will move up; this long after, they do (back on it before then: kept).
 # The player first in line going into its stall leaves it saying nothing.
 SAY_AFTER_S, TAKE_AFTER_S = 3.0, 2.0
+
+
+@dataclass(frozen=True)
+class Guard:
+    """P2-5: ``stall``'s doorway (``wall``, map px: the closed door's
+    place, open or not), which the player may not go into, and the ground in
+    front of it (``rect``) on which they cut in ahead of its line; ``away``,
+    the way its line runs from the door; ``across``, the way along the
+    doors; ``speaker``, who has the place: the line's head, or the one on
+    its way in."""
+
+    stall: Stall
+    wall: pygame.Rect
+    rect: pygame.Rect
+    away: tuple[int, int]
+    across: tuple[int, int]
+    speaker: NPC
 
 
 class StallLines:
@@ -84,6 +108,10 @@ class StallLines:
         # R1d-3c-2e: NPCs in line that have stood at their place (the
         # circle moves on behind someone only once they stand there).
         self._settled: set[NPC] = set()
+        # P2-5: the stall whose door the player got to first (first in its
+        # line, nobody lined up for it, or out of it): kept, guarded or not,
+        # till they step away from its door.
+        self._at_door: Stall | None = None
 
     @property
     def player_position(self) -> Point | None:
@@ -105,6 +133,62 @@ class StallLines:
                 return queue.stall, index
         return None
 
+    def guards(self, position: Point | None) -> list[Guard]:
+        """P2-5 (the user): each stall with NPCs lined up for it, or one of
+        them on its way in (its turn), keeps the player out of its doorway,
+        and (no_cutting) soon off the ground from its door to just short of
+        its line's head (the half place someone squeezing in stands at,
+        too); not the player's own line's when they are its head, nor one
+        whose door they got to first (``_at_door``) or that they stand
+        inside (``position``)."""
+        found = []
+        for stall in self._queues:
+            row = stall.queue_line
+            if row is None or stall is self._at_door or (position is not None and stall.is_inside(position)):
+                continue
+            speaker = self._ahead_at(stall)
+            if speaker is not None:
+                wall = _doorway(stall, row.direction)
+                found.append(Guard(stall, wall, _door_front(row), row.direction, row.side, speaker))
+        return found
+
+    def _going_in(self, stall: Stall) -> NPC | None:
+        """The NPC on its way into ``stall`` (its turn), if any."""
+        return next((trip.npc for trip in self._trips if trip.stall is stall and trip.has_turn), None)
+
+    def _ahead_at(self, stall: Stall) -> NPC | None:
+        """P2-5: the NPC on its way into ``stall`` (its turn), or else the
+        NPC first in its line (None: nobody, or the player, is)."""
+        going_in = self._going_in(stall)
+        if going_in is not None:
+            return going_in
+        head = self._queues[stall].head
+        return head if isinstance(head, NPC) else None
+
+    def _door_kept(self, position: Point | None) -> Stall | None:
+        """P2-5: the stall at whose door the player stands (inside it, or in
+        front of it a body's depth either way) having got there first: they
+        were there already, or it is unguarded, or they are first in its
+        line, or inside it."""
+        if position is None:
+            return None
+        for stall in self._queues:
+            row = stall.queue_line
+            if row is None:
+                continue
+            inside = stall.is_inside(position)
+            near = _door_front(row).inflate(2 * PLAYER_SPOT_RADIUS, 2 * PLAYER_SPOT_RADIUS)
+            if not (inside or near.collidepoint(position)):
+                continue
+            if (
+                inside
+                or stall is self._at_door
+                or self._queues[stall].head is PLAYER
+                or self._ahead_at(stall) is None
+            ):
+                return stall
+        return None
+
     def update_player(self, position: Point | None, now: float) -> None:
         """R1d-3c-2d: the player joins a line only by stepping into the
         circle at its next place (player_spots), always at the back, out of
@@ -114,6 +198,7 @@ class StallLines:
         it, not into another line, they keep their place for PLAYER_HOLD_S.
         Giving it up, the one behind says so before moving up."""
         self._player_position = position
+        self._at_door = self._door_kept(position)
         mine = next((queue for queue in self._queues.values() if PLAYER in queue), None)
         if position is None:
             if mine is not None:
@@ -367,3 +452,25 @@ class StallLines:
             if math.hypot(x - nearest_x, y - nearest_y) < PLAYER_SPOT_RADIUS:
                 return True
         return False
+
+
+def _door_front(row) -> pygame.Rect:
+    """P2-5: the ground from the stall front (its thickness in) to half a
+    place short of the head of ``row``, as wide as the strip of the line."""
+    near = row.along(row.front) - row.front_thickness
+    far = row.along(row.head) - row.spacing / 2
+    middle = row.across(row.head)
+    corners = [row.point(along, middle + side * row.half_width) for along in (near, far) for side in (-1, 1)]
+    xs, ys = [x for x, _ in corners], [y for _, y in corners]
+    left, top = math.floor(min(xs)), math.floor(min(ys))
+    return pygame.Rect(left, top, math.ceil(max(xs)) - left, math.ceil(max(ys)) - top)
+
+
+def _doorway(stall: Stall, away: tuple[int, int]) -> pygame.Rect:
+    """P2-5: where ``stall``'s door stands closed, a pixel more toward the
+    aisle (``away``): walking into it the player touches no door."""
+    corners = stall.door.corners_at(0)
+    xs, ys = [x for x, _ in corners], [y for _, y in corners]
+    left, top = math.floor(min(xs)), math.floor(min(ys))
+    wall = pygame.Rect(left, top, math.ceil(max(xs)) - left, math.ceil(max(ys)) - top)
+    return wall.union(wall.move(away))

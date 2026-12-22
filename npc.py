@@ -53,6 +53,10 @@ class NPC:
     MOVE_UP_LINE = "你沒有要排隊的話我就往前嘍？"
     # 07C-3: said when the player walks into this NPC.
     BUMP_LINE = "不好意思。"
+    # P2-5: said, first in line, to the player cutting in ahead, while
+    # shoving them aside (roughly: farther, and it costs them urgency).
+    NO_CUTTING_LINE = "排隊啦，後面排。"
+    SHOVES_HARD = False
     # Body size in pixels, the same as the player's: a square, unless given
     # a person's body (``set_body``, R1d-3a, the layout prototypes only).
     SIZE = 24
@@ -357,6 +361,7 @@ class NormalPersonality:
     }
     EXCUSE_LINE = "借過一下。"
     BUMP_LINE = "不好意思。"
+    NO_CUTTING_LINE = "排隊啦，後面排。"
 
 
 class DelinquentPersonality:
@@ -370,6 +375,8 @@ class DelinquentPersonality:
     }
     EXCUSE_LINE = "擋路了啦！"
     BUMP_LINE = "撞屁啊！"
+    NO_CUTTING_LINE = "插什麼隊啊！"
+    SHOVES_HARD = True
 
 
 class LonerPersonality:
@@ -383,6 +390,7 @@ class LonerPersonality:
     }
     EXCUSE_LINE = "……借過。"
     BUMP_LINE = "……痛。"
+    NO_CUTTING_LINE = "……我先來的。"
 
 
 class MaleNormalStudent(NormalPersonality, MaleNPC):

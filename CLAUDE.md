@@ -53,7 +53,7 @@ Repository：lowayne2048/AOOP_Final_Project，分支 main。
 | `map_data.py`、`floor_plan.py`、`layout_prototypes.py`、`campus_plan.py` | 舊版地圖座標與樓層 ID；大地圖每層的 `MapData`；廁所布局 V5（V1～V4 已在 RF-2a 移除）；校園配置（M1c-6，俯視圖 `tools/campus_map.py`） |
 | `game_map.py`、`campus_ground.py`、`render_geometry.py`、`fp_camera.py` | 碰撞（M1c-7b：玩家可走出本棟到校園，撞牆加便意）、校園的碰撞、牆段與射線、第一人稱鏡頭 |
 | `restroom_layout.py` | NPC 在廁所走與排的幾何（`QueueLine`、`Lane`、`TailJoinLayout`） |
-| `player.py`、`body_shape.py`、`collision.py` | 玩家移動；身體方向；每幀的碰撞快照 `Bodies` |
+| `player.py`、`body_shape.py`、`collision.py`、`no_cutting.py` | 玩家移動；身體方向；每幀的碰撞快照 `Bodies`；玩家不能插隊（P2-5：門口隱形牆、站在隊首前被推開） |
 | `npc.py`、`gender.py`、`behavior.py`、`classmates.py`、`class_roster.py` | NPC 類別階層、隔間內行為、坐著的同學、每班名冊與學生編號（`2-1-66`） |
 | `npc_walker.py`、`routing_walker.py`、`floor_walker.py`、`walk_grid.py`、`queue_space.py` | NPC 移動、A* 繞路 |
 | `npc_trip.py` | 行程狀態機（`TripPhase`、`TRANSITIONS`） |

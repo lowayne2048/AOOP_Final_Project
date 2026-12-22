@@ -60,6 +60,12 @@ class Player:
         # M1c-7b: whether the last move went head on into a wall
         # (GameMap.wall_hit, HEAD_ON).
         self.hit_wall = False
+        # P2-5: indices of the ``guards`` that held the player back during
+        # the last move; seconds left being shoved aside (no moving), and how
+        # fast (px/s on the map).
+        self.held_back: list[int] = []
+        self.shove_s = 0.0
+        self._shove_velocity = pygame.Vector2()
         # R1c: which way the player faces in the first-person view, in
         # degrees on the map (x right, y down): -90 is up the map.
         self.yaw_deg = -90.0
@@ -126,6 +132,7 @@ class Player:
         running: bool = False,
         obstacles: Sequence[pygame.Rect] = (),
         facing_deg: float | None = None,
+        guards: Sequence[tuple[pygame.Rect, tuple[int, int]]] = (),
     ) -> None:
         """Move by WASD. With ``facing_deg`` (R1c, first person) the keys
         move relative to that facing: W forward, S back, A and D sideways;
@@ -142,18 +149,41 @@ class Player:
                 forward_y * ahead + forward_x * strafe,
             )
         self.turn_body(game_map, obstacles)
+        if self.shove_s > 0:
+            self._shoved(dt, game_map, obstacles)
+            return
         if self.stagger_s > 0:
             self.stagger_s = max(0.0, self.stagger_s - max(0.0, dt))
             self.door_contacts = []
             self.bumped = []
+            self.held_back = []
             self.hit_wall = False
             return
         speed = self.run_speed if running else self.speed
-        self.move(direction, dt, game_map, speed=speed, obstacles=obstacles)
+        self.move(direction, dt, game_map, speed=speed, obstacles=obstacles, guards=guards)
 
     def stagger(self, seconds: float) -> None:
         """Reel for a moment after walking into someone (07C-3)."""
         self.stagger_s = max(self.stagger_s, seconds)
+
+    def shove(self, by: tuple[float, float], seconds: float) -> None:
+        """P2-5: be shoved ``by`` (map px) over ``seconds``, not moving
+        oneself meanwhile (walls and people still stop it)."""
+        if seconds <= 0 or not any(by):
+            return
+        self._shove_velocity = pygame.Vector2(by) / seconds
+        self.shove_s = seconds
+
+    def _shoved(self, dt: float, game_map: GameMap, obstacles: Sequence[pygame.Rect]) -> None:
+        """P2-5: one frame of being shoved. Shoved into someone or a wall is
+        not the player walking into them (no bump, no wall hit)."""
+        step = min(max(0.0, dt), self.shove_s)
+        self.shove_s = max(0.0, self.shove_s - step)
+        if step > 0:
+            velocity = self._shove_velocity
+            self.move(velocity.normalize(), step, game_map, speed=velocity.length(), obstacles=obstacles)
+        self.bumped = []
+        self.hit_wall = False
 
     def move(
         self,
@@ -163,12 +193,17 @@ class Player:
         *,
         speed: float | None = None,
         obstacles: Sequence[pygame.Rect] = (),
+        guards: Sequence[tuple[pygame.Rect, tuple[int, int]]] = (),
     ) -> None:
         """Move, stopping at walls, fixtures, doors and ``obstacles`` (other
         people). Someone already overlapped does not block, so the player
-        can always step away from them."""
+        can always step away from them. P2-5: no step goes into a guard (an
+        unseen wall in a doorway, and the way away from its door), nor, in
+        one already, toward its door; that is checked first, so the step
+        pushes no door either."""
         self.door_contacts = []
         self.bumped = []
+        self.held_back = []
         self.hit_wall = False
         if dt <= 0 or direction.length_squared() == 0:
             return
@@ -181,7 +216,9 @@ class Player:
         for _ in range(steps):
             previous = self.rect
             self.position.x += step.x
-            if game_map.blocks_player(self.rect, previous=previous):
+            if self._held(guards, previous, step.x, 0):
+                self.position.x -= step.x
+            elif game_map.blocks_player(self.rect, previous=previous):
                 self._push(game_map, previous, pygame.Vector2(step.x, 0))
                 self._into_wall(game_map, direction.x)
                 self.position.x -= step.x
@@ -190,12 +227,41 @@ class Player:
 
             previous = self.rect
             self.position.y += step.y
-            if game_map.blocks_player(self.rect, previous=previous):
+            if self._held(guards, previous, 0, step.y):
+                self.position.y -= step.y
+            elif game_map.blocks_player(self.rect, previous=previous):
                 self._push(game_map, previous, pygame.Vector2(0, step.y))
                 self._into_wall(game_map, direction.y)
                 self.position.y -= step.y
             elif self._bumps(obstacles, previous):
                 self.position.y -= step.y
+
+    @property
+    def middle(self) -> tuple[float, float]:
+        """The middle of the body, unrounded."""
+        width, height = self.rect.size
+        return self.position.x + width / 2, self.position.y + height / 2
+
+    def _held(
+        self,
+        guards: Sequence[tuple[pygame.Rect, tuple[int, int]]],
+        previous: pygame.Rect,
+        dx: float,
+        dy: float,
+    ) -> bool:
+        """P2-5: whether this step (``dx``, ``dy``) from ``previous`` goes
+        into a guard's wall, or on in it toward its door (out of it the
+        player may always go)."""
+        rect = self.rect
+        hit = [
+            index
+            for index, (wall, away) in enumerate(guards)
+            if rect.colliderect(wall) and (not previous.colliderect(wall) or dx * away[0] + dy * away[1] < 0)
+        ]
+        for index in hit:
+            if index not in self.held_back:
+                self.held_back.append(index)
+        return bool(hit)
 
     def _into_wall(self, game_map: GameMap, across: float) -> None:
         """M1c-7b: stopped going ``across`` (the share of the way the player
